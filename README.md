@@ -31,6 +31,26 @@
 $ bun install
 ```
 
+## Database (PostgreSQL + Drizzle)
+
+The connection string is read from `DATABASE_URL` (see `.env.example`). The schema lives in `src/database/schema.ts` and migrations in `drizzle/`.
+
+```bash
+# start a local PostgreSQL (docker-compose.yml)
+$ bun run db:up
+
+# apply pending migrations
+$ bun run db:migrate
+
+# after changing the schema: generate a migration, review the SQL, commit it
+$ bun run db:generate --name=<what_changed>
+
+# browse the data
+$ bun run db:studio
+```
+
+Inject the database in any provider with `@InjectDrizzle() private readonly db: Database` (`Database` from `src/database/database.ts`).
+
 ## Compile and run the project
 
 ```bash
