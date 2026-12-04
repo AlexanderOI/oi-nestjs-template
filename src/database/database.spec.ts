@@ -24,7 +24,12 @@ describe('database schema', () => {
   it('inserts and reads a user', async () => {
     const [created] = await db
       .insert(users)
-      .values({ email: 'ana@example.com', name: 'Ana' })
+      .values({
+        email: 'ana@example.com',
+        name: 'Ana',
+        username: 'ana',
+        password: 'x',
+      })
       .returning();
 
     expect(created.id).toMatch(/^[0-9a-f-]{36}$/);
@@ -35,11 +40,28 @@ describe('database schema', () => {
   });
 
   it('detects a duplicate email as a unique violation', async () => {
-    await db.insert(users).values({ email: 'dup@example.com', name: 'A' });
+    const user = { name: 'A', password: 'x' };
+    await db
+      .insert(users)
+      .values({ ...user, email: 'dup@example.com', username: 'dup_a' });
 
     const error = await db
       .insert(users)
-      .values({ email: 'dup@example.com', name: 'B' })
+      .values({ ...user, email: 'dup@example.com', username: 'dup_b' })
+      .catch((e: unknown) => e);
+
+    expect(isUniqueViolation(error)).toBe(true);
+  });
+
+  it('detects a duplicate username as a unique violation', async () => {
+    const user = { name: 'A', password: 'x' };
+    await db
+      .insert(users)
+      .values({ ...user, email: 'one@example.com', username: 'same' });
+
+    const error = await db
+      .insert(users)
+      .values({ ...user, email: 'two@example.com', username: 'same' })
       .catch((e: unknown) => e);
 
     expect(isUniqueViolation(error)).toBe(true);

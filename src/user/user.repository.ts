@@ -27,7 +27,7 @@ export class UserRepository {
       return user;
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException('Email already registered');
+        throw new ConflictException('Email or username already registered');
       }
       throw error;
     }

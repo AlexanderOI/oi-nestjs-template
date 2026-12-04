@@ -16,6 +16,8 @@ export default defineConfig({
       DATABASE_URL:
         process.env.DATABASE_URL ??
         'postgres://postgres:postgres@localhost:5432/app',
+      // Test-only key (HS256 needs 32+ bytes); real secrets live in .env.
+      JWT_SECRET: 'test-secret-test-secret-test-secret!',
     },
   },
 });
