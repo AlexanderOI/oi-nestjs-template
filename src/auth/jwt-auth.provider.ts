@@ -17,7 +17,12 @@ export class JwtAuth extends JwtBearerProvider<User> {
     registry.registerProvider(this);
   }
 
-  validate({ sub }: JwtClaims) {
-    return sub ? this.users.findById(sub) : null;
+  // A token whose `ver` is behind the user's was issued before a password
+  // change or a sign-out everywhere.
+  async validate({ sub, ver }: JwtClaims) {
+    if (!sub) return null;
+    const found = await this.users.findWithTokenVersion(sub);
+    if (!found || (ver ?? 0) !== found.tokenVersion) return null;
+    return found.user;
   }
 }

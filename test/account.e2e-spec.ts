@@ -1,0 +1,206 @@
+import type { INestApplication } from '@nestjs/common';
+import type { InMemoryMailTransport } from '@nestjs/mail';
+import request from 'supertest';
+import type { App } from 'supertest/types.js';
+import { createTestApp } from './support/test-app.js';
+
+// Email verification, password reset, change password and sign out
+// everywhere. Request limits are off here (see rate-limit.e2e-spec.ts).
+describe('Account (e2e)', () => {
+  let app: INestApplication<App>;
+  let mailbox: InMemoryMailTransport;
+  let close: () => Promise<void>;
+  let seq = 0;
+
+  beforeAll(async () => {
+    ({ app, mailbox, close } = await createTestApp());
+  });
+
+  afterAll(() => close());
+
+  const post = (path: string, body: object = {}, token?: string) => {
+    const req = request(app.getHttpServer()).post(path).send(body);
+    return token ? req.set('Authorization', `Bearer ${token}`) : req;
+  };
+  const me = (token: string) =>
+    request(app.getHttpServer())
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${token}`);
+
+  // A fresh user per test, so tests don't share tokens or mail.
+  const newUser = async () => {
+    const username = `user_${++seq}`;
+    const user = {
+      email: `${username}@example.com`,
+      username,
+      name: username,
+      password: 'secret-123',
+    };
+    await post('/auth/sign-up', user).expect(201);
+    return user;
+  };
+  const signIn = async (email: string, password: string) =>
+    (await post('/auth/sign-in', { email, password }).expect(200)).body as {
+      accessToken: string;
+      refreshToken: string;
+    };
+  // Links are sent after the request returns (password reset), so wait for them.
+  const tokenFrom = async (to: string, path: string) => {
+    const mail = await vi.waitFor(() => mailbox.assertSent({ to }));
+    const link = mail.link(path);
+    expect(link.origin).toBe('http://app.test');
+    return link.searchParams.get('token')!;
+  };
+
+  describe('email verification', () => {
+    it('sends a link at sign-up that verifies the email once', async () => {
+      const user = await newUser();
+      const token = await tokenFrom(user.email, '/verify-email');
+      const { accessToken } = await signIn(user.email, user.password);
+
+      expect((await me(accessToken)).body.verified).toBe(false);
+      await post('/auth/verify-email', { token }).expect(204);
+      expect((await me(accessToken)).body.verified).toBe(true);
+
+      await post('/auth/verify-email', { token }).expect(400);
+    });
+
+    it('rejects an unknown or empty token', async () => {
+      await post('/auth/verify-email', { token: 'not-a-token' }).expect(400);
+      await post('/auth/verify-email', { token: '' }).expect(400);
+    });
+
+    it('resends a link to a signed-in, unverified user', async () => {
+      const user = await newUser();
+      const { accessToken } = await signIn(user.email, user.password);
+      mailbox.clear();
+
+      await post('/auth/verify-email/resend', {}, accessToken).expect(202);
+      const token = await tokenFrom(user.email, '/verify-email');
+      await post('/auth/verify-email', { token }).expect(204);
+
+      mailbox.clear();
+      await post('/auth/verify-email/resend', {}, accessToken).expect(202);
+      mailbox.assertNotSent({ to: user.email });
+    });
+
+    it('requires a signed-in user to resend', async () => {
+      await post('/auth/verify-email/resend').expect(401);
+    });
+  });
+
+  describe('password reset', () => {
+    it('sets a new password and signs out every session', async () => {
+      const user = await newUser();
+      const before = await signIn(user.email, user.password);
+      mailbox.clear();
+
+      await post('/auth/forgot-password', { email: user.email }).expect(202);
+      const token = await tokenFrom(user.email, '/reset-password');
+      await post('/auth/reset-password', {
+        token,
+        password: 'new-secret-456',
+      }).expect(204);
+
+      await post('/auth/sign-in', {
+        email: user.email,
+        password: user.password,
+      }).expect(401);
+      await signIn(user.email, 'new-secret-456');
+      await me(before.accessToken).expect(401);
+      await post('/auth/refresh', {
+        refreshToken: before.refreshToken,
+      }).expect(401);
+      // The link proved the address.
+      const after = await signIn(user.email, 'new-secret-456');
+      expect((await me(after.accessToken)).body.verified).toBe(true);
+
+      await post('/auth/reset-password', {
+        token,
+        password: 'other-secret-789',
+      }).expect(400);
+    });
+
+    it('answers an unknown email the same way, and sends nothing', async () => {
+      mailbox.clear();
+
+      await post('/auth/forgot-password', {
+        email: 'nobody@example.com',
+      }).expect(202);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      mailbox.assertNotSent({ to: 'nobody@example.com' });
+    });
+
+    it('rejects a short new password', async () => {
+      await post('/auth/reset-password', {
+        token: 'any',
+        password: 'short',
+      }).expect(400);
+    });
+  });
+
+  describe('POST /auth/change-password', () => {
+    it('returns new tokens and signs out the other sessions', async () => {
+      const user = await newUser();
+      const other = await signIn(user.email, user.password);
+      const current = await signIn(user.email, user.password);
+
+      const res = await post(
+        '/auth/change-password',
+        { currentPassword: user.password, newPassword: 'new-secret-456' },
+        current.accessToken,
+      ).expect(200);
+
+      await me(res.body.accessToken).expect(200);
+      await post('/auth/refresh', {
+        refreshToken: res.body.refreshToken,
+      }).expect(200);
+      await me(current.accessToken).expect(401);
+      await me(other.accessToken).expect(401);
+      await post('/auth/refresh', {
+        refreshToken: other.refreshToken,
+      }).expect(401);
+      await signIn(user.email, 'new-secret-456');
+    });
+
+    it('refuses a wrong current password with 403', async () => {
+      const user = await newUser();
+      const { accessToken } = await signIn(user.email, user.password);
+
+      await post(
+        '/auth/change-password',
+        { currentPassword: 'wrong-password', newPassword: 'new-secret-456' },
+        accessToken,
+      ).expect(403);
+      await me(accessToken).expect(200);
+    });
+
+    it('requires a signed-in user', async () => {
+      await post('/auth/change-password', {
+        currentPassword: 'secret-123',
+        newPassword: 'new-secret-456',
+      }).expect(401);
+    });
+  });
+
+  describe('POST /auth/sign-out-all', () => {
+    it('stops every access and refresh token at once', async () => {
+      const user = await newUser();
+      const phone = await signIn(user.email, user.password);
+      const laptop = await signIn(user.email, user.password);
+
+      await post('/auth/sign-out-all', {}, phone.accessToken).expect(204);
+
+      await me(phone.accessToken).expect(401);
+      await me(laptop.accessToken).expect(401);
+      await post('/auth/refresh', {
+        refreshToken: laptop.refreshToken,
+      }).expect(401);
+      // Signing in again works.
+      await me((await signIn(user.email, user.password)).accessToken).expect(
+        200,
+      );
+    });
+  });
+});

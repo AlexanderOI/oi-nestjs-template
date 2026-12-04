@@ -1,20 +1,49 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  EmailVerificationService,
+  PasswordHasher,
+  PasswordResetService,
+  TokenService,
+} from '@nestjs/authentication';
 import type { SignInDto } from '#/auth/dto/sign-in.dto';
 import type { SignUpDto } from '#/auth/dto/sign-up.dto';
+import type { EnvironmentVariables } from '#/config/env.validation';
+import type { User } from '#/database/schema';
 import { UserRepository } from '#/user/user.repository';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly users: UserRepository,
     private readonly passwordHasher: PasswordHasher,
     private readonly tokens: TokenService,
+    private readonly emailVerification: EmailVerificationService,
+    private readonly passwordReset: PasswordResetService,
+    private readonly config: ConfigService<EnvironmentVariables, true>,
   ) {}
 
   async signUp({ email, name, password, username }: SignUpDto) {
     const passwordHash = await this.passwordHasher.hash(password);
-    return this.users.create({ email, name, password: passwordHash, username });
+    const user = await this.users.create({
+      email,
+      name,
+      password: passwordHash,
+      username,
+    });
+    // The account exists either way: the user can ask for another link.
+    await this.emailVerification.send(user).catch((error: unknown) => {
+      this.logger.error('Could not send the verification email', error);
+    });
+    return user;
   }
 
   async signIn({ email, password }: SignInDto) {
@@ -23,7 +52,18 @@ export class AuthService {
     if (!valid || !found) {
       throw new UnauthorizedException('Invalid email or password');
     }
-    return this.tokens.issue(found.user.id, { method: 'password' });
+    if (
+      !found.user.verified &&
+      this.config.get('REQUIRE_EMAIL_VERIFICATION', { infer: true })
+    ) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'Verify your email before signing in',
+        code: 'email_not_verified',
+      });
+    }
+    return this.issue(found.user.id, found.tokenVersion);
   }
 
   refresh(refreshToken: string) {
@@ -32,5 +72,56 @@ export class AuthService {
 
   async signOut(refreshToken: string) {
     await this.tokens.revoke(refreshToken);
+  }
+
+  async signOutEverywhere(userId: string) {
+    await this.users.bumpTokenVersion(userId);
+    await this.tokens.revokeAll(userId);
+  }
+
+  async verifyEmail(token: string) {
+    const verified = await this.emailVerification.verify(token);
+    if (!verified) {
+      throw new BadRequestException('Invalid or expired verification link');
+    }
+  }
+
+  async resendVerification(user: User) {
+    if (user.verified) return;
+    await this.emailVerification.send(user);
+  }
+
+  forgotPassword(email: string) {
+    this.passwordReset.request(email);
+  }
+
+  async resetPassword(token: string, password: string) {
+    const result = await this.passwordReset.reset(token, password);
+    if (!result) {
+      throw new BadRequestException('Invalid or expired reset link');
+    }
+  }
+
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ) {
+    const stored = await this.users.findPassword(userId);
+    const valid = await this.passwordHasher.verify(currentPassword, stored);
+    if (!valid) {
+      throw new ForbiddenException('Current password is incorrect');
+    }
+    const passwordHash = await this.passwordHasher.hash(newPassword);
+    const tokenVersion = await this.users.updatePassword(userId, passwordHash);
+    await this.tokens.revokeAll(userId);
+    return this.issue(userId, tokenVersion);
+  }
+
+  private issue(userId: string, tokenVersion: number) {
+    return this.tokens.issue(userId, {
+      method: 'password',
+      claims: { ver: tokenVersion },
+    });
   }
 }

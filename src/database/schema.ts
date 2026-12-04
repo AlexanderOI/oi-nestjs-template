@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  integer,
   jsonb,
   pgTable,
   text,
@@ -16,12 +17,14 @@ export const users = pgTable('users', {
   avatar: text().notNull().default(''),
   verified: boolean().notNull().default(false),
   password: text().notNull(),
+  // Bumped to invalidate every access token issued before (they carry it as `ver`).
+  tokenVersion: integer('token_version').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
 });
 
-export type User = Omit<typeof users.$inferSelect, 'password'>;
+export type User = Omit<typeof users.$inferSelect, 'password' | 'tokenVersion'>;
 export type NewUser = typeof users.$inferInsert;
 
 const timestamptz = (name: string) =>
@@ -54,4 +57,21 @@ export const revokedRefreshTokenFamilies = pgTable(
     familyId: text('family_id').primaryKey(),
     revokedAt: timestamptz('revoked_at').notNull().defaultNow(),
   },
+);
+
+export const emailTokens = pgTable(
+  'email_tokens',
+  {
+    id: text().primaryKey(),
+    purpose: text().$type<'password-reset' | 'email-verification'>().notNull(),
+    userId: text('user_id').notNull(),
+    email: text().notNull(),
+    fingerprint: text(),
+    createdAt: timestamptz('created_at').notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+  },
+  (t) => [
+    index('email_tokens_user_id_purpose_idx').on(t.userId, t.purpose),
+    index('email_tokens_expires_at_idx').on(t.expiresAt),
+  ],
 );

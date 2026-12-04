@@ -2,17 +2,23 @@ import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { CurrentUser, Public } from '@nestjs/authentication';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from '#/auth/auth.service';
+import { ChangePasswordDto } from '#/auth/dto/change-password.dto';
+import { ForgotPasswordDto } from '#/auth/dto/forgot-password.dto';
 import { RefreshTokenDto } from '#/auth/dto/refresh-token.dto';
+import { ResetPasswordDto } from '#/auth/dto/reset-password.dto';
 import { SignInDto } from '#/auth/dto/sign-in.dto';
 import { SignUpDto } from '#/auth/dto/sign-up.dto';
+import { TokenDto } from '#/auth/dto/token.dto';
 import type { User } from '#/database/schema';
+
+const HOUR = 60 * 60_000;
 
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60 * 60_000 } })
+  @Throttle({ default: { limit: 10, ttl: HOUR } })
   @Post('sign-up')
   signUp(@Body() body: SignUpDto) {
     return this.auth.signUp(body);
@@ -42,8 +48,56 @@ export class AuthController {
     return this.auth.signOut(body.refreshToken);
   }
 
+  @Post('sign-out-all')
+  @HttpCode(204)
+  signOutAll(@CurrentUser() user: User) {
+    return this.auth.signOutEverywhere(user.id);
+  }
+
   @Get('me')
   me(@CurrentUser() user: User) {
     return user;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('verify-email')
+  @HttpCode(204)
+  verifyEmail(@Body() body: TokenDto) {
+    return this.auth.verifyEmail(body.token);
+  }
+
+  @Throttle({ default: { limit: 3, ttl: HOUR } })
+  @Post('verify-email/resend')
+  @HttpCode(202)
+  resendVerification(@CurrentUser() user: User) {
+    return this.auth.resendVerification(user);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 3, ttl: HOUR } })
+  @Post('forgot-password')
+  @HttpCode(202)
+  forgotPassword(@Body() body: ForgotPasswordDto) {
+    this.auth.forgotPassword(body.email);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('reset-password')
+  @HttpCode(204)
+  resetPassword(@Body() body: ResetPasswordDto) {
+    return this.auth.resetPassword(body.token, body.password);
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('change-password')
+  @HttpCode(200)
+  changePassword(@CurrentUser() user: User, @Body() body: ChangePasswordDto) {
+    return this.auth.changePassword(
+      user.id,
+      body.currentPassword,
+      body.newPassword,
+    );
   }
 }
