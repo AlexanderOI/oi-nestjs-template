@@ -9,8 +9,6 @@ import {
 import { SignInDto } from '#/auth/dto/sign-in.dto';
 
 export class SignUpDto extends SignInDto {
-  // Lowercased so "Ana" and "ana" are the same account; no "@", so a
-  // username can never be mistaken for an email.
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
