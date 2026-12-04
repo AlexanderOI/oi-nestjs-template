@@ -5,13 +5,22 @@ import { AppController } from '#/app.controller';
 import { AppService } from '#/app.service';
 import { DatabaseModule } from '#/database/database.module';
 import { AuthModule } from '#/auth/auth.module';
+import { RateLimitModule } from '#/rate-limit/rate-limit.module';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, AuthModule],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    DatabaseModule,
+    AuthModule,
+    RateLimitModule, // after AuthModule, so limits can count per user
+  ],
   controllers: [AppController],
-  providers: [AppService, {
-    provide: APP_PIPE,
-    useValue: new ValidationPipe({ whitelist: true, transform: true }),
-  },],
+  providers: [
+    AppService,
+    {
+      provide: APP_PIPE,
+      useValue: new ValidationPipe({ whitelist: true, transform: true }),
+    },
+  ],
 })
 export class AppModule {}

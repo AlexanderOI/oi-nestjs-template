@@ -1,0 +1,53 @@
+import { PGlite } from '@electric-sql/pglite';
+import { PasswordHasher } from '@nestjs/authentication';
+import type { INestApplication } from '@nestjs/common';
+import { getDrizzleToken } from '@nestjs/drizzle';
+import { Test } from '@nestjs/testing';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
+import type { App } from 'supertest/types.js';
+import { AppModule } from '#/app.module';
+import { relations } from '#/database/relations';
+
+export interface TestAppOptions {
+  /** Keep the request limits on. Off by default, so tests can repeat calls. */
+  rateLimit?: boolean;
+}
+
+/**
+ * The real AppModule on an in-memory PostgreSQL (PGlite) with the migrations
+ * applied: no Docker, and a fresh database for each call.
+ */
+export async function createTestApp({
+  rateLimit = false,
+}: TestAppOptions = {}) {
+  const client = new PGlite();
+  const db = drizzle({ client, relations });
+  await migrate(db, { migrationsFolder: './drizzle' });
+
+  let builder = Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(getDrizzleToken())
+    .useValue(db)
+    // The default scrypt cost takes ~0.3 s and 128 MiB per hash.
+    .overrideProvider(PasswordHasher)
+    .useValue(new PasswordHasher({ logN: 10 }));
+  if (!rateLimit) {
+    builder = builder
+      .overrideProvider(ThrottlerGuard)
+      .useValue({ canActivate: () => true });
+  }
+
+  const app: INestApplication<App> = (
+    await builder.compile()
+  ).createNestApplication();
+  await app.init();
+
+  return {
+    app,
+    close: async () => {
+      await app.close();
+      await client.close();
+    },
+  };
+}
