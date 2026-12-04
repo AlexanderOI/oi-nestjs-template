@@ -3,13 +3,14 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_PIPE } from '@nestjs/core';
 import { AppController } from '#/app.controller';
 import { AppService } from '#/app.service';
+import { validateEnv } from '#/config/env.validation';
 import { DatabaseModule } from '#/database/database.module';
 import { AuthModule } from '#/auth/auth.module';
 import { RateLimitModule } from '#/rate-limit/rate-limit.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     DatabaseModule,
     AuthModule,
     RateLimitModule, // after AuthModule, so limits can count per user

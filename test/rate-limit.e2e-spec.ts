@@ -3,14 +3,23 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { createTestApp } from './support/test-app.js';
 
+// The environment is validated when AppModule is imported, so the limit has
+// to be set before the imports: vi.hoisted runs first. 3 requests per minute
+// for the routes without their own limit (sign-in keeps its 5).
+const previousLimit = vi.hoisted(() => {
+  const previous = process.env.THROTTLE_LIMIT;
+  process.env.THROTTLE_LIMIT = '3';
+  return previous;
+});
+
 // Each test gets its own app: the throttler counts in memory, per app.
 describe('Rate limiting (e2e)', () => {
   let app: INestApplication<App>;
   let close: () => Promise<void>;
-  const previousLimit = process.env.THROTTLE_LIMIT;
 
-  afterEach(async () => {
-    await close();
+  afterEach(() => close());
+
+  afterAll(() => {
     if (previousLimit === undefined) delete process.env.THROTTLE_LIMIT;
     else process.env.THROTTLE_LIMIT = previousLimit;
   });
@@ -48,7 +57,6 @@ describe('Rate limiting (e2e)', () => {
   });
 
   it('counts signed-in users separately', async () => {
-    process.env.THROTTLE_LIMIT = '3';
     ({ app, close } = await createTestApp({ rateLimit: true }));
     await signUp('ana');
     await signUp('luis');

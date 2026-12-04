@@ -1,14 +1,15 @@
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from '#/app.module';
+import type { EnvironmentVariables } from '#/config/env.validation';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const config = app.get(ConfigService<EnvironmentVariables, true>);
 
-  // Behind a proxy or load balancer, req.ip is the proxy's address unless
-  // Express trusts it, and every client would share one rate limit.
-  // TRUST_PROXY: the number of proxies in front (e.g. 1), or their addresses.
-  const trustProxy = process.env.TRUST_PROXY;
+  // Without it, behind a proxy every client shares the proxy's IP (and rate limit).
+  const trustProxy = config.get('TRUST_PROXY', { infer: true });
   if (trustProxy) {
     app.set(
       'trust proxy',
@@ -16,6 +17,6 @@ async function bootstrap() {
     );
   }
 
-  await app.listen(process.env.PORT ?? 3000);
+  await app.listen(config.get('PORT', { infer: true }));
 }
 await bootstrap();

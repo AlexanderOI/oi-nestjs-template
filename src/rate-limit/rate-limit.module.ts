@@ -3,16 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
-/**
- * Request limits for every route: THROTTLE_LIMIT requests per minute (100 by
- * default), counted per signed-in user, or per IP for anonymous callers.
- * Routes tighten it with `@Throttle()` or opt out with `@SkipThrottle()`.
- *
- * Import it after AuthModule: global guards run in module order, so the
- * authentication guard has already set `request.user` when this one counts.
- * Counters live in memory, per instance: use a shared store (Redis) before
- * running more than one.
- */
 @Module({
   imports: [
     ThrottlerModule.forRootAsync({
@@ -22,7 +12,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
           {
             name: 'default',
             ttl: 60_000,
-            limit: Number(config.get('THROTTLE_LIMIT') ?? 100),
+            limit: config.getOrThrow<number>('THROTTLE_LIMIT'),
           },
         ],
         getTracker: (req: { user?: { id: string } | null; ip?: string }) =>
@@ -31,8 +21,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
     }),
   ],
   providers: [
-    // Registered by class so tests can replace it (an APP_GUARD with
-    // useClass can't be overridden).
+    // useExisting so tests can override ThrottlerGuard.
     ThrottlerGuard,
     { provide: APP_GUARD, useExisting: ThrottlerGuard },
   ],
