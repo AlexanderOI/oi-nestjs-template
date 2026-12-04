@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthController } from '#/auth/auth.controller';
 import { AuthService } from '#/auth/auth.service';
+import { DrizzleRefreshTokenStore } from '#/auth/drizzle-refresh-token.store';
 import { JwtAuth } from '#/auth/jwt-auth.provider';
 import { UserModule } from '#/user/user.module';
 
@@ -15,12 +16,12 @@ import { UserModule } from '#/user/user.module';
           key: config.getOrThrow<string>('JWT_SECRET'),
           ttl: '15m',
         },
-        refreshToken: false,
+        refreshToken: { ttl: '30d', absoluteTtl: '90d' },
       }),
     }),
     UserModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtAuth],
+  providers: [AuthService, JwtAuth, DrizzleRefreshTokenStore],
 })
 export class AuthModule {}

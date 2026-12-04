@@ -77,7 +77,7 @@ describe('Auth (e2e)', () => {
   });
 
   describe('POST /auth/sign-in', () => {
-    it('returns an access token, with 200', async () => {
+    it('returns an access token and a refresh token, with 200', async () => {
       const res = await signIn({
         email: ' ANA@example.com ',
         password: ana.password,
@@ -86,6 +86,7 @@ describe('Auth (e2e)', () => {
       expect(res.body).toEqual({
         accessToken: expect.any(String),
         expiresIn: expect.any(Number),
+        refreshToken: expect.any(String),
       });
     });
 
@@ -123,6 +124,60 @@ describe('Auth (e2e)', () => {
 
       expect(res.body).toMatchObject({ email: ana.email, username: 'ana' });
       expect(res.body).not.toHaveProperty('password');
+    });
+  });
+
+  describe('POST /auth/refresh and /auth/sign-out', () => {
+    const refresh = (refreshToken: string) =>
+      request(app.getHttpServer()).post('/auth/refresh').send({ refreshToken });
+    const signOut = (refreshToken: string) =>
+      request(app.getHttpServer())
+        .post('/auth/sign-out')
+        .send({ refreshToken });
+    const signInAna = async () =>
+      (await signIn({ email: ana.email, password: ana.password }).expect(200))
+        .body as { accessToken: string; refreshToken: string };
+
+    it('exchanges a refresh token for a new pair that works', async () => {
+      const first = await signInAna();
+
+      const res = await refresh(first.refreshToken).expect(200);
+
+      expect(res.body.refreshToken).not.toBe(first.refreshToken);
+      await me()
+        .set('Authorization', `Bearer ${res.body.accessToken}`)
+        .expect(200);
+    });
+
+    it('revokes the whole sign-in when a used refresh token comes back', async () => {
+      const first = await signInAna();
+      const second = (await refresh(first.refreshToken).expect(200)).body;
+
+      // The first token again: someone else holds a copy.
+      await refresh(first.refreshToken).expect(401);
+      // So the legitimate client's newer token stops working too.
+      await refresh(second.refreshToken).expect(401);
+    });
+
+    it('signs out: the refresh token no longer works', async () => {
+      const { refreshToken } = await signInAna();
+
+      await signOut(refreshToken).expect(204);
+      await refresh(refreshToken).expect(401);
+    });
+
+    it('answers unknown tokens without revealing anything', async () => {
+      await refresh('not-a-refresh-token').expect(401);
+      await signOut('not-a-refresh-token').expect(204);
+      await refresh('').expect(400);
+    });
+
+    it('keeps the other sign-ins of the user working', async () => {
+      const phone = await signInAna();
+      const laptop = await signInAna();
+
+      await signOut(phone.refreshToken).expect(204);
+      await refresh(laptop.refreshToken).expect(200);
     });
   });
 });
