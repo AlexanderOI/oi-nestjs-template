@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { PasswordHasher } from '@nestjs/authentication';
 import type { INestApplication } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
+import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -17,7 +18,8 @@ export interface TestAppOptions {
 
 /**
  * The real AppModule on an in-memory PostgreSQL (PGlite) with the migrations
- * applied: no Docker, and a fresh database for each call.
+ * applied: no Docker, and a fresh database for each call. Emails land in
+ * `mailbox` instead of being sent.
  */
 export async function createTestApp({
   rateLimit = false,
@@ -25,10 +27,13 @@ export async function createTestApp({
   const client = new PGlite();
   const db = drizzle({ client, relations });
   await migrate(db, { migrationsFolder: './drizzle' });
+  const mailbox = new InMemoryMailTransport();
 
   let builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(getDrizzleToken())
     .useValue(db)
+    .overrideProvider(MailTransport)
+    .useValue(mailbox)
     // The default scrypt cost takes ~0.3 s and 128 MiB per hash.
     .overrideProvider(PasswordHasher)
     .useValue(new PasswordHasher({ logN: 10 }));
@@ -45,6 +50,7 @@ export async function createTestApp({
 
   return {
     app,
+    mailbox,
     close: async () => {
       await app.close();
       await client.close();

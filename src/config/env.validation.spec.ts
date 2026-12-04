@@ -4,6 +4,7 @@ describe('validateEnv', () => {
   const valid = {
     DATABASE_URL: 'postgres://postgres:postgres@localhost:5432/app',
     JWT_SECRET: 'a'.repeat(32),
+    APP_URL: 'http://localhost:5173',
   };
 
   it('applies defaults and converts numbers', () => {
@@ -13,7 +14,20 @@ describe('validateEnv', () => {
       NODE_ENV: 'development',
       PORT: 8000,
       THROTTLE_LIMIT: 100,
+      MAIL_FROM: 'no-reply@example.com',
+      REQUIRE_EMAIL_VERIFICATION: false,
     });
+  });
+
+  it('reads REQUIRE_EMAIL_VERIFICATION as a boolean', () => {
+    expect(
+      validateEnv({ ...valid, REQUIRE_EMAIL_VERIFICATION: 'true' })
+        .REQUIRE_EMAIL_VERIFICATION,
+    ).toBe(true);
+    expect(
+      validateEnv({ ...valid, REQUIRE_EMAIL_VERIFICATION: 'false' })
+        .REQUIRE_EMAIL_VERIFICATION,
+    ).toBe(false);
   });
 
   it('keeps TRUST_PROXY as text', () => {
@@ -28,6 +42,14 @@ describe('validateEnv', () => {
     ['a PORT that is not a number', { PORT: 'abc' }, /PORT/],
     ['an unknown NODE_ENV', { NODE_ENV: 'staging' }, /NODE_ENV/],
     ['a THROTTLE_LIMIT of 0', { THROTTLE_LIMIT: '0' }, /THROTTLE_LIMIT/],
+    ['a missing APP_URL', { APP_URL: undefined }, /APP_URL/],
+    ['an APP_URL without protocol', { APP_URL: 'example.com' }, /APP_URL/],
+    ['a non-smtp SMTP_URL', { SMTP_URL: 'http://mail' }, /SMTP_URL/],
+    [
+      'a REQUIRE_EMAIL_VERIFICATION that is not a boolean',
+      { REQUIRE_EMAIL_VERIFICATION: 'yes' },
+      /REQUIRE_EMAIL_VERIFICATION/,
+    ],
   ])('rejects %s', (_case, override, message) => {
     expect(() => validateEnv({ ...valid, ...override })).toThrow(message);
   });

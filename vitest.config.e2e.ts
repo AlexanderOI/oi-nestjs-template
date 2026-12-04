@@ -18,6 +18,7 @@ export default defineConfig({
         process.env.DATABASE_URL ??
         'postgres://postgres:postgres@localhost:5432/app',
       JWT_SECRET: 'test-secret-test-secret-test-secret!',
+      APP_URL: 'http://app.test',
     },
   },
 });

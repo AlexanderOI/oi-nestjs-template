@@ -1,11 +1,13 @@
 import 'reflect-metadata'; // class-transformer's decorators need it
-import { plainToInstance, Type } from 'class-transformer';
+import { plainToInstance, Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
   IsPositive,
   IsString,
+  IsUrl,
   Matches,
   Max,
   Min,
@@ -43,6 +45,25 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   TRUST_PROXY?: string;
+
+  @IsUrl({ require_tld: false, require_protocol: true })
+  APP_URL: string;
+
+  @IsString()
+  @MinLength(3)
+  MAIL_FROM: string = 'no-reply@example.com';
+
+  @IsOptional()
+  @Matches(/^smtps?:\/\/.+/, {
+    message: 'SMTP_URL must be an smtp:// or smtps:// URL',
+  })
+  SMTP_URL?: string;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  REQUIRE_EMAIL_VERIFICATION: boolean = false;
 }
 
 export function validateEnv(

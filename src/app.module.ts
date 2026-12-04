@@ -5,6 +5,7 @@ import { AppController } from '#/app.controller';
 import { AppService } from '#/app.service';
 import { validateEnv } from '#/config/env.validation';
 import { DatabaseModule } from '#/database/database.module';
+import { MailModule } from '#/mail/mail.module';
 import { AuthModule } from '#/auth/auth.module';
 import { RateLimitModule } from '#/rate-limit/rate-limit.module';
 
@@ -12,6 +13,7 @@ import { RateLimitModule } from '#/rate-limit/rate-limit.module';
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     DatabaseModule,
+    MailModule,
     AuthModule,
     RateLimitModule, // after AuthModule, so limits can count per user
   ],
