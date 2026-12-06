@@ -1,8 +1,8 @@
-import type { User } from '#/database/schema';
+import type { AuthUser } from '#/authorization/auth-user';
 import type {} from '@nestjs/authentication';
 
 declare module '@nestjs/authentication' {
   interface AuthenticationTypes {
-    user: User;
+    user: AuthUser;
   }
 }

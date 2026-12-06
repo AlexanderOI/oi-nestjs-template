@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { PasswordHasher } from '@nestjs/authentication';
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, Type } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { Test } from '@nestjs/testing';
@@ -14,6 +14,8 @@ import { relations } from '#/database/relations';
 export interface TestAppOptions {
   /** Keep the request limits on. Off by default, so tests can repeat calls. */
   rateLimit?: boolean;
+  /** Extra controllers mounted next to the app's, e.g. routes for a test. */
+  controllers?: Type[];
 }
 
 /**
@@ -23,13 +25,14 @@ export interface TestAppOptions {
  */
 export async function createTestApp({
   rateLimit = false,
+  controllers = [],
 }: TestAppOptions = {}) {
   const client = new PGlite();
   const db = drizzle({ client, relations });
   await migrate(db, { migrationsFolder: './drizzle' });
   const mailbox = new InMemoryMailTransport();
 
-  let builder = Test.createTestingModule({ imports: [AppModule] })
+  let builder = Test.createTestingModule({ imports: [AppModule], controllers })
     .overrideProvider(getDrizzleToken())
     .useValue(db)
     .overrideProvider(MailTransport)
@@ -50,6 +53,7 @@ export async function createTestApp({
 
   return {
     app,
+    db,
     mailbox,
     close: async () => {
       await app.close();

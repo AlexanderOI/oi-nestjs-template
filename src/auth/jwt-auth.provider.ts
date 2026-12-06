@@ -4,11 +4,11 @@ import {
   JwtBearerProvider,
   type JwtClaims,
 } from '@nestjs/authentication';
-import type { User } from '#/database/schema';
+import type { AuthUser } from '#/authorization/auth-user';
 import { UserRepository } from '#/user/user.repository';
 
 @Injectable()
-export class JwtAuth extends JwtBearerProvider<User> {
+export class JwtAuth extends JwtBearerProvider<AuthUser> {
   constructor(
     private readonly users: UserRepository,
     registry: AuthenticationRegistry,
@@ -21,7 +21,7 @@ export class JwtAuth extends JwtBearerProvider<User> {
   // change or a sign-out everywhere.
   async validate({ sub, ver }: JwtClaims) {
     if (!sub) return null;
-    const found = await this.users.findWithTokenVersion(sub);
+    const found = await this.users.findAuthUser(sub);
     if (!found || (ver ?? 0) !== found.tokenVersion) return null;
     return found.user;
   }

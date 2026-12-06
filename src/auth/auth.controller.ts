@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { CurrentUser, Public } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from '#/auth/auth.service';
 import { ChangePasswordDto } from '#/auth/dto/change-password.dto';
@@ -9,10 +10,12 @@ import { ResetPasswordDto } from '#/auth/dto/reset-password.dto';
 import { SignInDto } from '#/auth/dto/sign-in.dto';
 import { SignUpDto } from '#/auth/dto/sign-up.dto';
 import { TokenDto } from '#/auth/dto/token.dto';
-import type { User } from '#/database/schema';
+import type { AuthUser } from '#/authorization/auth-user';
 
 const HOUR = 60 * 60_000;
 
+// Routes about the signed-in user's own account: no permission needed.
+@Can.Anyone()
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
@@ -50,12 +53,12 @@ export class AuthController {
 
   @Post('sign-out-all')
   @HttpCode(204)
-  signOutAll(@CurrentUser() user: User) {
+  signOutAll(@CurrentUser() user: AuthUser) {
     return this.auth.signOutEverywhere(user.id);
   }
 
   @Get('me')
-  me(@CurrentUser() user: User) {
+  me(@CurrentUser() user: AuthUser) {
     return user;
   }
 
@@ -70,7 +73,7 @@ export class AuthController {
   @Throttle({ default: { limit: 3, ttl: HOUR } })
   @Post('verify-email/resend')
   @HttpCode(202)
-  resendVerification(@CurrentUser() user: User) {
+  resendVerification(@CurrentUser() user: AuthUser) {
     return this.auth.resendVerification(user);
   }
 
@@ -93,7 +96,10 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('change-password')
   @HttpCode(200)
-  changePassword(@CurrentUser() user: User, @Body() body: ChangePasswordDto) {
+  changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body() body: ChangePasswordDto,
+  ) {
     return this.auth.changePassword(
       user.id,
       body.currentPassword,
