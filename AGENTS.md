@@ -47,7 +47,7 @@ src/
   rate-limit/              global ThrottlerGuard (per user, or per IP for guests)
   role/                    RoleRepository: a user's roles and permissions (future roles CRUD goes here)
   user/                    UserRepository: users only
-drizzle/                   generated migrations, never edited by hand
+drizzle/                   migrations: generated ones (never edited by hand) and custom ones (seeds, written by hand)
 scripts/                   one-off CLI scripts (bun scripts/<name>.ts)
 test/
   *.e2e-spec.ts            e2e tests through HTTP (Supertest)
@@ -67,6 +67,12 @@ One folder per feature, `src/<feature>/`:
 - `mails/`: the feature's emails, if any.
 
 New tables go in `src/database/schema.ts` (relations in `relations.ts`), then `bun run db:generate --name=<what_changed>`; review and commit the generated SQL. Cover the feature with an e2e test using `createTestApp()`.
+
+### Migrations and seed data
+
+- Generated migrations (`bun run db:generate --name=<what_changed>`) are never edited by hand once committed: change the schema and generate another one.
+- Data every environment needs (system roles, lookup values) is seeded in a custom migration: `bun run db:generate --custom --name=seed_<what>` creates an empty `migration.sql` you write by hand (idempotent `INSERT ... ON CONFLICT DO NOTHING`). The `admin` role is seeded this way, by the `INSERT` at the end of `drizzle/20261206000918_add_roles/migration.sql`. Test data and demo users never go in migrations.
+- Migrations run as a release step, `bun run db:migrate` once per deploy before the new version starts, never at app boot: several instances would race to apply them. The e2e tests apply them to PGlite in `createTestApp()`.
 
 ### Errors
 

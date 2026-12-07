@@ -45,9 +45,14 @@ $ bun run db:migrate
 # after changing the schema: generate a migration, review the SQL, commit it
 $ bun run db:generate --name=<what_changed>
 
+# seed data every environment needs: an empty migration you write by hand
+$ bun run db:generate --custom --name=seed_<what>
+
 # browse the data
 $ bun run db:studio
 ```
+
+In production, run `bun run db:migrate` as a release step before the new version starts; the app never migrates at boot.
 
 Inject the database in any provider with `@InjectDrizzle() private readonly db: Database` (`Database` from `src/database/database.ts`).
 
