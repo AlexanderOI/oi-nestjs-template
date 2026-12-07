@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import type { EnvironmentVariables } from '#/config/env.validation';
+import { isOpenApiEnabled, setupOpenApi } from '#/openapi/openapi';
 
 /**
  * Everything the app needs besides its modules. `main.ts` and the e2e tests
@@ -25,6 +26,15 @@ export function configureApp(app: NestExpressApplication) {
   const origins = config.get('CORS_ORIGINS', { infer: true });
   if (origins.length > 0) {
     app.enableCors({ origin: origins, credentials: true });
+  }
+
+  if (
+    isOpenApiEnabled({
+      NODE_ENV: config.get('NODE_ENV', { infer: true }),
+      SWAGGER_ENABLED: config.get('SWAGGER_ENABLED', { infer: true }),
+    })
+  ) {
+    setupOpenApi(app);
   }
 
   // SIGTERM runs the shutdown hooks: pending emails are sent, connections close.

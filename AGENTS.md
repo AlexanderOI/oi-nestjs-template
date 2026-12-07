@@ -33,7 +33,7 @@ This repository is a template that new projects start from. Follow the patterns 
 ```
 src/
   main.ts                  creates the app (JSON logs in production), listens on PORT
-  configure-app.ts         helmet, CORS, trust proxy, shutdown hooks; main.ts and tests both call it
+  configure-app.ts         helmet, CORS, trust proxy, OpenAPI docs, shutdown hooks; main.ts and tests both call it
   app.module.ts            root module: imports every feature module
   config/env.validation.ts every env var, validated at startup (add new ones here)
   database/                Drizzle: schema.ts (all tables), relations.ts, database.ts (Database type), database.module.ts
@@ -41,6 +41,7 @@ src/
     dto/ handlers/ mails/ stores/
   authorization/           permission catalog, PermissionPolicy, @RequirePermission()
   errors/                  AllExceptionsFilter: the single error body (global APP_FILTER)
+  openapi/                 Swagger UI at /docs, JSON at /docs-json (off in production unless SWAGGER_ENABLED=true)
   mail/mail.module.ts      mail transport: SMTP when SMTP_URL is set, otherwise logs
   health/                  GET /health (liveness) and GET /ready (database ping), @nestjs/terminus
   rate-limit/              global ThrottlerGuard (per user, or per IP for guests)
@@ -80,6 +81,12 @@ Every error answers the same body, built by the global `AllExceptionsFilter` (`s
 - Throw Nest's `HttpException`s (`NotFoundException`, `ConflictException`, ...) from services and controllers. Anything else is logged and answered `500 { statusCode: 500, error: 'Internal Server Error', message: 'Internal server error' }`, never with its details.
 - Repositories never throw HTTP exceptions: they throw a domain error (`DuplicateUserError` in `src/user/user.errors.ts`) and the service maps it to the HTTP one.
 - The only exception: a failed `/ready` keeps Terminus's own 503 body (`HealthCheckFilter`), which says which check is down.
+
+### OpenAPI
+
+`@nestjs/swagger`, set up by `setupOpenApi()` (`src/openapi/openapi.ts`) from `configureApp()`: Swagger UI at `/docs`, the document at `/docs-json`, with bearer auth. On everywhere except `NODE_ENV=production`, where `SWAGGER_ENABLED=true` turns it on. Both are served outside Nest's router, so they need no `@Public()` and no token.
+
+The Swagger CLI plugin (`nest-cli.json`) reads DTO types and class-validator rules at `nest build`, so DTOs need no `@ApiProperty()`. Vitest doesn't run the plugin: in tests the document lists the routes but not the DTO schemas. Add `@ApiBearerAuth()`, `@ApiOkResponse()` and the like only where the inferred document isn't enough.
 
 ### Authentication
 

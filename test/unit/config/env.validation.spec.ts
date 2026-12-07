@@ -46,6 +46,13 @@ describe('validateEnv', () => {
     ).toThrow(/CORS_ORIGINS/);
   });
 
+  it('reads SWAGGER_ENABLED as a boolean, false by default', () => {
+    expect(validateEnv(valid).SWAGGER_ENABLED).toBe(false);
+    expect(
+      validateEnv({ ...valid, SWAGGER_ENABLED: 'true' }).SWAGGER_ENABLED,
+    ).toBe(true);
+  });
+
   it('keeps TRUST_PROXY as text', () => {
     expect(validateEnv({ ...valid, TRUST_PROXY: '1' }).TRUST_PROXY).toBe('1');
   });
@@ -61,6 +68,11 @@ describe('validateEnv', () => {
     ['a missing APP_URL', { APP_URL: undefined }, /APP_URL/],
     ['an APP_URL without protocol', { APP_URL: 'example.com' }, /APP_URL/],
     ['a non-smtp SMTP_URL', { SMTP_URL: 'http://mail' }, /SMTP_URL/],
+    [
+      'a SWAGGER_ENABLED that is not a boolean',
+      { SWAGGER_ENABLED: 'yes' },
+      /SWAGGER_ENABLED/,
+    ],
     [
       'a REQUIRE_EMAIL_VERIFICATION that is not a boolean',
       { REQUIRE_EMAIL_VERIFICATION: 'yes' },

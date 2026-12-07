@@ -76,6 +76,13 @@ export class EnvironmentVariables {
   )
   @IsBoolean()
   REQUIRE_EMAIL_VERIFICATION: boolean = false;
+
+  /** Serve the OpenAPI docs (/docs) in production too. Always on elsewhere. */
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  SWAGGER_ENABLED: boolean = false;
 }
 
 export function validateEnv(
