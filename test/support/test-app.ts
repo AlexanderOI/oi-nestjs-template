@@ -18,6 +18,8 @@ export interface TestAppOptions {
   rateLimit?: boolean;
   /** Extra controllers mounted next to the app's, e.g. routes for a test. */
   controllers?: Type[];
+  /** Providers replaced for this app, e.g. a shorter timeout. */
+  overrides?: { provide: unknown; useValue: unknown }[];
 }
 
 /**
@@ -28,6 +30,7 @@ export interface TestAppOptions {
 export async function createTestApp({
   rateLimit = false,
   controllers = [],
+  overrides = [],
 }: TestAppOptions = {}) {
   const client = new PGlite();
   const db = drizzle({ client, relations });
@@ -42,6 +45,9 @@ export async function createTestApp({
     // The default scrypt cost takes ~0.3 s and 128 MiB per hash.
     .overrideProvider(PasswordHasher)
     .useValue(new PasswordHasher({ logN: 10 }));
+  for (const { provide, useValue } of overrides) {
+    builder = builder.overrideProvider(provide).useValue(useValue);
+  }
   if (!rateLimit) {
     builder = builder
       .overrideProvider(ThrottlerGuard)

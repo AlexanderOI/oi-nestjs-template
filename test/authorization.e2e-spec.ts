@@ -4,6 +4,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { RequirePermission } from '#/authorization/require-permission.decorator';
 import { rolePermissions, roles, userRoles, users } from '#/database/schema';
+import { RoleRepository } from '#/role/role.repository';
 import { createTestApp } from './support/test-app.js';
 
 // Routes only this test mounts, to check the guard on each kind of route.
@@ -183,6 +184,20 @@ describe('Authorization (e2e)', () => {
     await get('/auth/me', token).expect(200);
 
     expect(select.mock.calls.length + selectDistinct.mock.calls.length).toBe(2);
+    vi.restoreAllMocks();
+  });
+
+  it('answers 401 to a stale token without loading its roles', async () => {
+    const { token } = await newUser();
+    await request(app.getHttpServer())
+      .post('/auth/sign-out-all')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(204);
+    const accessOf = vi.spyOn(app.get(RoleRepository), 'accessOf');
+
+    await get('/auth/me', token).expect(401);
+
+    expect(accessOf).not.toHaveBeenCalled();
     vi.restoreAllMocks();
   });
 

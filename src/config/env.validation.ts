@@ -55,7 +55,13 @@ export class EnvironmentVariables {
           .filter(Boolean)
       : value,
   )
-  @IsUrl({ require_tld: false, require_protocol: true }, { each: true })
+  // A browser's Origin header is exactly scheme://host[:port]: an entry with a
+  // path or a trailing slash would never match it.
+  @Matches(/^https?:\/\/[^/?#\s:]+(:\d{1,5})?$/, {
+    each: true,
+    message:
+      'CORS_ORIGINS entries must be bare origins like https://app.example.com or http://localhost:5173 (http or https, no path, no trailing slash)',
+  })
   CORS_ORIGINS: string[] = [];
 
   @IsUrl({ require_tld: false, require_protocol: true })
@@ -76,6 +82,16 @@ export class EnvironmentVariables {
   )
   @IsBoolean()
   REQUIRE_EMAIL_VERIFICATION: boolean = false;
+
+  /**
+   * Milliseconds to wait after SIGTERM before closing the HTTP server, while
+   * /health and /ready answer 503. In production set it above the load
+   * balancer's health-check interval (e.g. 15000). 0: close at once.
+   */
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  SHUTDOWN_DELAY_MS: number = 0;
 
   /** Serve the OpenAPI docs (/docs) in production too. Always on elsewhere. */
   @Transform(({ value }: { value: unknown }) =>

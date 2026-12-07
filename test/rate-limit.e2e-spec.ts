@@ -12,8 +12,10 @@ const previousLimit = vi.hoisted(() => {
   return previous;
 });
 
-// Each test gets its own app: the throttler counts in memory, per app.
-describe('Rate limiting (e2e)', () => {
+// Each test gets its own app: the throttler counts in memory, per app. The
+// app (PGlite and its migrations) is built inside the test, so each test gets
+// more than Vitest's default 5 s when every e2e file runs in parallel.
+describe('Rate limiting (e2e)', { timeout: 20_000 }, () => {
   let app: INestApplication<App>;
   let close: () => Promise<void>;
 

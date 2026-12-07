@@ -27,9 +27,11 @@ Work happens directly on `main`, one commit per task, one-line Conventional Comm
 - T7 S7 inline — fewer auth queries — commit: done
 - T8 S8 inline — seeds/migrations docs — commit: done
 - T9 S9 inline — missing tests — commit: done
+- T10 review follow-up (R3-001..R4-004) — commit: done
 
 ## Log
 
 - L1 User: "Bien, ahora quiero que actues como una arquitecto de software para revision de codigo actual y si hay mejora de estructura de carpeta o codigo, si tienen alguna habilidad para esto usala y luego propon ajustes-cambios-mejoras"
 - L2 User selected blocks: "Base: health + configure-app (2, 1)", "Ordenar módulos y errores (3, 4, 9, 11)", "Extras: Swagger, query única, seeds, tests (6, 7, 8, 10)"; not queues (5, 12). Branch: "Directo en main".
 - L3 User commit rules: "si es un cambio pequeño como lo de ahora sea de una sola linea, si es grande puede tener mas, siempre en ingles, nunca agregues a un agente como autor o coautor".
+- L4 User: "Has las correcciones" (fix the 9 advisory findings of native review review-66586a5d68cc7ec7).

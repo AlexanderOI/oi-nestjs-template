@@ -46,6 +46,31 @@ describe('validateEnv', () => {
     ).toThrow(/CORS_ORIGINS/);
   });
 
+  it.each(['http://front.test/', 'https://a.test/app', 'ftp://files.test'])(
+    'rejects the CORS origin %s (a bare scheme://host[:port] is required)',
+    (origin) => {
+      expect(() =>
+        validateEnv({ ...valid, CORS_ORIGINS: `http://ok.test,${origin}` }),
+      ).toThrow(/CORS_ORIGINS/);
+    },
+  );
+
+  it('accepts CORS origins with a port', () => {
+    expect(
+      validateEnv({
+        ...valid,
+        CORS_ORIGINS: 'http://localhost:5173,https://app.example.com:8443',
+      }).CORS_ORIGINS,
+    ).toEqual(['http://localhost:5173', 'https://app.example.com:8443']);
+  });
+
+  it('reads SHUTDOWN_DELAY_MS as a number, 0 by default', () => {
+    expect(validateEnv(valid).SHUTDOWN_DELAY_MS).toBe(0);
+    expect(
+      validateEnv({ ...valid, SHUTDOWN_DELAY_MS: '15000' }).SHUTDOWN_DELAY_MS,
+    ).toBe(15000);
+  });
+
   it('reads SWAGGER_ENABLED as a boolean, false by default', () => {
     expect(validateEnv(valid).SWAGGER_ENABLED).toBe(false);
     expect(
@@ -68,6 +93,16 @@ describe('validateEnv', () => {
     ['a missing APP_URL', { APP_URL: undefined }, /APP_URL/],
     ['an APP_URL without protocol', { APP_URL: 'example.com' }, /APP_URL/],
     ['a non-smtp SMTP_URL', { SMTP_URL: 'http://mail' }, /SMTP_URL/],
+    [
+      'a negative SHUTDOWN_DELAY_MS',
+      { SHUTDOWN_DELAY_MS: '-1' },
+      /SHUTDOWN_DELAY_MS/,
+    ],
+    [
+      'a SHUTDOWN_DELAY_MS that is not a number',
+      { SHUTDOWN_DELAY_MS: 'abc' },
+      /SHUTDOWN_DELAY_MS/,
+    ],
     [
       'a SWAGGER_ENABLED that is not a boolean',
       { SWAGGER_ENABLED: 'yes' },

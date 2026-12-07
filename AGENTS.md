@@ -32,7 +32,8 @@ This repository is a template that new projects start from. Follow the patterns 
 
 ```
 src/
-  main.ts                  creates the app (JSON logs in production), listens on PORT
+  main.ts                  creates the app with createLogger(), listens on PORT
+  logger.ts                createLogger(nodeEnv): JSON without debug/verbose in production, text with every level elsewhere
   configure-app.ts         helmet, CORS, trust proxy, OpenAPI docs, shutdown hooks; main.ts and tests both call it
   app.module.ts            root module: imports every feature module
   config/env.validation.ts every env var, validated at startup (add new ones here)
@@ -126,7 +127,7 @@ Do not write a custom guard, JWT logic or password hashing: extend what is in `s
    ```
 3. Routes any signed-in user may call (their own account, profile) use `@Can.Anyone()` from `@nestjs/authorization`.
 
-Roles are rows in `roles`; queries about them live in `RoleRepository` (`src/role/`), never in `UserRepository`. `JwtAuth.validate()` builds the `AuthUser` from both on every request, with one query each run in parallel (`RoleRepository.accessOf()` is a single join): keep this path at that cost. They are stored with their permissions in `role_permissions`; a user gets roles through `user_roles`. A system role (`admin`) has every permission. Give a user a role with `bun run user:role <email> <role>`.
+Roles are rows in `roles`; queries about them live in `RoleRepository` (`src/role/`), never in `UserRepository`. `JwtAuth.validate()` builds the `AuthUser` from both on every request, with two sequential queries: the user first, and only for a valid token (the user exists, its `ver` matches) their roles (`RoleRepository.accessOf()` is a single join). Keep this path at that cost. They are stored with their permissions in `role_permissions`; a user gets roles through `user_roles`. A system role (`admin`) has every permission. Give a user a role with `bun run user:role <email> <role>`.
 
 ### Sending email
 
@@ -157,4 +158,8 @@ Not installed yet. When a task needs background jobs, use `@nestjs/bullmq` (Redi
 
 Every env var is declared and validated in `src/config/env.validation.ts`; the app refuses to start with an invalid one. Read them with `ConfigService<EnvironmentVariables, true>` and `config.get('NAME', { infer: true })`, never with `process.env` inside `src/` (the one exception is the logger in `main.ts`, created before `ConfigService` exists).
 
-App-wide HTTP setup (middleware, CORS, global settings) goes in `src/configure-app.ts`, never only in `main.ts`: the e2e tests don't run `main.ts`. Browser origins allowed by CORS are listed in `CORS_ORIGINS` (comma separated).
+Logs: `createLogger(nodeEnv)` (`src/logger.ts`) builds the app's `ConsoleLogger`. In production it writes JSON lines with `log`, `warn`, `error`, `fatal`; elsewhere readable text that also keeps `debug` and `verbose`. Both mask `password`, `authorization`, `refreshToken` and `token` in logged objects (never in string messages: don't interpolate secrets). Use `new Logger(MyClass.name)` in classes.
+
+Health and shutdown: `/ready` pings the database with a 3 s timeout (`DATABASE_PING_TIMEOUT_MS` in `src/health/database.health.ts`); a failure is logged and its reason goes in the 503 body. On SIGTERM, Terminus switches `/health` and `/ready` to 503 `{ "status": "shutting_down" }` and waits `SHUTDOWN_DELAY_MS` (default 0) before Nest closes the HTTP server and the database, so the load balancer stops routing traffic first. In production set `SHUTDOWN_DELAY_MS` above the load balancer's health-check interval (e.g. `15000`) and below the orchestrator's kill grace period.
+
+App-wide HTTP setup (middleware, CORS, global settings) goes in `src/configure-app.ts`, never only in `main.ts`: the e2e tests don't run `main.ts`. Browser origins allowed by CORS are listed in `CORS_ORIGINS` (comma separated), each a bare origin as the browser sends it: `https://app.example.com` or `http://localhost:5173`, no path, no trailing slash (the app refuses to start otherwise).

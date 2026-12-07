@@ -34,6 +34,15 @@ describe('configureApp (e2e)', () => {
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
   });
 
+  it('keeps idle connections longer than a load balancer does', () => {
+    const server = app.getHttpServer() as unknown as {
+      keepAliveTimeout: number;
+      headersTimeout: number;
+    };
+    expect(server.keepAliveTimeout).toBe(65_000);
+    expect(server.headersTimeout).toBe(66_000);
+  });
+
   it('sends the helmet security headers', async () => {
     const res = await request(app.getHttpServer()).get('/auth/me');
     expect(res.status).toBe(401);
