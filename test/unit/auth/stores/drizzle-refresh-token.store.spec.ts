@@ -3,7 +3,7 @@ import type { AuthenticationStorage } from '@nestjs/authentication';
 import { authenticationStoreContract } from '@nestjs/authentication/testing';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { DrizzleRefreshTokenStore } from '#/auth/drizzle-refresh-token.store';
+import { DrizzleRefreshTokenStore } from '#/auth/stores/drizzle-refresh-token.store';
 import type { Database } from '#/database/database';
 import { relations } from '#/database/relations';
 
