@@ -26,7 +26,7 @@ Work happens directly on `main`, one commit per task, one-line Conventional Comm
 - T6 S6 inline — Swagger — commit: done
 - T7 S7 inline — fewer auth queries — commit: done
 - T8 S8 inline — seeds/migrations docs — commit: done
-- T9 S9 inline — missing tests — commit: pending
+- T9 S9 inline — missing tests — commit: done
 
 ## Log
 

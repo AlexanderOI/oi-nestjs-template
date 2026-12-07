@@ -1,7 +1,9 @@
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, Logger } from '@nestjs/common';
 import type { InMemoryMailTransport } from '@nestjs/mail';
+import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { users } from '#/database/schema';
 import { createTestApp } from './support/test-app.js';
 
 // Email verification, password reset, change password and sign out
@@ -9,14 +11,17 @@ import { createTestApp } from './support/test-app.js';
 describe('Account (e2e)', () => {
   let app: INestApplication<App>;
   let mailbox: InMemoryMailTransport;
+  let db: Awaited<ReturnType<typeof createTestApp>>['db'];
   let close: () => Promise<void>;
   let seq = 0;
 
   beforeAll(async () => {
-    ({ app, mailbox, close } = await createTestApp());
+    ({ app, mailbox, db, close } = await createTestApp());
   });
 
   afterAll(() => close());
+
+  afterEach(() => vi.restoreAllMocks());
 
   const post = (path: string, body: object = {}, token?: string) => {
     const req = request(app.getHttpServer()).post(path).send(body);
@@ -82,6 +87,50 @@ describe('Account (e2e)', () => {
       mailbox.clear();
       await post('/auth/verify-email/resend', {}, accessToken).expect(202);
       mailbox.assertNotSent({ to: user.email });
+    });
+
+    describe('when the mail transport fails', () => {
+      // The failures are logged on purpose: keep the test output clean.
+      const failMail = () => {
+        vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+        return vi
+          .spyOn(mailbox, 'send')
+          .mockRejectedValue(new Error('SMTP connection refused'));
+      };
+
+      it('still creates the account at sign-up', async () => {
+        const send = failMail();
+
+        const user = await newUser();
+
+        expect(send).toHaveBeenCalled();
+        vi.restoreAllMocks();
+        const { accessToken } = await signIn(user.email, user.password);
+        expect((await me(accessToken)).body).toMatchObject({
+          email: user.email,
+          verified: false,
+        });
+      });
+
+      // Unlike sign-up, resend doesn't swallow the failure: the user is told
+      // to try again, with the generic body (no SMTP details).
+      it('answers the resend with the generic 500', async () => {
+        const user = await newUser();
+        const { accessToken } = await signIn(user.email, user.password);
+        failMail();
+
+        const res = await post(
+          '/auth/verify-email/resend',
+          {},
+          accessToken,
+        ).expect(500);
+
+        expect(res.body).toEqual({
+          statusCode: 500,
+          error: 'Internal Server Error',
+          message: 'Internal server error',
+        });
+      });
     });
 
     it('requires a signed-in user to resend', async () => {
@@ -181,6 +230,18 @@ describe('Account (e2e)', () => {
         currentPassword: 'secret-123',
         newPassword: 'new-secret-456',
       }).expect(401);
+    });
+  });
+
+  describe('a deleted user', () => {
+    it('can no longer use their access token', async () => {
+      const user = await newUser();
+      const { accessToken } = await signIn(user.email, user.password);
+      await me(accessToken).expect(200);
+
+      await db.delete(users).where(eq(users.email, user.email));
+
+      await me(accessToken).expect(401);
     });
   });
 
