@@ -20,7 +20,7 @@ Nest has first-party packages for these, so check them before adding another lib
 
 Nest's packages are ESM only, and this project is ESM too: imports inside `src/` use the `#/` alias without an extension (`import { AppService } from '#/app.service'`, declared in `package.json` `imports`; Vitest maps it to `src/`), relative imports, if any, end in `.js`, `__dirname` doesn't exist (use `import.meta.dirname`), and tests run on Vitest, so mocks are `vi.fn()`, not `jest.fn()`.
 
-In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default), `src/app.module.ts` is the root module that imports the others, and `AppController` and `AppService` are samples. Unit tests are `*.spec.ts` files in `test/unit/`, mirroring `src/`, and e2e tests are `*.e2e-spec.ts` files in `test/`; Vitest runs them (`bun run test`, `bun run test:e2e`). The package manager is bun: use `bun install` / `bun add`, not npm.
+In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default) and `src/app.module.ts` is the root module that imports the others. Unit tests are `*.spec.ts` files in `test/unit/`, mirroring `src/`, and e2e tests are `*.e2e-spec.ts` files in `test/`; Vitest runs them (`bun run test`, `bun run test:e2e`). The package manager is bun: use `bun install` / `bun add`, not npm.
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
 
@@ -41,6 +41,7 @@ src/
     dto/ handlers/ mails/ stores/
   authorization/           permission catalog, PermissionPolicy, @RequirePermission()
   mail/mail.module.ts      mail transport: SMTP when SMTP_URL is set, otherwise logs
+  health/                  GET /health (liveness) and GET /ready (database ping), @nestjs/terminus
   rate-limit/              global ThrottlerGuard (per user, or per IP for guests)
   user/                    UserRepository: users, roles, permissions
 drizzle/                   generated migrations, never edited by hand
