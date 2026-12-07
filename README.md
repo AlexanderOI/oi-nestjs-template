@@ -36,7 +36,7 @@ $ bun install
 The connection string is read from `DATABASE_URL` (see `.env.example`). The schema lives in `src/database/schema.ts` and migrations in `drizzle/`.
 
 ```bash
-# start a local PostgreSQL (docker-compose.yml)
+# start local PostgreSQL and Redis (docker-compose.yml)
 $ bun run db:up
 
 # apply pending migrations
@@ -55,6 +55,10 @@ $ bun run db:studio
 In production, run `bun run db:migrate` as a release step before the new version starts; the app never migrates at boot.
 
 Inject the database in any provider with `@InjectDrizzle() private readonly db: Database` (`Database` from `src/database/database.ts`).
+
+## Background jobs (BullMQ + Redis)
+
+Queues use Redis at `REDIS_URL` (`redis://localhost:6379` by default; `bun run db:up` starts it). Auth emails are sent from the `mail` queue with retries. Workers run in the API process while `QUEUE_WORKERS=true` (default); set it to `false` for API-only instances and run worker instances with it `true`. `/ready` checks Redis too. The e2e tests need no Redis: queues are in-memory fakes. See `AGENTS.md` (Queues) to add a queue.
 
 ## Compile and run the project
 

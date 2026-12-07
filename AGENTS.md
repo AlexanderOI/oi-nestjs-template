@@ -43,8 +43,9 @@ src/
   authorization/           permission catalog, PermissionPolicy, @RequirePermission()
   errors/                  AllExceptionsFilter: the single error body (global APP_FILTER)
   openapi/                 Swagger UI at /docs, JSON at /docs-json (off in production unless SWAGGER_ENABLED=true)
-  mail/mail.module.ts      mail transport: SMTP when SMTP_URL is set, otherwise logs
-  health/                  GET /health (liveness) and GET /ready (database ping), @nestjs/terminus
+  mail/                    mail transport (SMTP when SMTP_URL is set, otherwise logs), the `mail` queue: MailQueue, MailTemplates, MailJobs, MailProcessor
+  queue/                   BullMQ on Redis: QueueModule (REDIS_URL, default job options), workerProvider(), JobHandler, REDIS_CLIENT
+  health/                  GET /health (liveness) and GET /ready (database and Redis pings), @nestjs/terminus
   rate-limit/              global ThrottlerGuard (per user, or per IP for guests)
   role/                    RoleRepository: a user's roles and permissions (future roles CRUD goes here)
   user/                    UserRepository: users only
@@ -52,7 +53,7 @@ drizzle/                   migrations: generated ones (never edited by hand) and
 scripts/                   one-off CLI scripts (bun scripts/<name>.ts)
 test/
   *.e2e-spec.ts            e2e tests through HTTP (Supertest)
-  support/test-app.ts      createTestApp(): real AppModule on in-memory PGlite, emails in `mailbox`
+  support/test-app.ts      createTestApp(): real AppModule on in-memory PGlite, emails in `mailbox`, queues as in-memory fakes (no Redis)
   unit/                    *.spec.ts, mirroring src/
 ```
 
@@ -131,7 +132,7 @@ Roles are rows in `roles`; queries about them live in `RoleRepository` (`src/rol
 
 ### Sending email
 
-`@nestjs/mail`. Without `SMTP_URL` emails are only logged; in tests they land in `mailbox`.
+`@nestjs/mail`, sent from the `mail` queue, never during the request. Without `SMTP_URL` emails are only logged; in tests the queue runs at once and they land in `mailbox`.
 
 1. Write the email as a provider in `src/<feature>/mails/<name>.mail.ts`:
    ```ts
@@ -142,17 +143,30 @@ Roles are rows in `roles`; queries about them live in `RoleRepository` (`src/rol
      }
    }
    ```
-2. Register it in the feature module's `providers`.
-3. Inject `Mailer` and send it:
+2. Register it in the feature module's `providers`, import `MailModule`, and register it as a template once, in the constructor of the provider that sends it: `templates.register('welcome', WelcomeMail)` (`MailTemplates`). The job stores only the key, so the data has to be plain JSON.
+3. Inject `MailQueue` and queue it (never inject `Mailer` to send directly):
    ```ts
-   await this.mailer.send(WelcomeMail, { to: user.email, data: { name: user.name } });
+   await this.mails.send(WelcomeMail, { to: user.email, data: { name: user.name } }, { jobId });
    ```
+   `jobId` is optional: a job whose id is still kept in Redis is not added again, so a retried request does not send twice. Build it from what makes the email unique, never from a secret (`linkMailJobId()` in `src/auth/mails/mail-job-id.ts` hashes the link). No `:` in ids.
 
-Always use the `html` tag: it escapes the interpolated values. See `src/auth/mails/` for working examples.
+`MailJobs` sends with one attempt per run; BullMQ retries a transport error, and an unregistered template fails the job for good (`UnrecoverableError`). Queuing fails only when Redis is down: decide per endpoint whether the request still succeeds (sign-up and forgot-password log it) or fails (resend-verification answers 500).
+
+Always use the `html` tag: it escapes the interpolated values. See `src/auth/mails/` and `src/auth/handlers/` for working examples.
 
 ### Queues
 
-Not installed yet. When a task needs background jobs, use `@nestjs/bullmq` (Redis in `docker-compose.yml`, `REDIS_URL` in `env.validation.ts`) with the processor in `src/<feature>/<feature>.processor.ts`, and document the pattern here.
+`@nestjs/bullmq` on Redis (`docker-compose.yml`, `REDIS_URL`). `QueueModule` (`src/queue/`) sets the connection and the default job options for every queue: 5 attempts, exponential backoff from 1 s, completed jobs kept 24 h (max 1000), failed ones 7 days (max 5000). The `mail` queue is the working example.
+
+To add a queue `reports`:
+
+1. `src/reports/reports.constants.ts`: `export const REPORTS_QUEUE = 'reports';`. In the feature module: `BullModule.registerQueue({ name: REPORTS_QUEUE })`.
+2. The producer: inject `@InjectQueue(REPORTS_QUEUE) queue: Queue<ReportJobData>` and `queue.add(name, data, { jobId })`. Job data is plain JSON (ids, not entities or classes); a fixed `jobId` makes adding idempotent.
+3. The job logic: `ReportJobs implements JobHandler<ReportJobData>` (`#/queue/job-handler`), a plain provider with `handle(job)`. Throw to retry; throw `UnrecoverableError` (bullmq) when retrying cannot help. Jobs may run more than once: make them idempotent.
+4. The worker: `src/reports/reports.processor.ts`, `@Processor(REPORTS_QUEUE) class ReportsProcessor extends WorkerHost` whose `process(job)` returns `this.jobs.handle(job)`. Register it as `workerProvider(ReportsProcessor)`, never as the class itself, so `QUEUE_WORKERS=false` starts no worker.
+5. Tests: add `{ name: REPORTS_QUEUE, handler: ReportJobs }` to the app's queues in `test/support/test-app.ts` (`appQueues`); e2e tests then get a `FakeQueue` that runs the real `handle()` at once, in `queues[REPORTS_QUEUE]` (`jobs`, `completed()`, `failed()`). Unit-test `ReportJobs` directly. A test can add its own queue with `createTestApp({ queues: [{ name, handler }] })`.
+
+Workers run in the API process while `QUEUE_WORKERS=true` (default). Set it to `false` for API-only instances and run worker instances from the same image with it `true`: both need `REDIS_URL`. Redis in production must use `maxmemory-policy noeviction`, as in `docker-compose.yml`.
 
 ### Configuration
 
@@ -160,6 +174,6 @@ Every env var is declared and validated in `src/config/env.validation.ts`; the a
 
 Logs: `createLogger(nodeEnv)` (`src/logger.ts`) builds the app's `ConsoleLogger`. In production it writes JSON lines with `log`, `warn`, `error`, `fatal`; elsewhere readable text that also keeps `debug` and `verbose`. Both mask `password`, `authorization`, `refreshToken` and `token` in logged objects (never in string messages: don't interpolate secrets). Use `new Logger(MyClass.name)` in classes.
 
-Health and shutdown: `/ready` pings the database with a 3 s timeout (`DATABASE_PING_TIMEOUT_MS` in `src/health/database.health.ts`); a failure is logged and its reason goes in the 503 body. On SIGTERM, Terminus switches `/health` and `/ready` to 503 `{ "status": "shutting_down" }` and waits `SHUTDOWN_DELAY_MS` (default 0) before Nest closes the HTTP server and the database, so the load balancer stops routing traffic first. In production set `SHUTDOWN_DELAY_MS` above the load balancer's health-check interval (e.g. `15000`) and below the orchestrator's kill grace period.
+Health and shutdown: `/ready` pings the database and Redis, each with a 3 s timeout (`DATABASE_PING_TIMEOUT_MS` in `src/health/database.health.ts`, `REDIS_PING_TIMEOUT_MS` in `src/health/redis.health.ts`); a failure is logged and its reason goes in the 503 body. `/health` checks neither. On SIGTERM the queue workers first finish their running jobs and stop; then Terminus switches `/health` and `/ready` to 503 `{ "status": "shutting_down" }` and waits `SHUTDOWN_DELAY_MS` (default 0) before Nest closes the HTTP server, the queues, Redis and the database, so the load balancer stops routing traffic first (jobs added meanwhile wait in Redis for another worker). In production set `SHUTDOWN_DELAY_MS` above the load balancer's health-check interval (e.g. `15000`), and the orchestrator's kill grace period above it plus the longest job.
 
 App-wide HTTP setup (middleware, CORS, global settings) goes in `src/configure-app.ts`, never only in `main.ts`: the e2e tests don't run `main.ts`. Browser origins allowed by CORS are listed in `CORS_ORIGINS` (comma separated), each a bare origin as the browser sends it: `https://app.example.com` or `http://localhost:5173`, no path, no trailing slash (the app refuses to start otherwise).
