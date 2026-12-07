@@ -3,6 +3,8 @@ import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { DEFAULT_JOB_OPTIONS } from '#/queue/queue.constants';
 import { QueueModule, sharedQueueOptions } from '#/queue/queue.module';
+import { REDIS_CLIENT } from '#/queue/redis-client';
+import type { Redis } from 'ioredis';
 
 describe('sharedQueueOptions', () => {
   it('connects to REDIS_URL with the default job options', () => {
@@ -51,5 +53,30 @@ describe('QueueModule', () => {
       sharedQueueOptions('redis://cache.test:6379'),
     );
     await moduleRef.close();
+  });
+
+  it('provides REDIS_CLIENT on REDIS_URL without connecting, and closes it', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          load: [() => ({ REDIS_URL: 'redis://cache.test:6379/3' })],
+        }),
+        QueueModule,
+      ],
+    }).compile();
+    await moduleRef.init();
+
+    const client = moduleRef.get<Redis>(REDIS_CLIENT);
+    expect(client.status).toBe('wait');
+    expect(client.options).toMatchObject({
+      host: 'cache.test',
+      port: 6379,
+      db: 3,
+    });
+
+    await moduleRef.close();
+    expect(client.status).toBe('end');
   });
 });

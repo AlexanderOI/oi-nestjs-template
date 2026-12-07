@@ -14,7 +14,9 @@ import { AppModule } from '#/app.module';
 import { configureApp } from '#/configure-app';
 import { relations } from '#/database/relations';
 import type { JobHandler } from '#/queue/job-handler';
+import { REDIS_CLIENT } from '#/queue/redis-client';
 import { FakeQueue } from './fake-queue.js';
+import { FakeRedis } from './fake-redis.js';
 
 export interface TestAppOptions {
   /** Keep the request limits on. Off by default, so tests can repeat calls. */
@@ -36,7 +38,8 @@ export interface TestAppOptions {
  * The real AppModule on an in-memory PostgreSQL (PGlite) with the migrations
  * applied: no Docker, and a fresh database for each call. Emails land in
  * `mailbox` instead of being sent. QUEUE_WORKERS is false (vitest config), so
- * no worker connects to Redis; queues listed in `queues` are in-memory fakes.
+ * no worker connects to Redis; queues listed in `queues` are in-memory fakes,
+ * and REDIS_CLIENT (the /ready check) is the `redis` FakeRedis.
  */
 export async function createTestApp({
   rateLimit = false,
@@ -51,6 +54,7 @@ export async function createTestApp({
   const mailbox = new InMemoryMailTransport();
 
   const fakeQueues: Record<string, FakeQueue> = {};
+  const redis = new FakeRedis();
 
   let builder = Test.createTestingModule({
     imports: [AppModule, ...imports],
@@ -60,6 +64,8 @@ export async function createTestApp({
     .useValue(db)
     .overrideProvider(MailTransport)
     .useValue(mailbox)
+    .overrideProvider(REDIS_CLIENT)
+    .useValue(redis)
     // The default scrypt cost takes ~0.3 s and 128 MiB per hash.
     .overrideProvider(PasswordHasher)
     .useValue(new PasswordHasher({ logN: 10 }));
@@ -93,6 +99,7 @@ export async function createTestApp({
     db,
     mailbox,
     queues: fakeQueues,
+    redis,
     close: async () => {
       await app.close();
       await client.close();

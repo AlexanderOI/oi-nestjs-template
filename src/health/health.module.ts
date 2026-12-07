@@ -8,9 +8,16 @@ import {
   DEFAULT_DATABASE_PING_TIMEOUT_MS,
 } from '#/health/database.health';
 import { HealthController } from '#/health/health.controller';
+import {
+  DEFAULT_REDIS_PING_TIMEOUT_MS,
+  REDIS_PING_TIMEOUT_MS,
+  RedisHealthIndicator,
+} from '#/health/redis.health';
+import { QueueModule } from '#/queue/queue.module';
 
 @Module({
   imports: [
+    QueueModule, // REDIS_CLIENT
     // On shutdown, Terminus's beforeApplicationShutdown hook marks the checks
     // as shutting down: from then on /health and /ready answer
     // 503 { status: 'shutting_down' }. On SIGTERM only, it then waits
@@ -19,7 +26,8 @@ import { HealthController } from '#/health/health.controller';
     // load balancer sees the 503 and stops routing traffic first. Set the
     // delay above the load balancer's health-check interval; with 0 (the
     // default) the server closes at once. onModuleDestroy hooks have already
-    // run when the wait starts.
+    // run when the wait starts: BullMQ workers have finished their jobs and
+    // stopped (see QueueModule).
     TerminusModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<EnvironmentVariables, true>) => ({
@@ -36,6 +44,8 @@ import { HealthController } from '#/health/health.controller';
       provide: DATABASE_PING_TIMEOUT_MS,
       useValue: DEFAULT_DATABASE_PING_TIMEOUT_MS,
     },
+    RedisHealthIndicator,
+    { provide: REDIS_PING_TIMEOUT_MS, useValue: DEFAULT_REDIS_PING_TIMEOUT_MS },
   ],
 })
 export class HealthModule {}
