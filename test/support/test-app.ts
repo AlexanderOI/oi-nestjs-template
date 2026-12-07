@@ -7,8 +7,10 @@ import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '#/app.module';
+import { configureApp } from '#/configure-app';
 import { relations } from '#/database/relations';
 
 export interface TestAppOptions {
@@ -46,10 +48,12 @@ export async function createTestApp({
       .useValue({ canActivate: () => true });
   }
 
-  const app: INestApplication<App> = (
+  const nestApp = (
     await builder.compile()
-  ).createNestApplication();
-  await app.init();
+  ).createNestApplication<NestExpressApplication>();
+  configureApp(nestApp);
+  await nestApp.init();
+  const app = nestApp as unknown as INestApplication<App>;
 
   return {
     app,

@@ -32,7 +32,8 @@ This repository is a template that new projects start from. Follow the patterns 
 
 ```
 src/
-  main.ts                  creates the app, listens on PORT
+  main.ts                  creates the app (JSON logs in production), listens on PORT
+  configure-app.ts         helmet, CORS, trust proxy, shutdown hooks; main.ts and tests both call it
   app.module.ts            root module: imports every feature module
   config/env.validation.ts every env var, validated at startup (add new ones here)
   database/                Drizzle: schema.ts (all tables), relations.ts, database.ts (Database type), database.module.ts
@@ -125,3 +126,5 @@ Not installed yet. When a task needs background jobs, use `@nestjs/bullmq` (Redi
 ### Configuration
 
 Every env var is declared and validated in `src/config/env.validation.ts`; the app refuses to start with an invalid one. Read them with `ConfigService<EnvironmentVariables, true>` and `config.get('NAME', { infer: true })`, never with `process.env` inside `src/`.
+
+App-wide HTTP setup (middleware, CORS, global settings) goes in `src/configure-app.ts`, never only in `main.ts`: the e2e tests don't run `main.ts`. Browser origins allowed by CORS are listed in `CORS_ORIGINS` (comma separated).

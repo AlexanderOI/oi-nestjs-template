@@ -19,6 +19,7 @@ export default defineConfig({
         'postgres://postgres:postgres@localhost:5432/app',
       JWT_SECRET: 'test-secret-test-secret-test-secret!',
       APP_URL: 'http://app.test',
+      CORS_ORIGINS: 'http://front.test,http://admin.test',
     },
   },
 });

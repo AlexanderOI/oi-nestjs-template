@@ -30,6 +30,22 @@ describe('validateEnv', () => {
     ).toBe(false);
   });
 
+  it('splits CORS_ORIGINS into a list, empty by default', () => {
+    expect(validateEnv(valid).CORS_ORIGINS).toEqual([]);
+    expect(
+      validateEnv({
+        ...valid,
+        CORS_ORIGINS: 'http://localhost:5173, https://app.example.com',
+      }).CORS_ORIGINS,
+    ).toEqual(['http://localhost:5173', 'https://app.example.com']);
+  });
+
+  it('rejects a CORS origin that is not a URL', () => {
+    expect(() =>
+      validateEnv({ ...valid, CORS_ORIGINS: 'http://ok.test,*' }),
+    ).toThrow(/CORS_ORIGINS/);
+  });
+
   it('keeps TRUST_PROXY as text', () => {
     expect(validateEnv({ ...valid, TRUST_PROXY: '1' }).TRUST_PROXY).toBe('1');
   });
