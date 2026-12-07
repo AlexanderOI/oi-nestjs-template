@@ -21,7 +21,7 @@ Work happens directly on `main`, one commit per task, one-line Conventional Comm
 - T1 S1 inline — configure-app (shutdown, logs, CORS, helmet) — commit: 7d6a4cb
 - T2 S2 inline — health module, remove sample — commit: 813f17b
 - T3 S3 inline — RoleRepository split (src/role/) — commit: see git log
-- T4 S4 inline — global error filter — commit: pending
+- T4 S4 inline — global error filter — commit: done
 - T5 S5 inline — typed config, AuthUser, English comments — commit: pending
 - T6 S6 inline — Swagger — commit: pending
 - T7 S7 inline — fewer auth queries — commit: pending

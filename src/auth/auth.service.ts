@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -16,6 +17,7 @@ import type { SignInDto } from '#/auth/dto/sign-in.dto';
 import type { SignUpDto } from '#/auth/dto/sign-up.dto';
 import type { EnvironmentVariables } from '#/config/env.validation';
 import type { User } from '#/database/schema';
+import { DuplicateUserError } from '#/user/user.errors';
 import { UserRepository } from '#/user/user.repository';
 
 @Injectable()
@@ -33,12 +35,14 @@ export class AuthService {
 
   async signUp({ email, name, password, username }: SignUpDto) {
     const passwordHash = await this.passwordHasher.hash(password);
-    const user = await this.users.create({
-      email,
-      name,
-      password: passwordHash,
-      username,
-    });
+    const user = await this.users
+      .create({ email, name, password: passwordHash, username })
+      .catch((error: unknown) => {
+        if (error instanceof DuplicateUserError) {
+          throw new ConflictException(error.message);
+        }
+        throw error;
+      });
     // The account exists either way: the user can ask for another link.
     await this.emailVerification.send(user).catch((error: unknown) => {
       this.logger.error('Could not send the verification email', error);

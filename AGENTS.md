@@ -40,6 +40,7 @@ src/
   auth/                    sign-up/in, JWT + refresh tokens, email verification, password reset
     dto/ handlers/ mails/ stores/
   authorization/           permission catalog, PermissionPolicy, @RequirePermission()
+  errors/                  AllExceptionsFilter: the single error body (global APP_FILTER)
   mail/mail.module.ts      mail transport: SMTP when SMTP_URL is set, otherwise logs
   health/                  GET /health (liveness) and GET /ready (database ping), @nestjs/terminus
   rate-limit/              global ThrottlerGuard (per user, or per IP for guests)
@@ -65,6 +66,20 @@ One folder per feature, `src/<feature>/`:
 - `mails/`: the feature's emails, if any.
 
 New tables go in `src/database/schema.ts` (relations in `relations.ts`), then `bun run db:generate --name=<what_changed>`; review and commit the generated SQL. Cover the feature with an e2e test using `createTestApp()`.
+
+### Errors
+
+Every error answers the same body, built by the global `AllExceptionsFilter` (`src/errors/all-exceptions.filter.ts`, an `APP_FILTER`, so tests get it too):
+
+```json
+{ "statusCode": 409, "error": "Conflict", "message": "Email or username already registered", "code": "optional_machine_code" }
+```
+
+- `message` is a string, or the list of messages for a validation 400.
+- `code` is optional and stable, for clients to branch on: `missing_credentials` (401 without a token, from `@nestjs/authentication`'s `errorCode`), `email_not_verified` (403 at sign-in). Add one with `throw new ForbiddenException({ message: '...', code: 'my_code' })`.
+- Throw Nest's `HttpException`s (`NotFoundException`, `ConflictException`, ...) from services and controllers. Anything else is logged and answered `500 { statusCode: 500, error: 'Internal Server Error', message: 'Internal server error' }`, never with its details.
+- Repositories never throw HTTP exceptions: they throw a domain error (`DuplicateUserError` in `src/user/user.errors.ts`) and the service maps it to the HTTP one.
+- The only exception: a failed `/ready` keeps Terminus's own 503 body (`HealthCheckFilter`), which says which check is down.
 
 ### Authentication
 

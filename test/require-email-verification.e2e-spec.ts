@@ -43,7 +43,12 @@ describe('REQUIRE_EMAIL_VERIFICATION=true (e2e)', () => {
       email: ana.email,
       password: ana.password,
     }).expect(403);
-    expect(refused.body.code).toBe('email_not_verified');
+    expect(refused.body).toEqual({
+      statusCode: 403,
+      error: 'Forbidden',
+      message: 'Verify your email before signing in',
+      code: 'email_not_verified',
+    });
 
     const token = mailbox
       .assertSent({ to: ana.email })

@@ -1,8 +1,9 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, eq, sql } from 'drizzle-orm';
 import { isUniqueViolation, type Database } from '#/database/database';
 import { users, type NewUser, type User } from '#/database/schema';
+import { DuplicateUserError } from '#/user/user.errors';
 
 const publicColumns = {
   id: users.id,
@@ -18,6 +19,7 @@ const publicColumns = {
 export class UserRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
+  /** @throws DuplicateUserError when the email or username is taken. */
   async create(data: NewUser): Promise<User> {
     try {
       const [user] = await this.db
@@ -27,7 +29,7 @@ export class UserRepository {
       return user;
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException('Email or username already registered');
+        throw new DuplicateUserError({ cause: error });
       }
       throw error;
     }
