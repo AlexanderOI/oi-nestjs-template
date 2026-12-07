@@ -1,4 +1,4 @@
-# PostgreSQL for local development: `docker compose up -d`
+# PostgreSQL and Redis (BullMQ queues) for local development: `docker compose up -d`
 services:
   postgres:
     image: postgres:17-alpine
@@ -16,5 +16,21 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    # Append-only file: queued jobs survive a restart of the container.
+    # noeviction: BullMQ needs Redis to never drop its keys.
+    command: redis-server --appendonly yes --maxmemory-policy noeviction
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes:
   postgres-data:
+  redis-data:

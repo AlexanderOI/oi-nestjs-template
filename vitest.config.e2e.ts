@@ -20,6 +20,9 @@ export default defineConfig({
       JWT_SECRET: 'test-secret-test-secret-test-secret!',
       APP_URL: 'http://app.test',
       CORS_ORIGINS: 'http://front.test,http://admin.test',
+      // No worker connects to Redis; createTestApp's `queues` are fakes.
+      QUEUE_WORKERS: 'false',
+      REDIS_URL: 'redis://localhost:6379',
     },
   },
 });

@@ -83,6 +83,22 @@ export class EnvironmentVariables {
   @IsBoolean()
   REQUIRE_EMAIL_VERIFICATION: boolean = false;
 
+  /** Redis for the BullMQ queues. */
+  @Matches(/^rediss?:\/\/.+/, {
+    message: 'REDIS_URL must be a redis:// or rediss:// URL',
+  })
+  REDIS_URL: string = 'redis://localhost:6379';
+
+  /**
+   * Run the queue workers in this process. false: an API-only instance that
+   * only adds jobs; run the same image with true to process them.
+   */
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  QUEUE_WORKERS: boolean = true;
+
   /**
    * Milliseconds to wait after SIGTERM before closing the HTTP server, while
    * /health and /ready answer 503. In production set it above the load

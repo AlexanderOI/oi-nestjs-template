@@ -1,0 +1,30 @@
+# Feature: bullmq-queues
+
+Background jobs with `@nestjs/bullmq` on Redis. Auth emails move from the request to a queue with retries.
+Work on `main`, one commit per task, no push. The parent commits; workers never run git add/commit.
+
+## Specs
+
+- S1 Backend: "Redis (Recomendado)". Redis in `docker-compose.yml`; connection from a validated `REDIS_URL` (`redis://` or `rediss://`).
+- S2 Workers: "Mismo proceso, apagables con env (Recomendado)" — "QUEUE_WORKERS=true por defecto. En producción podés tener instancias solo-API y solo-worker con la misma imagen."
+- S3 Mails: "Sí, ambos mails (Recomendado)" — "Los mails de verificación y de reset pasan a la cola; resend-verification deja de devolver 500 si el SMTP falla."
+- S4 Tests: "Cola falsa en memoria (Recomendado)" — "Los e2e siguen sin Docker y son rápidos; el processor real se ejecuta en el momento."
+- S5 Default job options: 5 attempts, exponential backoff, completed and failed jobs are removed so Redis does not grow forever.
+- S6 Readiness and shutdown: `/ready` also checks Redis with a timeout; workers close gracefully on SIGTERM, finishing the job in progress.
+- S7 Job data is serializable (`{ template, to, data }`), mapped to mail classes through a template registry; a fixed job id avoids sending the same email twice when a request is retried.
+- S8 Docs: `AGENTS.md` "Queues" replaces "Not installed yet" with the recipe for adding a queue (register, producer, `<feature>.processor.ts`, tests); README updated.
+- S9 Out of scope: Redis storage for the rate limiter, a queue dashboard.
+
+## Tasks
+
+- T1 S1 S2 S4 S5 — infrastructure: deps, docker-compose Redis, `REDIS_URL`/`QUEUE_WORKERS`, `src/queue/queue.module.ts`, test fake — route: worker — commit: pending
+- T2 S6 — Redis readiness check and graceful worker shutdown — route: worker — commit: pending
+- T3 S3 S4 S7 — auth emails through the mail queue — route: worker — commit: pending
+- T4 S8 — docs (AGENTS.md, README) — route: inline — commit: pending
+
+## Log
+
+- L1 User: "Ahora quiero que iniciers con la implementacion de colas con BullMQ, inicia con el Plan y yo apruebo"
+- L2 User answers: Redis (Recomendado); Mismo proceso, apagables con env (Recomendado); Sí, ambos mails (Recomendado); Cola falsa en memoria (Recomendado).
+- L3 User: "Bien, ahora empieza con la implementacion, trabajaremos siempre en main hasta que diga otra cosa, no hace falta otra rama o worktree por ahora ya que estoy solo en este desarollo y no es implementaciones grandes sino progresivos"
+- L4 Plan tests (former T4) ship with each task's behavior, not as a separate task.

@@ -4,6 +4,7 @@ import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { validateEnv } from '#/config/env.validation';
 import { DatabaseModule } from '#/database/database.module';
 import { MailModule } from '#/mail/mail.module';
+import { QueueModule } from '#/queue/queue.module';
 import { AuthModule } from '#/auth/auth.module';
 import { AccessControlModule } from '#/authorization/access-control.module';
 import { RateLimitModule } from '#/rate-limit/rate-limit.module';
@@ -15,6 +16,7 @@ import { AllExceptionsFilter } from '#/errors/all-exceptions.filter';
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     DatabaseModule,
     MailModule,
+    QueueModule,
     AuthModule,
     AccessControlModule, // after AuthModule: permissions need the user
     RateLimitModule, // after AuthModule, so limits can count per user

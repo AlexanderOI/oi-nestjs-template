@@ -78,6 +78,26 @@ describe('validateEnv', () => {
     ).toBe(true);
   });
 
+  it('reads REDIS_URL, redis://localhost:6379 by default', () => {
+    expect(validateEnv(valid).REDIS_URL).toBe('redis://localhost:6379');
+    expect(
+      validateEnv({
+        ...valid,
+        REDIS_URL: 'rediss://user:pass@cache.test:6380/1',
+      }).REDIS_URL,
+    ).toBe('rediss://user:pass@cache.test:6380/1');
+  });
+
+  it('reads QUEUE_WORKERS as a boolean, true by default', () => {
+    expect(validateEnv(valid).QUEUE_WORKERS).toBe(true);
+    expect(
+      validateEnv({ ...valid, QUEUE_WORKERS: 'false' }).QUEUE_WORKERS,
+    ).toBe(false);
+    expect(validateEnv({ ...valid, QUEUE_WORKERS: 'true' }).QUEUE_WORKERS).toBe(
+      true,
+    );
+  });
+
   it('keeps TRUST_PROXY as text', () => {
     expect(validateEnv({ ...valid, TRUST_PROXY: '1' }).TRUST_PROXY).toBe('1');
   });
@@ -93,6 +113,17 @@ describe('validateEnv', () => {
     ['a missing APP_URL', { APP_URL: undefined }, /APP_URL/],
     ['an APP_URL without protocol', { APP_URL: 'example.com' }, /APP_URL/],
     ['a non-smtp SMTP_URL', { SMTP_URL: 'http://mail' }, /SMTP_URL/],
+    [
+      'a non-redis REDIS_URL',
+      { REDIS_URL: 'http://cache:6379' },
+      /REDIS_URL must be a redis:\/\/ or rediss:\/\/ URL/,
+    ],
+    ['an empty REDIS_URL', { REDIS_URL: '' }, /REDIS_URL/],
+    [
+      'a QUEUE_WORKERS that is not a boolean',
+      { QUEUE_WORKERS: 'yes' },
+      /QUEUE_WORKERS/,
+    ],
     [
       'a negative SHUTDOWN_DELAY_MS',
       { SHUTDOWN_DELAY_MS: '-1' },
