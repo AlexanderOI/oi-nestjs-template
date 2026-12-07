@@ -120,7 +120,7 @@ Do not write a custom guard, JWT logic or password hashing: extend what is in `s
    ```
 3. Routes any signed-in user may call (their own account, profile) use `@Can.Anyone()` from `@nestjs/authorization`.
 
-Roles are rows in `roles`; queries about them live in `RoleRepository` (`src/role/`), never in `UserRepository`. `JwtAuth.validate()` builds the `AuthUser` from both on every request. They are stored with their permissions in `role_permissions`; a user gets roles through `user_roles`. A system role (`admin`) has every permission. Give a user a role with `bun run user:role <email> <role>`.
+Roles are rows in `roles`; queries about them live in `RoleRepository` (`src/role/`), never in `UserRepository`. `JwtAuth.validate()` builds the `AuthUser` from both on every request, with one query each run in parallel (`RoleRepository.accessOf()` is a single join): keep this path at that cost. They are stored with their permissions in `role_permissions`; a user gets roles through `user_roles`. A system role (`admin`) has every permission. Give a user a role with `bun run user:role <email> <role>`.
 
 ### Sending email
 

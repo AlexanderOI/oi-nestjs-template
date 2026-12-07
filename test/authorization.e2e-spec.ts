@@ -163,6 +163,29 @@ describe('Authorization (e2e)', () => {
     expect(body.permissions.sort()).toEqual(['users.edit', 'users.view']);
   });
 
+  it('lists a permission shared by two roles once', async () => {
+    const { id, token } = await newUser();
+    await assign(id, await createRole('one', ['users.view', 'users.edit']));
+    await assign(id, await createRole('two', ['users.view']));
+
+    const { body } = await get('/auth/me', token).expect(200);
+
+    expect(body.roles).toHaveLength(2);
+    expect(body.permissions.sort()).toEqual(['users.edit', 'users.view']);
+  });
+
+  it('loads the user and their access with one query each', async () => {
+    const { id, token } = await newUser();
+    await assign(id, await createRole('counted', ['users.view']));
+    const select = vi.spyOn(db, 'select');
+    const selectDistinct = vi.spyOn(db, 'selectDistinct');
+
+    await get('/auth/me', token).expect(200);
+
+    expect(select.mock.calls.length + selectDistinct.mock.calls.length).toBe(2);
+    vi.restoreAllMocks();
+  });
+
   it('returns no roles for a user without any (the front shows the profile)', async () => {
     const { token } = await newUser();
 
