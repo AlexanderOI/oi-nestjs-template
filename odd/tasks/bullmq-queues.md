@@ -21,7 +21,7 @@ Work on `main`, one commit per task, no push. The parent commits; workers never 
 - T2 S6 — Redis readiness check and graceful worker shutdown — route: worker — commit: 0cd707f
 - T3 S3 S4 S7 — auth emails through the mail queue — route: worker — commit: a947a5b
 - T4 S8 — docs (AGENTS.md, README) — route: inline — commit: 5f378f8
-- T5 S3 S6 — verifier fix D1: bounded enqueue when Redis is down — route: worker — commit: pending
+- T5 S3 S6 — verifier fix D1: bounded enqueue when Redis is down — route: worker — commit: 59119d7
 
 ## Log
 
