@@ -2,17 +2,18 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import type { EnvironmentVariables } from '#/config/env.validation';
 
 @Module({
   imports: [
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
+      useFactory: (config: ConfigService<EnvironmentVariables, true>) => ({
         throttlers: [
           {
             name: 'default',
             ttl: 60_000,
-            limit: config.getOrThrow<number>('THROTTLE_LIMIT'),
+            limit: config.get('THROTTLE_LIMIT', { infer: true }),
           },
         ],
         getTracker: (req: { user?: { id: string } | null; ip?: string }) =>

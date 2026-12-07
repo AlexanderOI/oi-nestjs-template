@@ -14,9 +14,9 @@ import {
   TokenService,
 } from '@nestjs/authentication';
 import type { SignInDto } from '#/auth/dto/sign-in.dto';
+import type { AuthUser } from '#/authorization/auth-user';
 import type { SignUpDto } from '#/auth/dto/sign-up.dto';
 import type { EnvironmentVariables } from '#/config/env.validation';
-import type { User } from '#/database/schema';
 import { DuplicateUserError } from '#/user/user.errors';
 import { UserRepository } from '#/user/user.repository';
 
@@ -90,7 +90,7 @@ export class AuthService {
     }
   }
 
-  async resendVerification(user: User) {
+  async resendVerification(user: AuthUser) {
     if (user.verified) return;
     await this.emailVerification.send(user);
   }
