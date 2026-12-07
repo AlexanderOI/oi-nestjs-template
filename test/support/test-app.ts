@@ -13,6 +13,8 @@ import type { App } from 'supertest/types.js';
 import { AppModule } from '#/app.module';
 import { configureApp } from '#/configure-app';
 import { relations } from '#/database/relations';
+import { MAIL_QUEUE } from '#/mail/mail.constants';
+import { MailJobs } from '#/mail/mail.jobs';
 import type { JobHandler } from '#/queue/job-handler';
 import { REDIS_CLIENT } from '#/queue/redis-client';
 import { FakeQueue } from './fake-queue.js';
@@ -30,24 +32,35 @@ export interface TestAppOptions {
   /**
    * Queues replaced by a FakeQueue that runs `handler` (the queue's
    * JobHandler provider) at once: no Redis. Returned in `queues` by name.
+   * The app's own queues (`mail`) are always faked; listing one here
+   * replaces its handler.
    */
-  queues?: { name: string; handler: Type<JobHandler> }[];
+  queues?: { name: string; handler: Type<JobHandler<never>> }[];
 }
 
 /**
  * The real AppModule on an in-memory PostgreSQL (PGlite) with the migrations
  * applied: no Docker, and a fresh database for each call. Emails land in
  * `mailbox` instead of being sent. QUEUE_WORKERS is false (vitest config), so
- * no worker connects to Redis; queues listed in `queues` are in-memory fakes,
- * and REDIS_CLIENT (the /ready check) is the `redis` FakeRedis.
+ * no worker connects to Redis; the app's queues (`mail`, run by the real
+ * MailJobs, so emails still reach `mailbox` before the request returns) and
+ * those listed in `queues` are in-memory fakes, and REDIS_CLIENT (the /ready
+ * check) is the `redis` FakeRedis.
  */
 export async function createTestApp({
   rateLimit = false,
   controllers = [],
   overrides = [],
   imports = [],
-  queues = [],
+  queues: extraQueues = [],
 }: TestAppOptions = {}) {
+  const appQueues = [{ name: MAIL_QUEUE, handler: MailJobs }];
+  const queues = [
+    ...appQueues.filter(
+      ({ name }) => !extraQueues.some((extra) => extra.name === name),
+    ),
+    ...extraQueues,
+  ];
   const client = new PGlite();
   const db = drizzle({ client, relations });
   await migrate(db, { migrationsFolder: './drizzle' });

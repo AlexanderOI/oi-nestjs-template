@@ -43,9 +43,11 @@ export class AuthService {
         }
         throw error;
       });
-    // The account exists either way: the user can ask for another link.
+    // Sending is queued (and retried by a worker). Only queueing can fail
+    // here (Redis down): the account exists either way, and the user can ask
+    // for another link.
     await this.emailVerification.send(user).catch((error: unknown) => {
-      this.logger.error('Could not send the verification email', error);
+      this.logger.error('Could not queue the verification email', error);
     });
     return user;
   }
@@ -90,6 +92,8 @@ export class AuthService {
     }
   }
 
+  // A queueing failure (Redis down) answers 500: nothing was queued, so the
+  // user must try again. A failing SMTP no longer does: the job retries.
   async resendVerification(user: AuthUser) {
     if (user.verified) return;
     await this.emailVerification.send(user);

@@ -18,7 +18,7 @@ Work on `main`, one commit per task, no push. The parent commits; workers never 
 ## Tasks
 
 - T1 S1 S2 S4 S5 — infrastructure: deps, docker-compose Redis, `REDIS_URL`/`QUEUE_WORKERS`, `src/queue/queue.module.ts`, test fake — route: worker — commit: 2848594
-- T2 S6 — Redis readiness check and graceful worker shutdown — route: worker — commit: pending
+- T2 S6 — Redis readiness check and graceful worker shutdown — route: worker — commit: 0cd707f
 - T3 S3 S4 S7 — auth emails through the mail queue — route: worker — commit: pending
 - T4 S8 — docs (AGENTS.md, README) — route: inline — commit: pending
 

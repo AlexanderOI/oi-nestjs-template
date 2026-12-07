@@ -12,11 +12,12 @@ describe('Account (e2e)', () => {
   let app: INestApplication<App>;
   let mailbox: InMemoryMailTransport;
   let db: Awaited<ReturnType<typeof createTestApp>>['db'];
+  let queues: Awaited<ReturnType<typeof createTestApp>>['queues'];
   let close: () => Promise<void>;
   let seq = 0;
 
   beforeAll(async () => {
-    ({ app, mailbox, db, close } = await createTestApp());
+    ({ app, mailbox, db, queues, close } = await createTestApp());
   });
 
   afterAll(() => close());
@@ -112,23 +113,20 @@ describe('Account (e2e)', () => {
         });
       });
 
-      // Unlike sign-up, resend doesn't swallow the failure: the user is told
-      // to try again, with the generic body (no SMTP details).
-      it('answers the resend with the generic 500', async () => {
+      // The mail goes through the queue: the request only adds the job, and
+      // BullMQ retries the failed send later.
+      it('still accepts the resend, and the mail job fails', async () => {
         const user = await newUser();
         const { accessToken } = await signIn(user.email, user.password);
-        failMail();
+        const send = failMail();
 
-        const res = await post(
-          '/auth/verify-email/resend',
-          {},
-          accessToken,
-        ).expect(500);
+        await post('/auth/verify-email/resend', {}, accessToken).expect(202);
 
-        expect(res.body).toEqual({
-          statusCode: 500,
-          error: 'Internal Server Error',
-          message: 'Internal server error',
+        expect(send).toHaveBeenCalled();
+        expect(queues.mail.failed().at(-1)).toMatchObject({
+          name: 'verify-email',
+          data: { template: 'verify-email', to: user.email },
+          failedReason: 'SMTP connection refused',
         });
       });
     });
