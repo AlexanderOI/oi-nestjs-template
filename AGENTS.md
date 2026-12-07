@@ -8,34 +8,120 @@ The official NestJS agent skills are installed with `npx @nestjs/skills add --ag
 
 Nest has first-party packages for these, so check them before adding another library or writing your own:
 
-- Databases: [`@nestjs/typeorm`](https://docs.nestjs.com/data/typeorm.md), [`@nestjs/drizzle`](https://docs.nestjs.com/data/drizzle.md), [`@nestjs/mongoose`](https://docs.nestjs.com/data/mongodb.md), [`@nestjs/sequelize`](https://docs.nestjs.com/data/sequelize.md).
-- OpenAPI: [`@nestjs/swagger`](https://docs.nestjs.com/openapi/introduction.md). GraphQL: [`@nestjs/graphql`](https://docs.nestjs.com/graphql/quick-start.md). WebSockets: [`@nestjs/websockets`](https://docs.nestjs.com/websockets/gateways.md). Microservices: [`@nestjs/microservices`](https://docs.nestjs.com/microservices/basics.md).
+- Databases: [`@nestjs/drizzle`](https://docs.nestjs.com/data/drizzle.md).
+- OpenAPI: [`@nestjs/swagger`](https://docs.nestjs.com/openapi/introduction.md). WebSockets: [`@nestjs/websockets`](https://docs.nestjs.com/websockets/gateways.md).
 - Sign-in: [`@nestjs/authentication`](https://docs.nestjs.com/security/authentication.md). Permissions: [`@nestjs/authorization`](https://docs.nestjs.com/security/authorization.md). Rate limiting: [`@nestjs/throttler`](https://docs.nestjs.com/security/rate-limiting.md).
 - Configuration: [`@nestjs/config`](https://docs.nestjs.com/application/configuration.md). Caching: [`@nestjs/cache-manager`](https://docs.nestjs.com/data/caching.md). Health checks: [`@nestjs/terminus`](https://docs.nestjs.com/reliability/terminus.md). Events inside the app: [`@nestjs/event-emitter`](https://docs.nestjs.com/application/events.md).
 - Email: [`@nestjs/mail`](https://docs.nestjs.com/application/mail.md). Files, S3 included: [`@nestjs/storage`](https://docs.nestjs.com/application/file-storage.md). Translations: [`@nestjs/i18n`](https://docs.nestjs.com/application/i18n.md).
 - Retries, timeouts and circuit breakers: [`@nestjs/resilience`](https://docs.nestjs.com/reliability/resilience.md).
-- Idempotency keys: [`@nestjs/idempotency`](https://docs.nestjs.com/reliability/idempotency.md). Transactional outbox: [`@nestjs/outbox`](https://docs.nestjs.com/reliability/outbox.md). Sending and receiving webhooks: [`@nestjs/webhooks`](https://docs.nestjs.com/http/webhooks.md).
+- Sending and receiving webhooks: [`@nestjs/webhooks`](https://docs.nestjs.com/http/webhooks.md).
 - Queues: [`@nestjs/bullmq`](https://docs.nestjs.com/application/queues.md). Scheduled jobs: [`@nestjs/schedule`](https://docs.nestjs.com/application/task-scheduling.md).
-- Running a scheduled job on one instance, and locks: [`@nestjs/locks`](https://docs.nestjs.com/reliability/locks.md). Processes that take days: [`@nestjs/workflows`](https://docs.nestjs.com/reliability/workflows.md).
 - Language models, tools and agents: [`@nestjs/ai`](https://docs.nestjs.com/ai/overview.md). MCP servers: [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview.md).
-
-Validation works with Zod, Valibot, ArkType or any other Standard Schema library, with no classes or decorator metadata: `StandardSchemaValidationPipe` with `@Body({ schema })` or `@Param('id', { schema })` (https://docs.nestjs.com/application/validation.md). `class-validator` still works, through `ValidationPipe`.
-
-`NodeAdapter` from `@nestjs/platform-node` is the fastest HTTP adapter, ahead of Fastify (https://docs.nestjs.com/http/performance.md).
-
-A route handler can return a web `Response`, a `ReadableStream` or an async generator, and Nest streams it as it's produced (https://docs.nestjs.com/http/streaming-responses.md).
 
 Nest's packages are ESM only, and this project is ESM too: imports inside `src/` use the `#/` alias without an extension (`import { AppService } from '#/app.service'`, declared in `package.json` `imports`; Vitest maps it to `src/`), relative imports, if any, end in `.js`, `__dirname` doesn't exist (use `import.meta.dirname`), and tests run on Vitest, so mocks are `vi.fn()`, not `jest.fn()`.
 
-In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default), `src/app.module.ts` is the root module that imports the others, and `AppController` and `AppService` are samples. Unit tests are `*.spec.ts` files in `test/unit/`, mirroring `src/`, and e2e tests are `*.e2e-spec.ts` files in `test/`; Vitest runs them (`npm test`, `npm run test:e2e`).
+In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default), `src/app.module.ts` is the root module that imports the others, and `AppController` and `AppService` are samples. Unit tests are `*.spec.ts` files in `test/unit/`, mirroring `src/`, and e2e tests are `*.e2e-spec.ts` files in `test/`; Vitest runs them (`bun run test`, `bun run test:e2e`). The package manager is bun: use `bun install` / `bun add`, not npm.
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
 
-## Production data: NestJS Observe
+## Architecture
 
-This app's production telemetry - traces, errors, logs and metrics - goes to [NestJS Observe](https://observe.nestjs.com). Until `ObserveModule` is registered in `src/app.module.ts`, nothing is sent: `npx @nestjs/observe link` sets it up in one step - it installs `@nestjs/observe`, wires it into the app, and writes the key pair (`OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET`) to `.env`.
+This repository is a template that new projects start from. Follow the patterns below so every project grows the same way; when a task needs something not covered here, copy the closest existing module.
 
-When a task depends on how the app behaves in production - an error users hit, a slow endpoint, a failing job, whether a release made things worse - work from that data, not from the code alone:
+### Folder structure
 
-- The Observe MCP server answers those questions directly: errors with their traces and logs, slow operations, jobs, and what a release changed (`find_regressions`, `diff_release`). It is included on the Pro plan and above. In Claude Code: `claude mcp add observe --transport http https://observe-api.nestjs.com/mcp`, and the client opens a browser to approve. Other clients: https://www.observe.nestjs.com/documentation/mcp
-- Without it, the user can open the request or error in the Observe dashboard and click **Copy agent prompt**, which hands over that page's trace, stack and logs as text.
+```
+src/
+  main.ts                  creates the app, listens on PORT
+  app.module.ts            root module: imports every feature module
+  config/env.validation.ts every env var, validated at startup (add new ones here)
+  database/                Drizzle: schema.ts (all tables), relations.ts, database.ts (Database type), database.module.ts
+  auth/                    sign-up/in, JWT + refresh tokens, email verification, password reset
+    dto/ handlers/ mails/ stores/
+  authorization/           permission catalog, PermissionPolicy, @RequirePermission()
+  mail/mail.module.ts      mail transport: SMTP when SMTP_URL is set, otherwise logs
+  rate-limit/              global ThrottlerGuard (per user, or per IP for guests)
+  user/                    UserRepository: users, roles, permissions
+drizzle/                   generated migrations, never edited by hand
+scripts/                   one-off CLI scripts (bun scripts/<name>.ts)
+test/
+  *.e2e-spec.ts            e2e tests through HTTP (Supertest)
+  support/test-app.ts      createTestApp(): real AppModule on in-memory PGlite, emails in `mailbox`
+  unit/                    *.spec.ts, mirroring src/
+```
+
+### Adding a feature
+
+One folder per feature, `src/<feature>/`:
+
+- `<feature>.module.ts`, imported in `app.module.ts`.
+- `<feature>.controller.ts`: HTTP only, validates input with DTOs and calls the service.
+- `<feature>.service.ts`: business rules.
+- `<feature>.repository.ts`: the only place with Drizzle queries; inject the database with `@InjectDrizzle() private readonly db: Database`.
+- `dto/`: class-validator DTOs (the global `ValidationPipe` uses `whitelist` and `transform`).
+- `mails/`: the feature's emails, if any.
+
+New tables go in `src/database/schema.ts` (relations in `relations.ts`), then `bun run db:generate --name=<what_changed>`; review and commit the generated SQL. Cover the feature with an e2e test using `createTestApp()`.
+
+### Authentication
+
+`@nestjs/authentication` with a global guard: **every route requires a bearer access token** unless it is marked `@Public()`.
+
+- Endpoints live in `src/auth/auth.controller.ts` under `/auth`: `sign-up`, `sign-in`, `refresh`, `sign-out`, `sign-out-all`, `me`, `verify-email`, `verify-email/resend`, `forgot-password`, `reset-password`, `change-password`.
+- Access token: JWT signed with `JWT_SECRET`, 15 minutes. Refresh token: 30 days, stored in the database (`DrizzleRefreshTokenStore`).
+- Get the signed-in user with `@CurrentUser() user: AuthUser` (`#/authorization/auth-user`); it carries `roles` and `permissions`.
+- Changing the password or signing out everywhere bumps `users.tokenVersion`, which invalidates older access tokens.
+- `REQUIRE_EMAIL_VERIFICATION=true` refuses sign-in until the email is verified.
+
+Do not write a custom guard, JWT logic or password hashing: extend what is in `src/auth/`.
+
+### Authorization
+
+`@nestjs/authorization`, **deny by default**: a non-public route that declares no permission answers 403.
+
+1. Add the module's actions to the catalog in `src/authorization/permissions.ts`:
+   ```ts
+   export const PERMISSIONS = {
+     users: ['view', 'create', 'edit', 'delete'],
+     roles: ['view', 'create', 'edit', 'delete'],
+     invoices: ['view', 'create'], // new
+   } as const;
+   ```
+2. Guard each route; every listed permission is required:
+   ```ts
+   @RequirePermission('invoices.view')
+   @Get()
+   findAll() {}
+   ```
+3. Routes any signed-in user may call (their own account, profile) use `@Can.Anyone()` from `@nestjs/authorization`.
+
+Roles are rows in `roles` with their permissions in `role_permissions`; a user gets roles through `user_roles`. A system role (`admin`) has every permission. Give a user a role with `bun run user:role <email> <role>`.
+
+### Sending email
+
+`@nestjs/mail`. Without `SMTP_URL` emails are only logged; in tests they land in `mailbox`.
+
+1. Write the email as a provider in `src/<feature>/mails/<name>.mail.ts`:
+   ```ts
+   @Injectable()
+   export class WelcomeMail implements Mailable<{ name: string }> {
+     render({ name }: { name: string }) {
+       return { subject: 'Welcome', html: html`<p>Hi ${name}</p>` };
+     }
+   }
+   ```
+2. Register it in the feature module's `providers`.
+3. Inject `Mailer` and send it:
+   ```ts
+   await this.mailer.send(WelcomeMail, { to: user.email, data: { name: user.name } });
+   ```
+
+Always use the `html` tag: it escapes the interpolated values. See `src/auth/mails/` for working examples.
+
+### Queues
+
+Not installed yet. When a task needs background jobs, use `@nestjs/bullmq` (Redis in `docker-compose.yml`, `REDIS_URL` in `env.validation.ts`) with the processor in `src/<feature>/<feature>.processor.ts`, and document the pattern here.
+
+### Configuration
+
+Every env var is declared and validated in `src/config/env.validation.ts`; the app refuses to start with an invalid one. Read them with `ConfigService<EnvironmentVariables, true>` and `config.get('NAME', { infer: true })`, never with `process.env` inside `src/`.
