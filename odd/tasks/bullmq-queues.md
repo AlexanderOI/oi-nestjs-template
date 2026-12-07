@@ -20,7 +20,8 @@ Work on `main`, one commit per task, no push. The parent commits; workers never 
 - T1 S1 S2 S4 S5 — infrastructure: deps, docker-compose Redis, `REDIS_URL`/`QUEUE_WORKERS`, `src/queue/queue.module.ts`, test fake — route: worker — commit: 2848594
 - T2 S6 — Redis readiness check and graceful worker shutdown — route: worker — commit: 0cd707f
 - T3 S3 S4 S7 — auth emails through the mail queue — route: worker — commit: a947a5b
-- T4 S8 — docs (AGENTS.md, README) — route: inline — commit: pending
+- T4 S8 — docs (AGENTS.md, README) — route: inline — commit: 5f378f8
+- T5 S3 S6 — verifier fix D1: bounded enqueue when Redis is down — route: worker — commit: pending
 
 ## Log
 
@@ -28,3 +29,4 @@ Work on `main`, one commit per task, no push. The parent commits; workers never 
 - L2 User answers: Redis (Recomendado); Mismo proceso, apagables con env (Recomendado); Sí, ambos mails (Recomendado); Cola falsa en memoria (Recomendado).
 - L3 User: "Bien, ahora empieza con la implementacion, trabajaremos siempre en main hasta que diga otra cosa, no hace falta otra rama o worktree por ahora ya que estoy solo en este desarollo y no es implementaciones grandes sino progresivos"
 - L4 Plan tests (former T4) ship with each task's behavior, not as a separate task.
+- L5 Verify (gentle-ai-verify): S1, S2, S4-S9 met; S3 partial — D1: with Redis unreachable `queue.add` never settles (sign-up/resend hang). Fixed with a bounded enqueue (`addJob`, `ENQUEUE_TIMEOUT_MS` 3000) plus a worker-discovery test; real-Redis behavior not verified (Docker not running).

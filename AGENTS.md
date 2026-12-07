@@ -150,7 +150,7 @@ Roles are rows in `roles`; queries about them live in `RoleRepository` (`src/rol
    ```
    `jobId` is optional: a job whose id is still kept in Redis is not added again, so a retried request does not send twice. Build it from what makes the email unique, never from a secret (`linkMailJobId()` in `src/auth/mails/mail-job-id.ts` hashes the link). No `:` in ids.
 
-`MailJobs` sends with one attempt per run; BullMQ retries a transport error, and an unregistered template fails the job for good (`UnrecoverableError`). Queuing fails only when Redis is down: decide per endpoint whether the request still succeeds (sign-up and forgot-password log it) or fails (resend-verification answers 500).
+`MailJobs` sends with one attempt per run; BullMQ retries a transport error, and an unregistered template fails the job for good (`UnrecoverableError`). Queuing fails only when Redis does not take the job: with Redis down BullMQ's `add()` never settles, so `MailQueue.send()` gives up after `ENQUEUE_TIMEOUT_MS` (3 s, `src/queue/enqueue.ts`) and rejects. Decide per endpoint whether the request still succeeds (sign-up and forgot-password log it) or fails (resend-verification answers 500). The timed-out job may still be added once Redis is back, which is why jobs are idempotent and keyed by `jobId`.
 
 Always use the `html` tag: it escapes the interpolated values. See `src/auth/mails/` and `src/auth/handlers/` for working examples.
 
@@ -161,12 +161,12 @@ Always use the `html` tag: it escapes the interpolated values. See `src/auth/mai
 To add a queue `reports`:
 
 1. `src/reports/reports.constants.ts`: `export const REPORTS_QUEUE = 'reports';`. In the feature module: `BullModule.registerQueue({ name: REPORTS_QUEUE })`.
-2. The producer: inject `@InjectQueue(REPORTS_QUEUE) queue: Queue<ReportJobData>` and `queue.add(name, data, { jobId })`. Job data is plain JSON (ids, not entities or classes); a fixed `jobId` makes adding idempotent.
+2. The producer: inject `@InjectQueue(REPORTS_QUEUE) queue: Queue<ReportJobData>` and `@Inject(ENQUEUE_TIMEOUT_MS) timeoutMs: number` (import `QueueModule` in the feature module), and add with `addJob(queue, name, data, { jobId }, timeoutMs)` (`#/queue/enqueue`), never a bare `queue.add()`: with Redis down that never settles and the request would hang; `addJob()` rejects after the timeout instead. Job data is plain JSON (ids, not entities or classes); a fixed `jobId` makes adding idempotent, also when a timed-out add completes later. E2e tests can shorten the timeout with `overrides: [{ provide: ENQUEUE_TIMEOUT_MS, useValue: 50 }]`.
 3. The job logic: `ReportJobs implements JobHandler<ReportJobData>` (`#/queue/job-handler`), a plain provider with `handle(job)`. Throw to retry; throw `UnrecoverableError` (bullmq) when retrying cannot help. Jobs may run more than once: make them idempotent.
 4. The worker: `src/reports/reports.processor.ts`, `@Processor(REPORTS_QUEUE) class ReportsProcessor extends WorkerHost` whose `process(job)` returns `this.jobs.handle(job)`. Register it as `workerProvider(ReportsProcessor)`, never as the class itself, so `QUEUE_WORKERS=false` starts no worker.
 5. Tests: add `{ name: REPORTS_QUEUE, handler: ReportJobs }` to the app's queues in `test/support/test-app.ts` (`appQueues`); e2e tests then get a `FakeQueue` that runs the real `handle()` at once, in `queues[REPORTS_QUEUE]` (`jobs`, `completed()`, `failed()`). Unit-test `ReportJobs` directly. A test can add its own queue with `createTestApp({ queues: [{ name, handler }] })`.
 
-Workers run in the API process while `QUEUE_WORKERS=true` (default). Set it to `false` for API-only instances and run worker instances from the same image with it `true`: both need `REDIS_URL`. Redis in production must use `maxmemory-policy noeviction`, as in `docker-compose.yml`.
+Workers run in the API process while `QUEUE_WORKERS=true` (default). Set it to `false` for API-only instances and run worker instances from the same image with it `true`: both need `REDIS_URL`. Every registered queue (and worker) connects to Redis when the app boots and keeps reconnecting while it is down; the app still starts, `/ready` reports it. With Redis down, a worker also makes shutdown slower (its close waits on its connections): leave room for that in the kill grace period. Redis in production must use `maxmemory-policy noeviction`, as in `docker-compose.yml`.
 
 ### Configuration
 

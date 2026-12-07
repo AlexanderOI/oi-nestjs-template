@@ -5,7 +5,12 @@ import type { App } from 'supertest/types.js';
 import { UserEmailVerificationHandler } from '#/auth/handlers/email-verification.handler';
 import { VerifyEmailMail } from '#/auth/mails/verify-email.mail';
 import { MailQueue } from '#/mail/mail.queue';
+import { ENQUEUE_TIMEOUT_MS } from '#/queue/enqueue';
 import { createTestApp } from './support/test-app.js';
+
+// BullMQ's add() never settles while Redis is unreachable.
+const hangingAdd = () => new Promise<never>(() => {});
+const ENQUEUE_TIMEOUT = 50;
 
 // Auth emails go through the `mail` queue. createTestApp replaces it with a
 // FakeQueue that runs the real MailJobs at once, so mails land in `mailbox`.
@@ -17,7 +22,9 @@ describe('Mail queue (e2e)', () => {
   let seq = 0;
 
   beforeAll(async () => {
-    ({ app, mailbox, queues, close } = await createTestApp());
+    ({ app, mailbox, queues, close } = await createTestApp({
+      overrides: [{ provide: ENQUEUE_TIMEOUT_MS, useValue: ENQUEUE_TIMEOUT }],
+    }));
   });
 
   afterAll(() => close());
@@ -127,6 +134,84 @@ describe('Mail queue (e2e)', () => {
     const user = await newUser();
 
     mailbox.assertNotSent({ to: user.email });
+  });
+
+  describe('when Redis does not answer (add() never settles)', () => {
+    const signIn = async (user: { email: string; password: string }) =>
+      (
+        (
+          await post('/auth/sign-in', {
+            email: user.email,
+            password: user.password,
+          }).expect(200)
+        ).body as { accessToken: string }
+      ).accessToken;
+
+    it('answers sign-up 201 after the enqueue timeout, and logs it', async () => {
+      const error = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      vi.spyOn(queues.mail, 'add').mockImplementation(hangingAdd);
+
+      const started = Date.now();
+      const user = await newUser();
+
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(error).toHaveBeenCalledWith(
+        'Could not queue the verification email',
+        expect.objectContaining({
+          message: `Could not queue job verify-email within ${ENQUEUE_TIMEOUT} ms: is Redis reachable?`,
+        }),
+      );
+      mailbox.assertNotSent({ to: user.email });
+    });
+
+    it('answers resend 500 after the enqueue timeout', async () => {
+      const user = await newUser();
+      const accessToken = await signIn(user);
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      vi.spyOn(queues.mail, 'add').mockImplementation(hangingAdd);
+
+      const started = Date.now();
+      const res = await post(
+        '/auth/verify-email/resend',
+        {},
+        accessToken,
+      ).expect(500);
+
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(res.body).toEqual({
+        statusCode: 500,
+        error: 'Internal Server Error',
+        message: 'Internal server error',
+      });
+    });
+
+    it('answers forgot-password 202, and logs the failed request', async () => {
+      const user = await newUser();
+      const error = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const add = vi
+        .spyOn(queues.mail, 'add')
+        .mockImplementation(hangingAdd);
+
+      await post('/auth/forgot-password', { email: user.email }).expect(202);
+
+      // The link is issued after the answer; its queueing gives up in time.
+      await vi.waitFor(
+        () =>
+          expect(error).toHaveBeenCalledWith(
+            'A password reset request failed',
+            expect.stringContaining(
+              `Could not queue job reset-password within ${ENQUEUE_TIMEOUT} ms`,
+            ),
+          ),
+        { timeout: 2000 },
+      );
+      expect(add).toHaveBeenCalledOnce();
+      mailbox.assertNotSent({ to: user.email, subject: 'Reset your password' });
+    });
   });
 
   it('sends one email when the same link is queued twice', async () => {

@@ -3,6 +3,7 @@ import { html, type Mailable } from '@nestjs/mail';
 import type { Queue } from 'bullmq';
 import { MailQueue } from '#/mail/mail.queue';
 import { MailTemplates } from '#/mail/mail-templates';
+import { EnqueueTimeoutError } from '#/queue/enqueue';
 
 @Injectable()
 class HelloMail implements Mailable<{ name: string }> {
@@ -18,11 +19,10 @@ class UnknownMail implements Mailable<{ name: string }> {
   }
 }
 
-function setup() {
+function setup(add = vi.fn().mockResolvedValue({ id: 'hello-1' })) {
   const templates = new MailTemplates();
   templates.register('hello', HelloMail);
-  const add = vi.fn().mockResolvedValue({ id: 'hello-1' });
-  const mails = new MailQueue({ add } as unknown as Queue, templates);
+  const mails = new MailQueue({ add } as unknown as Queue, templates, 1000);
   return { mails, add };
 }
 
@@ -65,6 +65,53 @@ describe('MailQueue', () => {
       mails.send(UnknownMail, { to: 'ada@example.com', data: { name: 'Ada' } }),
     ).rejects.toThrow('UnknownMail is not a registered mail template');
     expect(add).not.toHaveBeenCalled();
+  });
+
+  describe('when Redis does not take the job', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('rejects after the enqueue timeout instead of hanging', async () => {
+      // BullMQ's add() never settles while Redis is unreachable.
+      const { mails } = setup(vi.fn(() => new Promise(() => {})));
+
+      const sent = mails.send(HelloMail, {
+        to: 'ada@example.com',
+        data: { name: 'Ada' },
+      });
+      const outcome = expect(sent).rejects.toThrow(
+        new EnqueueTimeoutError('hello', 1000),
+      );
+      await vi.advanceTimersByTimeAsync(999);
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+
+      await outcome;
+      await expect(sent).rejects.toThrow(
+        'Could not queue job hello within 1000 ms: is Redis reachable?',
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('clears its timer when the job is added in time', async () => {
+      const { mails } = setup();
+
+      await expect(
+        mails.send(HelloMail, { to: 'ada@example.com', data: { name: 'Ada' } }),
+      ).resolves.toEqual({ id: 'hello-1' });
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('passes on an error from add()', async () => {
+      const { mails } = setup(
+        vi.fn().mockRejectedValue(new Error('Connection is closed.')),
+      );
+
+      await expect(
+        mails.send(HelloMail, { to: 'ada@example.com', data: { name: 'Ada' } }),
+      ).rejects.toThrow('Connection is closed.');
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it("refuses a job id with ':', which BullMQ rejects", async () => {

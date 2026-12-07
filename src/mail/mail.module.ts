@@ -12,6 +12,7 @@ import { MailJobs } from '#/mail/mail.jobs';
 import { MailProcessor } from '#/mail/mail.processor';
 import { MailQueue } from '#/mail/mail.queue';
 import { MailTemplates } from '#/mail/mail-templates';
+import { QueueModule } from '#/queue/queue.module';
 import { workerProvider } from '#/queue/worker.provider';
 
 /**
@@ -33,6 +34,7 @@ import { workerProvider } from '#/queue/worker.provider';
         };
       },
     }),
+    QueueModule, // ENQUEUE_TIMEOUT_MS
     BullModule.registerQueue({ name: MAIL_QUEUE }),
   ],
   providers: [

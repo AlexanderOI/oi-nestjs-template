@@ -1,9 +1,10 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, type Type } from '@nestjs/common';
+import { Inject, Injectable, type Type } from '@nestjs/common';
 import type { Mailable } from '@nestjs/mail';
 import { Queue } from 'bullmq';
 import { MAIL_QUEUE } from '#/mail/mail.constants';
 import { MailTemplates } from '#/mail/mail-templates';
+import { addJob, ENQUEUE_TIMEOUT_MS } from '#/queue/enqueue';
 
 /** A mail job's data: plain JSON, the mail class is found by `template`. */
 export interface MailJobData<T = unknown> {
@@ -23,13 +24,15 @@ export interface MailJobOptions {
 
 /**
  * The producer: queues an email instead of sending it during the request.
- * MailJobs sends it from a worker, with BullMQ's retries.
+ * MailJobs sends it from a worker, with BullMQ's retries. send() rejects
+ * when Redis does not take the job within ENQUEUE_TIMEOUT_MS (see addJob()).
  */
 @Injectable()
 export class MailQueue {
   constructor(
     @InjectQueue(MAIL_QUEUE) private readonly queue: Queue<MailJobData>,
     private readonly templates: MailTemplates,
+    @Inject(ENQUEUE_TIMEOUT_MS) private readonly timeoutMs: number,
   ) {}
 
   async send<M extends Mailable<never>>(
@@ -44,10 +47,12 @@ export class MailQueue {
     if (jobId?.includes(':')) {
       throw new Error(`A mail job id cannot contain ':' (got "${jobId}")`);
     }
-    return this.queue.add(
+    return addJob(
+      this.queue,
       template,
       { template, to, data },
       jobId === undefined ? {} : { jobId },
+      this.timeoutMs,
     );
   }
 }

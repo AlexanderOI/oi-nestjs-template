@@ -3,6 +3,10 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { QueueOptions } from 'bullmq';
 import type { EnvironmentVariables } from '#/config/env.validation';
+import {
+  DEFAULT_ENQUEUE_TIMEOUT_MS,
+  ENQUEUE_TIMEOUT_MS,
+} from '#/queue/enqueue';
 import { DEFAULT_JOB_OPTIONS } from '#/queue/queue.constants';
 import {
   createRedisClient,
@@ -19,11 +23,14 @@ export function sharedQueueOptions(redisUrl: string): QueueOptions {
 }
 
 /**
- * BullMQ's shared configuration. It only holds options: nothing connects to
- * Redis until a feature registers a queue with `BullModule.registerQueue()`.
- * Feature processors go through `workerProvider()`, so QUEUE_WORKERS=false
- * runs no worker. It also exports REDIS_CLIENT, the app's own Redis
- * connection for the /ready check, opened on the first ping.
+ * BullMQ's shared configuration: the connection and job options. Every
+ * queue registered with `BullModule.registerQueue()` (the `mail` queue, in
+ * MailModule) opens its Redis connection when the app boots, and keeps
+ * reconnecting while Redis is down; the app still starts. Feature
+ * processors go through `workerProvider()`, so QUEUE_WORKERS=false runs no
+ * worker. It also exports REDIS_CLIENT, the app's own Redis connection for
+ * the /ready check, opened on the first ping, and ENQUEUE_TIMEOUT_MS, the
+ * producers' bound on `queue.add()` (see addJob()).
  *
  * Shutdown (checked on @nestjs/bullmq 12.0.2, bullmq 6.7.13, @nestjs/core):
  * no code is needed, workers close gracefully on their own.
@@ -42,7 +49,8 @@ export function sharedQueueOptions(redisUrl: string): QueueOptions {
  * the API still serves and queues still accept jobs, but this instance
  * processes none; they wait in Redis for another worker or the next start.
  * The orchestrator's kill grace period must cover the longest job plus
- * SHUTDOWN_DELAY_MS.
+ * SHUTDOWN_DELAY_MS. With Redis down, a worker's close waits on its
+ * connections too, so shutdown is slower: leave room for it in that period.
  */
 @Module({
   imports: [
@@ -60,7 +68,8 @@ export function sharedQueueOptions(redisUrl: string): QueueOptions {
         createRedisClient(config.get('REDIS_URL', { infer: true })),
     },
     RedisClientShutdown,
+    { provide: ENQUEUE_TIMEOUT_MS, useValue: DEFAULT_ENQUEUE_TIMEOUT_MS },
   ],
-  exports: [REDIS_CLIENT],
+  exports: [REDIS_CLIENT, ENQUEUE_TIMEOUT_MS],
 })
 export class QueueModule {}

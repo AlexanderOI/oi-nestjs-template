@@ -39,8 +39,9 @@ class EchoProcessor extends WorkerHost {
 class EchoModule {}
 
 describe('Queues (e2e)', () => {
-  // Every e2e file boots AppModule with QueueModule and no Redis: BullModule's
-  // forRoot only shares options, nothing connects until a queue is used.
+  // Every e2e file boots AppModule with QueueModule and no Redis: the
+  // registered queues (`mail`, `echo`) are replaced by fakes, so nothing
+  // connects. A real app connects each registered queue at boot.
   let app: Awaited<ReturnType<typeof createTestApp>>['app'];
   let queues: Awaited<ReturnType<typeof createTestApp>>['queues'];
   let close: () => Promise<void>;
