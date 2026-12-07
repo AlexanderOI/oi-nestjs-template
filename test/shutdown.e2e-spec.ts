@@ -30,7 +30,9 @@ describe('Graceful shutdown with SHUTDOWN_DELAY_MS (e2e)', () => {
     await request(server).get('/ready').expect(200);
 
     const started = Date.now();
-    const closing = app.close('SIGTERM');
+    // The runtime close(signal?) accepts a signal; INestApplication's type does not.
+    const closeWithSignal = app.close as (signal?: string) => Promise<void>;
+    const closing = closeWithSignal.call(app, 'SIGTERM');
     // Let Nest reach Terminus's beforeApplicationShutdown hook.
     await new Promise((resolve) => setTimeout(resolve, 100));
 
