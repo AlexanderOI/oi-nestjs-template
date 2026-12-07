@@ -43,7 +43,8 @@ src/
   mail/mail.module.ts      mail transport: SMTP when SMTP_URL is set, otherwise logs
   health/                  GET /health (liveness) and GET /ready (database ping), @nestjs/terminus
   rate-limit/              global ThrottlerGuard (per user, or per IP for guests)
-  user/                    UserRepository: users, roles, permissions
+  role/                    RoleRepository: a user's roles and permissions (future roles CRUD goes here)
+  user/                    UserRepository: users only
 drizzle/                   generated migrations, never edited by hand
 scripts/                   one-off CLI scripts (bun scripts/<name>.ts)
 test/
@@ -97,7 +98,7 @@ Do not write a custom guard, JWT logic or password hashing: extend what is in `s
    ```
 3. Routes any signed-in user may call (their own account, profile) use `@Can.Anyone()` from `@nestjs/authorization`.
 
-Roles are rows in `roles` with their permissions in `role_permissions`; a user gets roles through `user_roles`. A system role (`admin`) has every permission. Give a user a role with `bun run user:role <email> <role>`.
+Roles are rows in `roles`; queries about them live in `RoleRepository` (`src/role/`), never in `UserRepository`. `JwtAuth.validate()` builds the `AuthUser` from both on every request. They are stored with their permissions in `role_permissions`; a user gets roles through `user_roles`. A system role (`admin`) has every permission. Give a user a role with `bun run user:role <email> <role>`.
 
 ### Sending email
 

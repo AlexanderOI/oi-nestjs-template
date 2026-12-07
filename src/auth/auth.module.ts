@@ -12,6 +12,7 @@ import { VerifyEmailMail } from '#/auth/mails/verify-email.mail';
 import { NoSessionStore } from '#/auth/stores/no-session.store';
 import { UserPasswordResetHandler } from '#/auth/handlers/password-reset.handler';
 import type { EnvironmentVariables } from '#/config/env.validation';
+import { RoleModule } from '#/role/role.module';
 import { UserModule } from '#/user/user.module';
 
 @Module({
@@ -34,6 +35,7 @@ import { UserModule } from '#/user/user.module';
       },
     }),
     UserModule,
+    RoleModule,
   ],
   controllers: [AuthController],
   providers: [

@@ -1,17 +1,8 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, eq, inArray, sql } from 'drizzle-orm';
-import type { AuthUser } from '#/authorization/auth-user';
-import { ALL_PERMISSIONS, isPermission } from '#/authorization/permissions';
+import { and, eq, sql } from 'drizzle-orm';
 import { isUniqueViolation, type Database } from '#/database/database';
-import {
-  rolePermissions,
-  roles,
-  userRoles,
-  users,
-  type NewUser,
-  type User,
-} from '#/database/schema';
+import { users, type NewUser, type User } from '#/database/schema';
 
 const publicColumns = {
   id: users.id,
@@ -50,45 +41,15 @@ export class UserRepository {
     return user ?? null;
   }
 
-  async findAuthUser(
+  /** The user and the token version their access tokens must carry. */
+  async findTokenOwner(
     id: string,
-  ): Promise<{ user: AuthUser; tokenVersion: number } | null> {
+  ): Promise<{ user: User; tokenVersion: number } | null> {
     const [row] = await this.db
       .select({ user: publicColumns, tokenVersion: users.tokenVersion })
       .from(users)
       .where(eq(users.id, id));
-    if (!row) return null;
-
-    const userRoleRows = await this.db
-      .select({ id: roles.id, name: roles.name, isSystem: roles.isSystem })
-      .from(userRoles)
-      .innerJoin(roles, eq(roles.id, userRoles.roleId))
-      .where(eq(userRoles.userId, id));
-    const permissions = userRoleRows.some((role) => role.isSystem)
-      ? ALL_PERMISSIONS
-      : await this.permissionsOf(userRoleRows.map((role) => role.id));
-
-    return {
-      tokenVersion: row.tokenVersion,
-      user: {
-        ...row.user,
-        roles: userRoleRows.map(({ id: roleId, name }) => ({
-          id: roleId,
-          name,
-        })),
-        permissions,
-      },
-    };
-  }
-
-  // Rows left over from a permission removed from the catalog are ignored.
-  private async permissionsOf(roleIds: string[]) {
-    if (roleIds.length === 0) return [];
-    const rows = await this.db
-      .selectDistinct({ permission: rolePermissions.permission })
-      .from(rolePermissions)
-      .where(inArray(rolePermissions.roleId, roleIds));
-    return rows.map((row) => row.permission).filter(isPermission);
+    return row ?? null;
   }
 
   async findCredentials(email: string) {

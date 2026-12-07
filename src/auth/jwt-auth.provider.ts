@@ -5,12 +5,14 @@ import {
   type JwtClaims,
 } from '@nestjs/authentication';
 import type { AuthUser } from '#/authorization/auth-user';
+import { RoleRepository } from '#/role/role.repository';
 import { UserRepository } from '#/user/user.repository';
 
 @Injectable()
 export class JwtAuth extends JwtBearerProvider<AuthUser> {
   constructor(
     private readonly users: UserRepository,
+    private readonly roles: RoleRepository,
     registry: AuthenticationRegistry,
   ) {
     super();
@@ -21,8 +23,9 @@ export class JwtAuth extends JwtBearerProvider<AuthUser> {
   // change or a sign-out everywhere.
   async validate({ sub, ver }: JwtClaims) {
     if (!sub) return null;
-    const found = await this.users.findAuthUser(sub);
+    const found = await this.users.findTokenOwner(sub);
     if (!found || (ver ?? 0) !== found.tokenVersion) return null;
-    return found.user;
+    // Loaded on every request, so a role change applies at once.
+    return { ...found.user, ...(await this.roles.accessOf(sub)) };
   }
 }
