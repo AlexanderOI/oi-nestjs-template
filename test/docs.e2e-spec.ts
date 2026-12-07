@@ -31,3 +31,17 @@ describe('OpenAPI docs (e2e)', () => {
     expect(res.headers['content-type']).toMatch(/html/);
   });
 });
+
+describe('OpenAPI docs and the rate limit (e2e)', () => {
+  // THROTTLE_LIMIT defaults to 100 per minute: go past it.
+  it('is not counted by the rate limit', async () => {
+    const { app, close } = await createTestApp({ rateLimit: true });
+    try {
+      for (let i = 0; i < 110; i++) {
+        await request(app.getHttpServer()).get('/docs-json').expect(200);
+      }
+    } finally {
+      await close();
+    }
+  });
+});

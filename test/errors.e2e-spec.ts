@@ -100,3 +100,21 @@ describe('Error format (e2e)', () => {
     logged.mockRestore();
   });
 });
+
+describe('Unknown routes (e2e)', () => {
+  it('answers 404 with the standard error body', async () => {
+    const { app, close } = await createTestApp();
+    try {
+      const res = await request(app.getHttpServer())
+        .get('/does-not-exist')
+        .expect(404);
+      expect(res.body).toEqual({
+        statusCode: 404,
+        error: 'Not Found',
+        message: 'Cannot GET /does-not-exist',
+      });
+    } finally {
+      await close();
+    }
+  });
+});
