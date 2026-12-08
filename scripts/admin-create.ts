@@ -117,8 +117,8 @@ async function createAdmin(
   });
 }
 
-// Drizzle's own message lists the query params (the password hash among them):
-// show the driver's cause instead.
+// Drizzle's message holds the SQL, and its params (the password hash) when
+// paramsInErrors is on: print the driver's cause instead.
 export function errorMessage(error: unknown): string {
   if (error instanceof AdminCreateError) return error.message;
   if (error instanceof DrizzleQueryError) {

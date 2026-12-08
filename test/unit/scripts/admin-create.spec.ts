@@ -3,7 +3,9 @@ import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { PasswordHasher } from '@nestjs/authentication';
 import { DrizzleQueryError, eq, sql } from 'drizzle-orm';
+import { drizzle as nodePgDrizzle } from 'drizzle-orm/node-postgres';
 import { drizzle } from 'drizzle-orm/pglite';
+import pg from 'pg';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { relations } from '#/database';
 import { roles, userRoles, users } from '#/schema';
@@ -216,6 +218,28 @@ describe('runAdminCreate', () => {
       expect(await db.select().from(users)).toEqual([before]);
       expect(await db.select().from(userRoles)).toEqual([]);
     });
+
+    it('refuses an unverified user even when ADMIN_EMAIL differs in case and spacing', async () => {
+      await db.insert(users).values({
+        email: 'eva@example.com',
+        name: 'Eva',
+        username: 'eva',
+        password: 'h',
+      });
+      const [before] = await db.select().from(users);
+
+      const { code, out, err } = await run({
+        ADMIN_EMAIL: '  EVA@Example.COM ',
+      });
+
+      expect(code).toBe(1);
+      expect(out).toEqual([]);
+      expect(err).toEqual([
+        'eva@example.com exists but its email is not verified: verify it (or delete the account) before making it admin',
+      ]);
+      expect(await db.select().from(users)).toEqual([before]);
+      expect(await db.select().from(userRoles)).toEqual([]);
+    });
   });
 
   describe('errors (S7)', () => {
@@ -320,7 +344,7 @@ describe('runAdminCreate', () => {
       expect(out).toEqual([]);
       expect(err).toHaveLength(1);
       expect(err[0]).toMatch(/^Could not create the admin: .*probe_fail/);
-      // The driver's message, not drizzle's: no query params (password hash).
+      // The driver's message, not drizzle's: no SQL and no params (password hash).
       expect(err[0]).not.toMatch(/params|scrypt|\$/);
       expect(await countRows()).toEqual({ users: 0, userRoles: 0 });
     });
@@ -328,8 +352,8 @@ describe('runAdminCreate', () => {
 });
 
 // Drizzle wraps every driver error (node-postgres in production, PGlite in the
-// tests above) in a DrizzleQueryError whose message lists the query params,
-// the password hash among them.
+// tests above) in a DrizzleQueryError whose message holds the SQL, and the
+// params (the password hash among them) when paramsInErrors is on.
 describe('errorMessage', () => {
   const query = 'insert into "users" (...) values ($1, $2)';
   const params = ['ana@example.com', '$scrypt$ln=17,r=8,p=1$secret-hash'];
@@ -355,6 +379,48 @@ describe('errorMessage', () => {
       'Could not create the admin: the database query failed',
     );
     expect(message).not.toContain('secret-hash');
+  });
+
+  // The production driver: a real drizzle node-postgres instance over a client
+  // that rejects the user insert with a pg error carrying the row in detail.
+  it('prints only the pg message when node-postgres rejects a query', async () => {
+    const client = {
+      query: async (
+        q: string | { text: string; rowMode?: string },
+        params: unknown[],
+      ) => {
+        const text = typeof q === 'string' ? q : q.text;
+        const arrayRows = typeof q !== 'string' && q.rowMode === 'array';
+        if (/^(begin|rollback|commit)/i.test(text)) return { rows: [] };
+        if (/from "roles"/i.test(text)) {
+          return { rows: arrayRows ? [['r1']] : [{ id: 'r1' }] };
+        }
+        if (/from "users"/i.test(text)) return { rows: [] };
+        const error = new pg.DatabaseError(
+          'new row for relation "users" violates check constraint "x"',
+          0,
+          'error',
+        );
+        error.detail = `Failing row contains (${JSON.stringify(params)})`;
+        throw error;
+      },
+    };
+    const err: string[] = [];
+
+    const code = await runAdminCreate(
+      { ADMIN_EMAIL: 'ana@example.com' },
+      () => ({
+        db: nodePgDrizzle({ client: client as never, relations }) as never,
+        close: async () => {},
+      }),
+      new PasswordHasher({ logN: 10 }),
+      { log: () => {}, error: (message: string) => err.push(message) },
+    );
+
+    expect(code).toBe(1);
+    expect(err).toEqual([
+      'Could not create the admin: new row for relation "users" violates check constraint "x"',
+    ]);
   });
 
   it('shows the message of any other error', () => {
