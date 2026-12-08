@@ -17,7 +17,7 @@ Work on `main`, one commit, no push. The parent commits; workers never run git a
 
 ## Tasks
 
-- T1 S1-S9 — Dockerfile, .dockerignore, docker-compose.prod.yml, Caddyfile, release script, docs — route: worker (context backstop) — commit:
+- T1 S1-S9 — Dockerfile, .dockerignore, docker-compose.prod.yml, Caddyfile, release script, docs — route: worker (context backstop) — commit: 58a56fb
 
 ## Log
 
