@@ -2,10 +2,10 @@ import { type INestApplication, Logger } from '@nestjs/common';
 import type { InMemoryMailTransport } from '@nestjs/mail';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
-import { UserEmailVerificationHandler } from '#/auth/handlers/email-verification.handler';
-import { VerifyEmailMail } from '#/auth/mails/verify-email.mail';
-import { MailQueue } from '#/mail/mail.queue';
-import { ENQUEUE_TIMEOUT_MS } from '#/queue/enqueue';
+import { UserEmailVerificationHandler } from '#/modules/auth/handlers/email-verification.handler';
+import { VerifyEmailMail } from '#/modules/auth/mails/verify-email.mail';
+import { MailQueue } from '#/platform/mail/mail.queue';
+import { ENQUEUE_TIMEOUT_MS } from '#/platform/queue/enqueue';
 import { createTestApp } from './support/test-app.js';
 
 // BullMQ's add() never settles while Redis is unreachable.

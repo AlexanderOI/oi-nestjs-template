@@ -1,15 +1,15 @@
 import { Module, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
-import { validateEnv } from '#/config/env.validation';
-import { DatabaseModule } from '#/database/database.module';
-import { MailModule } from '#/mail/mail.module';
-import { QueueModule } from '#/queue/queue.module';
-import { AuthModule } from '#/auth/auth.module';
-import { AccessControlModule } from '#/authorization/access-control.module';
-import { RateLimitModule } from '#/rate-limit/rate-limit.module';
-import { HealthModule } from '#/health/health.module';
-import { AllExceptionsFilter } from '#/errors/all-exceptions.filter';
+import { validateEnv } from '#/platform/config/env.validation';
+import { DatabaseModule } from '#/platform/database/database.module';
+import { MailModule } from '#/platform/mail/mail.module';
+import { QueueModule } from '#/platform/queue/queue.module';
+import { AuthModule } from '#/modules/auth/auth.module';
+import { AccessControlModule } from '#/modules/authorization/access-control.module';
+import { RateLimitModule } from '#/platform/rate-limit/rate-limit.module';
+import { HealthModule } from '#/platform/health/health.module';
+import { AllExceptionsFilter } from '#/platform/errors/all-exceptions.filter';
 
 @Module({
   imports: [

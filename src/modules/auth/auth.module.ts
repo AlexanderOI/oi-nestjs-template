@@ -1,0 +1,55 @@
+import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthController } from '#/modules/auth/auth.controller';
+import { AuthService } from '#/modules/auth/auth.service';
+import { DrizzleEmailTokenStore } from '#/modules/auth/stores/drizzle-email-token.store';
+import { DrizzleRefreshTokenStore } from '#/modules/auth/stores/drizzle-refresh-token.store';
+import { UserEmailVerificationHandler } from '#/modules/auth/handlers/email-verification.handler';
+import { JwtAuth } from '#/modules/auth/jwt-auth.provider';
+import { ResetPasswordMail } from '#/modules/auth/mails/reset-password.mail';
+import { VerifyEmailMail } from '#/modules/auth/mails/verify-email.mail';
+import { NoSessionStore } from '#/modules/auth/stores/no-session.store';
+import { UserPasswordResetHandler } from '#/modules/auth/handlers/password-reset.handler';
+import type { EnvironmentVariables } from '#/platform/config/env.validation';
+import { MailModule } from '#/platform/mail/mail.module';
+import { RoleModule } from '#/modules/role/role.module';
+import { UserModule } from '#/modules/user/user.module';
+
+@Module({
+  imports: [
+    AuthenticationModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<EnvironmentVariables, true>) => {
+        const appUrl = config
+          .get('APP_URL', { infer: true })
+          .replace(/\/$/, '');
+        return {
+          accessToken: {
+            key: config.get('JWT_SECRET', { infer: true }),
+            ttl: '15m',
+          },
+          refreshToken: { ttl: '30d', absoluteTtl: '90d' },
+          emailVerification: { url: `${appUrl}/verify-email` },
+          passwordReset: { url: `${appUrl}/reset-password` },
+        };
+      },
+    }),
+    MailModule,
+    UserModule,
+    RoleModule,
+  ],
+  controllers: [AuthController],
+  providers: [
+    AuthService,
+    JwtAuth,
+    DrizzleRefreshTokenStore,
+    DrizzleEmailTokenStore,
+    NoSessionStore,
+    UserEmailVerificationHandler,
+    UserPasswordResetHandler,
+    VerifyEmailMail,
+    ResetPasswordMail,
+  ],
+})
+export class AuthModule {}

@@ -2,9 +2,9 @@ import { Controller, Get, type INestApplication } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
-import { RequirePermission } from '#/authorization/require-permission.decorator';
-import { rolePermissions, roles, userRoles, users } from '#/database/schema';
-import { RoleRepository } from '#/role/role.repository';
+import { RequirePermission } from '#/modules/authorization/require-permission.decorator';
+import { rolePermissions, roles, userRoles, users } from '#/platform/database/schema';
+import { RoleRepository } from '#/modules/role/role.repository';
 import { createTestApp } from './support/test-app.js';
 
 @Controller('probe')

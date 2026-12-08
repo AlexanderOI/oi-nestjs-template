@@ -2,9 +2,9 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from '#/app.module';
-import type { EnvironmentVariables } from '#/config/env.validation';
+import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { configureApp } from '#/configure-app';
-import { createLogger } from '#/logger';
+import { createLogger } from '#/platform/logger';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {

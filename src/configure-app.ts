@@ -1,8 +1,8 @@
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
-import type { EnvironmentVariables } from '#/config/env.validation';
-import { isOpenApiEnabled, setupOpenApi } from '#/openapi/openapi';
+import type { EnvironmentVariables } from '#/platform/config/env.validation';
+import { isOpenApiEnabled, setupOpenApi } from '#/platform/openapi/openapi';
 
 // Call it before app.init() / app.listen().
 export function configureApp(app: NestExpressApplication) {

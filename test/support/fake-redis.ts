@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { RedisClient } from '#/queue/redis-client';
+import type { RedisClient } from '#/platform/queue/redis-client';
 
 // Like ioredis, connect() refuses a second connection and becomes ready
 // asynchronously.

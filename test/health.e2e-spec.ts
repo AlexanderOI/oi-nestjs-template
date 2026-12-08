@@ -1,8 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
-import { DATABASE_PING_TIMEOUT_MS } from '#/health/database.health';
-import { REDIS_PING_TIMEOUT_MS } from '#/health/redis.health';
+import { DATABASE_PING_TIMEOUT_MS } from '#/platform/health/database.health';
+import { REDIS_PING_TIMEOUT_MS } from '#/platform/health/redis.health';
 import type { FakeRedis } from './support/fake-redis.js';
 import { createTestApp } from './support/test-app.js';
 

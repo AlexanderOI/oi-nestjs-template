@@ -15,12 +15,12 @@ import { Redis } from 'ioredis';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '#/app.module';
-import { VerifyEmailMail } from '#/auth/mails/verify-email.mail';
+import { VerifyEmailMail } from '#/modules/auth/mails/verify-email.mail';
 import { configureApp } from '#/configure-app';
-import { relations } from '#/database/relations';
-import { MAIL_QUEUE } from '#/mail/mail.constants';
-import { MailQueue } from '#/mail/mail.queue';
-import { sharedQueueOptions } from '#/queue/queue.module';
+import { relations } from '#/platform/database/relations';
+import { MAIL_QUEUE } from '#/platform/mail/mail.constants';
+import { MailQueue } from '#/platform/mail/mail.queue';
+import { sharedQueueOptions } from '#/platform/queue/queue.module';
 
 // A prefix of its own, so another app's workers on this Redis (and ours on
 // theirs) never see these jobs.

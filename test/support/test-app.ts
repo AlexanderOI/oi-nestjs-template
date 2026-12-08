@@ -12,11 +12,11 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '#/app.module';
 import { configureApp } from '#/configure-app';
-import { relations } from '#/database/relations';
-import { MAIL_QUEUE } from '#/mail/mail.constants';
-import { MailJobs } from '#/mail/mail.jobs';
-import type { JobHandler } from '#/queue/job-handler';
-import { REDIS_CLIENT } from '#/queue/redis-client';
+import { relations } from '#/platform/database/relations';
+import { MAIL_QUEUE } from '#/platform/mail/mail.constants';
+import { MailJobs } from '#/platform/mail/mail.jobs';
+import type { JobHandler } from '#/platform/queue/job-handler';
+import { REDIS_CLIENT } from '#/platform/queue/redis-client';
 import { FakeQueue } from './fake-queue.js';
 import { FakeRedis } from './fake-redis.js';
 
