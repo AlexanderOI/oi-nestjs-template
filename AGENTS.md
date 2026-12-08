@@ -18,7 +18,7 @@ Nest has first-party packages for these, so check them before adding another lib
 - Queues: [`@nestjs/bullmq`](https://docs.nestjs.com/application/queues.md). Scheduled jobs: [`@nestjs/schedule`](https://docs.nestjs.com/application/task-scheduling.md).
 - Language models, tools and agents: [`@nestjs/ai`](https://docs.nestjs.com/ai/overview.md). MCP servers: [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview.md).
 
-Nest's packages are ESM only, and this project is ESM too: imports inside `src/` use the `#/` alias without an extension (`import { AppService } from '#/app.service'`, declared in `package.json` `imports`; Vitest maps it to `src/`), relative imports, if any, end in `.js`, `__dirname` doesn't exist (use `import.meta.dirname`), and tests run on Vitest, so mocks are `vi.fn()`, not `jest.fn()`.
+Nest's packages are ESM only, and this project is ESM too: imports inside `src/` use the `#/` alias without an extension (`import { UserRepository } from '#/modules/user/user.repository'`, declared in `package.json` `imports`; Vitest maps it to `src/`), relative imports, if any, end in `.js`, `__dirname` doesn't exist (use `import.meta.dirname`), and tests run on Vitest, so mocks are `vi.fn()`, not `jest.fn()`.
 
 In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default) and `src/app.module.ts` is the root module that imports the others. Unit tests are `*.spec.ts` files in `test/unit/`, mirroring `src/`, and e2e tests are `*.e2e-spec.ts` files in `test/`; Vitest runs them (`bun run test`, `bun run test:e2e`). The package manager is bun: use `bun install` / `bun add`, not npm.
 
@@ -30,45 +30,56 @@ This repository is a template that new projects start from. Follow the patterns 
 
 ### Folder structure
 
+`src/` holds two kinds of code. `platform/` is infrastructure every project needs (configuration, database connection, queues, mail transport, health, logs, docs); it knows no business table, route or rule. `modules/` is the business, one folder per feature. Bootstrap files stay at the root of `src/`.
+
 ```
 src/
   main.ts                  creates the app with createLogger(), listens on PORT
-  logger.ts                createLogger(nodeEnv): JSON without debug/verbose in production, text with every level elsewhere
   configure-app.ts         helmet, CORS, trust proxy, OpenAPI docs, shutdown hooks; main.ts and tests both call it
-  app.module.ts            root module: imports every feature module
-  config/env.validation.ts every env var, validated at startup (add new ones here)
-  database/                Drizzle: schema.ts (all tables), relations.ts, database.ts (Database type), database.module.ts
-  auth/                    sign-up/in, JWT + refresh tokens, email verification, password reset
-    dto/ handlers/ mails/ stores/
-  authorization/           permission catalog, PermissionPolicy, @RequirePermission()
-  errors/                  AllExceptionsFilter: the single error body (global APP_FILTER)
-  openapi/                 Swagger UI at /docs, JSON at /docs-json (off in production unless SWAGGER_ENABLED=true)
-  mail/                    mail transport (SMTP when SMTP_URL is set, otherwise logs), the `mail` queue: MailQueue, MailTemplates, MailJobs, MailProcessor
-  queue/                   BullMQ on Redis: QueueModule (REDIS_URL, default job options), workerProvider(), JobHandler, REDIS_CLIENT
-  health/                  GET /health (liveness) and GET /ready (database and Redis pings), @nestjs/terminus
-  rate-limit/              global ThrottlerGuard (per user, or per IP for guests)
-  role/                    RoleRepository: a user's roles and permissions (future roles CRUD goes here)
-  user/                    UserRepository: users only
+  app.module.ts            root module: imports platform and feature modules, passes the relations to DatabaseModule
+  schema.ts                every table, re-exported from each module's <feature>.schema.ts (drizzle-kit reads it)
+  database.ts              relations and the Database type, built from schema.ts
+  platform/                infrastructure; never imports modules/, schema.ts, database.ts or app.module.ts (lint enforces it)
+    config/env.validation.ts every env var, validated at startup (add new ones here)
+    database/              DatabaseModule.forRoot(relations), column helpers (timestamptz), isUniqueViolation()
+    errors/                AllExceptionsFilter: the single error body (global APP_FILTER)
+    health/                GET /health (liveness) and GET /ready (database and Redis pings), @nestjs/terminus
+    logger.ts              createLogger(nodeEnv): JSON without debug/verbose in production, text with every level elsewhere
+    mail/                  mail transport (SMTP when SMTP_URL is set, otherwise logs), the `mail` queue: MailQueue, MailTemplates, MailJobs, MailProcessor
+    openapi/               Swagger UI at /docs, JSON at /docs-json (off in production unless SWAGGER_ENABLED=true)
+    queue/                 BullMQ on Redis: QueueModule (REDIS_URL, default job options), workerProvider(), JobHandler, REDIS_CLIENT
+    rate-limit/            global ThrottlerGuard (per user, or per IP for guests)
+  modules/                 business, one folder per feature
+    auth/                  sign-up/in, JWT + refresh tokens, email verification, password reset; auth.schema.ts (token tables)
+      dto/ handlers/ mails/ stores/
+    authorization/         permission catalog, PermissionPolicy, @RequirePermission(), AuthUser
+    role/                  RoleRepository: a user's roles and permissions (future roles CRUD goes here); role.schema.ts
+    user/                  UserRepository: users only; user.schema.ts
 drizzle/                   migrations: generated ones (never edited by hand) and custom ones (seeds, written by hand)
 scripts/                   one-off CLI scripts (bun scripts/<name>.ts)
 test/
   *.e2e-spec.ts            e2e tests through HTTP (Supertest)
   support/test-app.ts      createTestApp(): real AppModule on in-memory PGlite, emails in `mailbox`, queues as in-memory fakes (no Redis)
-  unit/                    *.spec.ts, mirroring src/
+  unit/                    *.spec.ts, mirroring src/ (unit/platform/..., unit/modules/...)
 ```
+
+Where does new code go? If another project would need it unchanged (a connection, a transport, a cross-cutting guard or filter), it goes in `platform/`, configured from the outside and never reaching into a module. If it has its own tables, routes or business rules, it is a feature in `modules/`.
 
 ### Adding a feature
 
-One folder per feature, `src/<feature>/`:
+One folder per feature, `src/modules/<feature>/`:
 
 - `<feature>.module.ts`, imported in `app.module.ts`.
 - `<feature>.controller.ts`: HTTP only, validates input with DTOs and calls the service.
 - `<feature>.service.ts`: business rules.
 - `<feature>.repository.ts`: the only place with Drizzle queries; inject the database with `@InjectDrizzle() private readonly db: Database`.
 - `dto/`: class-validator DTOs (the global `ValidationPipe` uses `whitelist` and `transform`).
+- `<feature>.schema.ts`: the feature's tables, if any.
 - `mails/`: the feature's emails, if any.
 
-New tables go in `src/database/schema.ts` (relations in `relations.ts`), then `bun run db:generate --name=<what_changed>`; review and commit the generated SQL. Cover the feature with an e2e test using `createTestApp()`.
+New tables go in the module's `<feature>.schema.ts`; export them from `src/schema.ts` (one `export *` line per module) and add relations in `src/database.ts`, then `bun run db:generate --name=<what_changed>`; review and commit the generated SQL. Schema files import each other and `platform/database/columns` with relative `.js` paths, not `#/`: drizzle-kit and `bun scripts/` load them outside the app, where `#/` resolves to `dist/`. Cover the feature with an e2e test using `createTestApp()`.
+
+Modules depend on each other only through what a module exports (the providers in its `exports`, its schema and types), never through another module's internals: `auth` calls `UserRepository` and `RoleRepository`, it does not query their tables. `platform/` never imports `modules/`; when infrastructure needs app data, the app passes it in (`DatabaseModule.forRoot(relations)` in `app.module.ts`).
 
 Comments: production code (`src/`, `scripts/`) keeps them minimal, only for what the code can't say quickly — business rules, non-obvious decisions, library quirks; no comments that restate names or narrate steps. Tests (`test/`) may comment more, to explain their setup and the scenario each case covers.
 
@@ -80,7 +91,7 @@ Comments: production code (`src/`, `scripts/`) keeps them minimal, only for what
 
 ### Errors
 
-Every error answers the same body, built by the global `AllExceptionsFilter` (`src/errors/all-exceptions.filter.ts`, an `APP_FILTER`, so tests get it too):
+Every error answers the same body, built by the global `AllExceptionsFilter` (`src/platform/errors/all-exceptions.filter.ts`, an `APP_FILTER`, so tests get it too):
 
 ```json
 { "statusCode": 409, "error": "Conflict", "message": "Email or username already registered", "code": "optional_machine_code" }
@@ -89,12 +100,12 @@ Every error answers the same body, built by the global `AllExceptionsFilter` (`s
 - `message` is a string, or the list of messages for a validation 400.
 - `code` is optional and stable, for clients to branch on: `missing_credentials` (401 without a token, from `@nestjs/authentication`'s `errorCode`), `email_not_verified` (403 at sign-in). Add one with `throw new ForbiddenException({ message: '...', code: 'my_code' })`.
 - Throw Nest's `HttpException`s (`NotFoundException`, `ConflictException`, ...) from services and controllers. Anything else is logged and answered `500 { statusCode: 500, error: 'Internal Server Error', message: 'Internal server error' }`, never with its details.
-- Repositories never throw HTTP exceptions: they throw a domain error (`DuplicateUserError` in `src/user/user.errors.ts`) and the service maps it to the HTTP one.
+- Repositories never throw HTTP exceptions: they throw a domain error (`DuplicateUserError` in `src/modules/user/user.errors.ts`) and the service maps it to the HTTP one.
 - The only exception: a failed `/ready` keeps Terminus's own 503 body (`HealthCheckFilter`), which says which check is down.
 
 ### OpenAPI
 
-`@nestjs/swagger`, set up by `setupOpenApi()` (`src/openapi/openapi.ts`) from `configureApp()`: Swagger UI at `/docs`, the document at `/docs-json`, with bearer auth. On everywhere except `NODE_ENV=production`, where `SWAGGER_ENABLED=true` turns it on. Both are served outside Nest's router, so they need no `@Public()` and no token.
+`@nestjs/swagger`, set up by `setupOpenApi()` (`src/platform/openapi/openapi.ts`) from `configureApp()`: Swagger UI at `/docs`, the document at `/docs-json`, with bearer auth. On everywhere except `NODE_ENV=production`, where `SWAGGER_ENABLED=true` turns it on. Both are served outside Nest's router, so they need no `@Public()` and no token.
 
 The Swagger CLI plugin (`nest-cli.json`) reads DTO types and class-validator rules at `nest build`, so DTOs need no `@ApiProperty()`. Vitest doesn't run the plugin: in tests the document lists the routes but not the DTO schemas. Add `@ApiBearerAuth()`, `@ApiOkResponse()` and the like only where the inferred document isn't enough.
 
@@ -102,19 +113,19 @@ The Swagger CLI plugin (`nest-cli.json`) reads DTO types and class-validator rul
 
 `@nestjs/authentication` with a global guard: **every route requires a bearer access token** unless it is marked `@Public()`.
 
-- Endpoints live in `src/auth/auth.controller.ts` under `/auth`: `sign-up`, `sign-in`, `refresh`, `sign-out`, `sign-out-all`, `me`, `verify-email`, `verify-email/resend`, `forgot-password`, `reset-password`, `change-password`.
+- Endpoints live in `src/modules/auth/auth.controller.ts` under `/auth`: `sign-up`, `sign-in`, `refresh`, `sign-out`, `sign-out-all`, `me`, `verify-email`, `verify-email/resend`, `forgot-password`, `reset-password`, `change-password`.
 - Access token: JWT signed with `JWT_SECRET`, 15 minutes. Refresh token: 30 days, stored in the database (`DrizzleRefreshTokenStore`).
-- Get the signed-in user with `@CurrentUser() user: AuthUser` (`#/authorization/auth-user`); it carries `roles` and `permissions`.
+- Get the signed-in user with `@CurrentUser() user: AuthUser` (`#/modules/authorization/auth-user`); it carries `roles` and `permissions`.
 - Changing the password or signing out everywhere bumps `users.tokenVersion`, which invalidates older access tokens.
 - `REQUIRE_EMAIL_VERIFICATION=true` refuses sign-in until the email is verified.
 
-Do not write a custom guard, JWT logic or password hashing: extend what is in `src/auth/`.
+Do not write a custom guard, JWT logic or password hashing: extend what is in `src/modules/auth/`.
 
 ### Authorization
 
 `@nestjs/authorization`, **deny by default**: a non-public route that declares no permission answers 403.
 
-1. Add the module's actions to the catalog in `src/authorization/permissions.ts`:
+1. Add the module's actions to the catalog in `src/modules/authorization/permissions.ts`:
    ```ts
    export const PERMISSIONS = {
      users: ['view', 'create', 'edit', 'delete'],
@@ -130,13 +141,13 @@ Do not write a custom guard, JWT logic or password hashing: extend what is in `s
    ```
 3. Routes any signed-in user may call (their own account, profile) use `@Can.Anyone()` from `@nestjs/authorization`.
 
-Roles are rows in `roles`; queries about them live in `RoleRepository` (`src/role/`), never in `UserRepository`. `JwtAuth.validate()` builds the `AuthUser` from both on every request, with two sequential queries: the user first, and only for a valid token (the user exists, its `ver` matches) their roles (`RoleRepository.accessOf()` is a single join). Keep this path at that cost. They are stored with their permissions in `role_permissions`; a user gets roles through `user_roles`. A system role (`admin`) has every permission. Give a user a role with `bun run user:role <email> <role>`.
+Roles are rows in `roles`; queries about them live in `RoleRepository` (`src/modules/role/`), never in `UserRepository`. `JwtAuth.validate()` builds the `AuthUser` from both on every request, with two sequential queries: the user first, and only for a valid token (the user exists, its `ver` matches) their roles (`RoleRepository.accessOf()` is a single join). Keep this path at that cost. They are stored with their permissions in `role_permissions`; a user gets roles through `user_roles`. A system role (`admin`) has every permission. Give a user a role with `bun run user:role <email> <role>`.
 
 ### Sending email
 
 `@nestjs/mail`, sent from the `mail` queue, never during the request. Without `SMTP_URL` emails are only logged; in tests the queue runs at once and they land in `mailbox`.
 
-1. Write the email as a provider in `src/<feature>/mails/<name>.mail.ts`:
+1. Write the email as a provider in `src/modules/<feature>/mails/<name>.mail.ts`:
    ```ts
    @Injectable()
    export class WelcomeMail implements Mailable<{ name: string }> {
@@ -150,22 +161,22 @@ Roles are rows in `roles`; queries about them live in `RoleRepository` (`src/rol
    ```ts
    await this.mails.send(WelcomeMail, { to: user.email, data: { name: user.name } }, { jobId });
    ```
-   `jobId` is optional: a job whose id is still kept in Redis is not added again, so a retried request does not send twice. Build it from what makes the email unique, never from a secret (`linkMailJobId()` in `src/auth/mails/mail-job-id.ts` hashes the link). No `:` in ids.
+   `jobId` is optional: a job whose id is still kept in Redis is not added again, so a retried request does not send twice. Build it from what makes the email unique, never from a secret (`linkMailJobId()` in `src/modules/auth/mails/mail-job-id.ts` hashes the link). No `:` in ids.
 
-`MailJobs` sends with one attempt per run; BullMQ retries a transport error, and an unregistered template fails the job for good (`UnrecoverableError`). Queuing fails only when Redis does not take the job: with Redis down BullMQ's `add()` never settles, so `MailQueue.send()` gives up after `ENQUEUE_TIMEOUT_MS` (3 s, `src/queue/enqueue.ts`) and rejects. Decide per endpoint whether the request still succeeds (sign-up and forgot-password log it) or fails (resend-verification answers 500). The timed-out job may still be added once Redis is back, which is why jobs are idempotent and keyed by `jobId`.
+`MailJobs` sends with one attempt per run; BullMQ retries a transport error, and an unregistered template fails the job for good (`UnrecoverableError`). Queuing fails only when Redis does not take the job: with Redis down BullMQ's `add()` never settles, so `MailQueue.send()` gives up after `ENQUEUE_TIMEOUT_MS` (3 s, `src/platform/queue/enqueue.ts`) and rejects. Decide per endpoint whether the request still succeeds (sign-up and forgot-password log it) or fails (resend-verification answers 500). The timed-out job may still be added once Redis is back, which is why jobs are idempotent and keyed by `jobId`.
 
-Always use the `html` tag: it escapes the interpolated values. See `src/auth/mails/` and `src/auth/handlers/` for working examples.
+Always use the `html` tag: it escapes the interpolated values. See `src/modules/auth/mails/` and `src/modules/auth/handlers/` for working examples.
 
 ### Queues
 
-`@nestjs/bullmq` on Redis (`docker-compose.yml`, `REDIS_URL`). `QueueModule` (`src/queue/`) sets the connection and the default job options for every queue: 5 attempts, exponential backoff from 1 s, completed jobs kept 24 h (max 1000), failed ones 7 days (max 5000). The `mail` queue is the working example. A queue that needs other options passes them as `BullModule.registerQueue({ name, defaultJobOptions })`, spreading `DEFAULT_JOB_OPTIONS`: the `mail` queue (`MAIL_JOB_OPTIONS`, `src/mail/mail.constants.ts`) makes 8 attempts with exponential backoff from 30 s (retries for 63.5 min, so it rides out an SMTP outage of about an hour) and keeps failed jobs 24 h, since their data holds verification and reset links with live tokens. `MailProcessor` logs each failed attempt as a warning and the final failure (attempts exhausted or `UnrecoverableError`) as an error, with the job id and template, never the recipient or the data.
+`@nestjs/bullmq` on Redis (`docker-compose.yml`, `REDIS_URL`). `QueueModule` (`src/platform/queue/`) sets the connection and the default job options for every queue: 5 attempts, exponential backoff from 1 s, completed jobs kept 24 h (max 1000), failed ones 7 days (max 5000). The `mail` queue is the working example. A queue that needs other options passes them as `BullModule.registerQueue({ name, defaultJobOptions })`, spreading `DEFAULT_JOB_OPTIONS`: the `mail` queue (`MAIL_JOB_OPTIONS`, `src/platform/mail/mail.constants.ts`) makes 8 attempts with exponential backoff from 30 s (retries for 63.5 min, so it rides out an SMTP outage of about an hour) and keeps failed jobs 24 h, since their data holds verification and reset links with live tokens. `MailProcessor` logs each failed attempt as a warning and the final failure (attempts exhausted or `UnrecoverableError`) as an error, with the job id and template, never the recipient or the data.
 
 To add a queue `reports`:
 
-1. `src/reports/reports.constants.ts`: `export const REPORTS_QUEUE = 'reports';`. In the feature module: `BullModule.registerQueue({ name: REPORTS_QUEUE })`.
-2. The producer: inject `@InjectQueue(REPORTS_QUEUE) queue: Queue<ReportJobData>` and `@Inject(ENQUEUE_TIMEOUT_MS) timeoutMs: number` (import `QueueModule` in the feature module), and add with `addJob(queue, name, data, { jobId }, timeoutMs)` (`#/queue/enqueue`), never a bare `queue.add()`: with Redis down that never settles and the request would hang; `addJob()` rejects after the timeout instead. Job data is plain JSON (ids, not entities or classes); a fixed `jobId` makes adding idempotent, also when a timed-out add completes later. E2e tests can shorten the timeout with `overrides: [{ provide: ENQUEUE_TIMEOUT_MS, useValue: 50 }]`.
-3. The job logic: `ReportJobs implements JobHandler<ReportJobData>` (`#/queue/job-handler`), a plain provider with `handle(job)`. Throw to retry; throw `UnrecoverableError` (bullmq) when retrying cannot help. Jobs may run more than once: make them idempotent.
-4. The worker: `src/reports/reports.processor.ts`, `@Processor(REPORTS_QUEUE) class ReportsProcessor extends WorkerHost` whose `process(job)` returns `this.jobs.handle(job)`. Register it as `workerProvider(ReportsProcessor)`, never as the class itself, so `QUEUE_WORKERS=false` starts no worker.
+1. `src/modules/reports/reports.constants.ts`: `export const REPORTS_QUEUE = 'reports';`. In the feature module: `BullModule.registerQueue({ name: REPORTS_QUEUE })`.
+2. The producer: inject `@InjectQueue(REPORTS_QUEUE) queue: Queue<ReportJobData>` and `@Inject(ENQUEUE_TIMEOUT_MS) timeoutMs: number` (import `QueueModule` in the feature module), and add with `addJob(queue, name, data, { jobId }, timeoutMs)` (`#/platform/queue/enqueue`), never a bare `queue.add()`: with Redis down that never settles and the request would hang; `addJob()` rejects after the timeout instead. Job data is plain JSON (ids, not entities or classes); a fixed `jobId` makes adding idempotent, also when a timed-out add completes later. E2e tests can shorten the timeout with `overrides: [{ provide: ENQUEUE_TIMEOUT_MS, useValue: 50 }]`.
+3. The job logic: `ReportJobs implements JobHandler<ReportJobData>` (`#/platform/queue/job-handler`), a plain provider with `handle(job)`. Throw to retry; throw `UnrecoverableError` (bullmq) when retrying cannot help. Jobs may run more than once: make them idempotent.
+4. The worker: `src/modules/reports/reports.processor.ts`, `@Processor(REPORTS_QUEUE) class ReportsProcessor extends WorkerHost` whose `process(job)` returns `this.jobs.handle(job)`. Register it as `workerProvider(ReportsProcessor)`, never as the class itself, so `QUEUE_WORKERS=false` starts no worker.
 5. Tests: add `{ name: REPORTS_QUEUE, handler: ReportJobs }` to the app's queues in `test/support/test-app.ts` (`appQueues`); e2e tests then get a `FakeQueue` that runs the real `handle()` at once, in `queues[REPORTS_QUEUE]` (`jobs`, `completed()`, `failed()`). Unit-test `ReportJobs` directly. A test can add its own queue with `createTestApp({ queues: [{ name, handler }] })`.
 
 Workers run in the API process while `QUEUE_WORKERS=true` (default). Set it to `false` for API-only instances and run worker instances from the same image with it `true`: both need `REDIS_URL`. Every registered queue (and worker) connects to Redis when the app boots and keeps reconnecting while it is down; the app still starts, `/ready` reports it. With Redis down, a worker also makes shutdown slower (its close waits on its connections): leave room for that in the kill grace period. Redis in production must use `maxmemory-policy noeviction`, as in `docker-compose.yml`. It must also require authentication (a password in `REDIS_URL`, `rediss://` for TLS) and never be publicly reachable: mail jobs carry verification and reset links with live tokens, kept until the job is removed (24 h after it completes or fails). `docker-compose.yml` binds Redis and PostgreSQL to `127.0.0.1` for the same reason.
@@ -174,10 +185,10 @@ Workers run in the API process while `QUEUE_WORKERS=true` (default). Set it to `
 
 ### Configuration
 
-Every env var is declared and validated in `src/config/env.validation.ts`; the app refuses to start with an invalid one. Read them with `ConfigService<EnvironmentVariables, true>` and `config.get('NAME', { infer: true })`, never with `process.env` inside `src/` (the one exception is the logger in `main.ts`, created before `ConfigService` exists).
+Every env var is declared and validated in `src/platform/config/env.validation.ts`; the app refuses to start with an invalid one. Read them with `ConfigService<EnvironmentVariables, true>` and `config.get('NAME', { infer: true })`, never with `process.env` inside `src/` (the one exception is the logger in `main.ts`, created before `ConfigService` exists).
 
-Logs: `createLogger(nodeEnv)` (`src/logger.ts`) builds the app's `ConsoleLogger`. In production it writes JSON lines with `log`, `warn`, `error`, `fatal`; elsewhere readable text that also keeps `debug` and `verbose`. Both mask `password`, `authorization`, `refreshToken` and `token` in logged objects (never in string messages: don't interpolate secrets). Use `new Logger(MyClass.name)` in classes.
+Logs: `createLogger(nodeEnv)` (`src/platform/logger.ts`) builds the app's `ConsoleLogger`. In production it writes JSON lines with `log`, `warn`, `error`, `fatal`; elsewhere readable text that also keeps `debug` and `verbose`. Both mask `password`, `authorization`, `refreshToken` and `token` in logged objects (never in string messages: don't interpolate secrets). Use `new Logger(MyClass.name)` in classes.
 
-Health and shutdown: `/ready` pings the database and Redis, each with a 3 s timeout (`DATABASE_PING_TIMEOUT_MS` in `src/health/database.health.ts`, `REDIS_PING_TIMEOUT_MS` in `src/health/redis.health.ts`); a failure is logged and its reason goes in the 503 body. `/health` checks neither. On SIGTERM the queue workers first finish their running jobs and stop; then Terminus switches `/health` and `/ready` to 503 `{ "status": "shutting_down" }` and waits `SHUTDOWN_DELAY_MS` (default 0) before Nest closes the HTTP server, the queues, Redis and the database, so the load balancer stops routing traffic first (jobs added meanwhile wait in Redis for another worker). In production set `SHUTDOWN_DELAY_MS` above the load balancer's health-check interval (e.g. `15000`), and the orchestrator's kill grace period above it plus the longest job.
+Health and shutdown: `/ready` pings the database and Redis, each with a 3 s timeout (`DATABASE_PING_TIMEOUT_MS` in `src/platform/health/database.health.ts`, `REDIS_PING_TIMEOUT_MS` in `src/platform/health/redis.health.ts`); a failure is logged and its reason goes in the 503 body. `/health` checks neither. On SIGTERM the queue workers first finish their running jobs and stop; then Terminus switches `/health` and `/ready` to 503 `{ "status": "shutting_down" }` and waits `SHUTDOWN_DELAY_MS` (default 0) before Nest closes the HTTP server, the queues, Redis and the database, so the load balancer stops routing traffic first (jobs added meanwhile wait in Redis for another worker). In production set `SHUTDOWN_DELAY_MS` above the load balancer's health-check interval (e.g. `15000`), and the orchestrator's kill grace period above it plus the longest job.
 
-App-wide HTTP setup (middleware, CORS, global settings) goes in `src/configure-app.ts`, never only in `main.ts`: the e2e tests don't run `main.ts`. Browser origins allowed by CORS are listed in `CORS_ORIGINS` (comma separated), each a bare origin as the browser sends it: `https://app.example.com` or `http://localhost:5173`, no path, no trailing slash (the app refuses to start otherwise).
+App-wide HTTP setup (middleware, CORS, global settings) goes in `src/platform/configure-app.ts`, never only in `main.ts`: the e2e tests don't run `main.ts`. Browser origins allowed by CORS are listed in `CORS_ORIGINS` (comma separated), each a bare origin as the browser sends it: `https://app.example.com` or `http://localhost:5173`, no path, no trailing slash (the app refuses to start otherwise).

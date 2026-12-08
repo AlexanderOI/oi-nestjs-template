@@ -33,7 +33,7 @@ $ bun install
 
 ## Database (PostgreSQL + Drizzle)
 
-The connection string is read from `DATABASE_URL` (see `.env.example`). The schema lives in `src/database/schema.ts` and migrations in `drizzle/`.
+The connection string is read from `DATABASE_URL` (see `.env.example`). Each module keeps its tables in `src/modules/<feature>/<feature>.schema.ts`; `src/schema.ts` re-exports them all. Migrations live in `drizzle/`.
 
 ```bash
 # start local PostgreSQL and Redis (docker-compose.yml)
@@ -54,7 +54,7 @@ $ bun run db:studio
 
 In production, run `bun run db:migrate` as a release step before the new version starts; the app never migrates at boot.
 
-Inject the database in any provider with `@InjectDrizzle() private readonly db: Database` (`Database` from `src/database/database.ts`).
+Inject the database in any provider with `@InjectDrizzle() private readonly db: Database` (`Database` from `src/database.ts`).
 
 ## Background jobs (BullMQ + Redis)
 
