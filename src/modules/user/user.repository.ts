@@ -44,11 +44,17 @@ export class UserRepository {
     return user ?? null;
   }
 
-  async findTokenOwner(
-    id: string,
-  ): Promise<{ user: User; tokenVersion: number } | null> {
+  async findTokenOwner(id: string): Promise<{
+    user: User;
+    tokenVersion: number;
+    isPlatformAdmin: boolean;
+  } | null> {
     const [row] = await this.db
-      .select({ user: publicColumns, tokenVersion: users.tokenVersion })
+      .select({
+        user: publicColumns,
+        tokenVersion: users.tokenVersion,
+        isPlatformAdmin: users.isPlatformAdmin,
+      })
       .from(users)
       .where(eq(users.id, id));
     return row ?? null;

@@ -23,6 +23,7 @@ import { TokenDto } from '#/modules/auth/dto/token.dto';
 import { TokensResponseDto } from '#/modules/auth/dto/tokens-response.dto';
 import { UserResponseDto } from '#/modules/auth/dto/user-response.dto';
 import type { AuthUser } from '#/modules/authorization/auth-user';
+import { ApiCompanyHeader } from '#/modules/authorization/company-header';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
 
 const HOUR = 60 * 60_000;
@@ -124,13 +125,23 @@ export class AuthController {
     return this.auth.signOutEverywhere(user.id);
   }
 
-  @ApiOperation({ summary: 'The signed-in user, with roles and permissions' })
+  @ApiOperation({
+    summary: 'The signed-in user, with roles and permissions',
+    description:
+      'With `X-Company-Id`, `roles` and `permissions` are those of that company; without it they are empty and only `platformPermissions` apply.',
+  })
   @ApiOkResponse({
     description: 'The signed-in user',
     type: AuthUserResponseDto,
   })
+  @ApiErrorResponse(400, 'Malformed X-Company-Id (`code: invalid_company_id`)')
   @ApiErrorResponse(401, NO_TOKEN)
+  @ApiErrorResponse(
+    403,
+    'No active membership in that company, or no such company (`code: not_a_member`), or the company is deactivated (`code: company_inactive`)',
+  )
   @ApiErrorResponse(429, GLOBAL_LIMIT)
+  @ApiCompanyHeader({ required: false })
   @ApiBearerAuth()
   @Get('me')
   me(@CurrentUser() user: AuthUser): AuthUserResponseDto {

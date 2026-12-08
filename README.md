@@ -56,7 +56,7 @@ In production, run `bun run db:migrate` as a release step before the new version
 
 ## First admin
 
-After the migrations, create the first admin, a platform admin (`users.is_platform_admin`), who holds every permission:
+After the migrations, create the first admin, a platform admin (`users.is_platform_admin`), who holds every platform permission and, in any active company (`X-Company-Id`), every company permission:
 
 ```bash
 $ bun run db:migrate

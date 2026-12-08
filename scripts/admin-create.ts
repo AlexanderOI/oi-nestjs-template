@@ -59,7 +59,7 @@ async function createAdmin(
       .where(eq(users.email, input.email));
     if (existing && !existing.verified) {
       throw new AdminCreateError(
-        `${input.email} exists but its email is not verified: verify it (or delete the account) before making it admin`,
+        `${input.email} exists but its email is not verified: verify it (or delete the account) before making it a platform admin`,
       );
     }
     if (existing) {
@@ -103,7 +103,7 @@ async function createAdmin(
         password: await hasher.hash(password),
       });
     return [
-      `Created the admin ${input.email} (username ${input.username}).`,
+      `Created the platform admin ${input.email} (username ${input.username}).`,
       `Password (shown only once): ${password}`,
       'Sign in and change it now with POST /auth/change-password.',
     ].join('\n');
@@ -130,9 +130,9 @@ export function errorMessage(error: unknown): string {
     return 'The database is not migrated (users has no is_platform_admin): run bun run db:migrate first';
   }
   if (error instanceof DrizzleQueryError) {
-    return `Could not create the admin: ${error.cause?.message ?? 'the database query failed'}`;
+    return `Could not create the platform admin: ${error.cause?.message ?? 'the database query failed'}`;
   }
-  return `Could not create the admin: ${error instanceof Error ? error.message : String(error)}`;
+  return `Could not create the platform admin: ${error instanceof Error ? error.message : String(error)}`;
 }
 
 // Returns the exit code. The database is opened only once the input is valid.

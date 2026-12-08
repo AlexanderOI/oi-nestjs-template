@@ -66,7 +66,10 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
   },
   'post /auth/sign-out': { statuses: ['204', '400', '429'], bearer: false },
   'post /auth/sign-out-all': { statuses: ['204', '401', '429'], bearer: true },
-  'get /auth/me': { statuses: ['200', '401', '429'], bearer: true },
+  'get /auth/me': {
+    statuses: ['200', '400', '401', '403', '429'],
+    bearer: true,
+  },
   'post /auth/verify-email': { statuses: ['204', '400', '429'], bearer: false },
   'post /auth/verify-email/resend': {
     statuses: ['202', '401', '429', '500'],
@@ -174,6 +177,28 @@ describe('OpenAPI document (e2e)', () => {
           });
         }
       }
+    }
+  });
+
+  // companies S3: the active company travels in a header.
+  it('documents the optional X-Company-Id header on /auth/me', () => {
+    const committed = JSON.parse(
+      readFileSync(
+        resolve(import.meta.dirname, '../docs/openapi.json'),
+        'utf8',
+      ),
+    ) as { paths: Paths };
+    for (const document of [live, committed]) {
+      const op = document.paths['/auth/me'].get as Operation & {
+        parameters?: { name: string; in: string; required?: boolean }[];
+      };
+      expect(op.parameters).toContainEqual(
+        expect.objectContaining({
+          name: 'X-Company-Id',
+          in: 'header',
+          required: false,
+        }),
+      );
     }
   });
 

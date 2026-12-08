@@ -7,6 +7,12 @@
             "description": "Empty when the user has none",
             "type": "string"
           },
+          "companyId": {
+            "description": "The X-Company-Id of the request; null without it",
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -19,13 +25,18 @@
             "format": "uuid",
             "type": "string"
           },
+          "isPlatformAdmin": {
+            "description": "Sees and manages every company",
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
           "permissions": {
-            "description": "Every permission granted by the roles",
+            "description": "Permissions in the active company (every one for the platform admin); empty without one",
             "items": {
               "enum": [
+                "company.edit",
                 "users.view",
                 "users.create",
                 "users.edit",
@@ -39,7 +50,20 @@
             },
             "type": "array"
           },
+          "platformPermissions": {
+            "description": "Permissions that need no company (the platform admin has them all)",
+            "items": {
+              "enum": [
+                "companies.view",
+                "companies.edit",
+                "companies.deactivate"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "roles": {
+            "description": "Roles in the active company; empty without one",
             "items": {
               "$ref": "#/components/schemas/RoleSummaryDto"
             },
@@ -58,8 +82,11 @@
           "email",
           "avatar",
           "verified",
-          "permissions",
+          "isPlatformAdmin",
+          "platformPermissions",
+          "companyId",
           "roles",
+          "permissions",
           "name",
           "username",
           "createdAt"
@@ -173,7 +200,7 @@
             "type": "string"
           },
           "name": {
-            "example": "admin",
+            "example": "Admin",
             "type": "string"
           }
         },
@@ -547,8 +574,20 @@
     },
     "/auth/me": {
       "get": {
+        "description": "With `X-Company-Id`, `roles` and `permissions` are those of that company; without it they are empty and only `platformPermissions` apply.",
         "operationId": "AuthController_me",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Optional active company: with it, `roles` and `permissions` are those of that company. 400 `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -560,6 +599,16 @@
             },
             "description": "The signed-in user"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed X-Company-Id (`code: invalid_company_id`)"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -569,6 +618,16 @@
               }
             },
             "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No active membership in that company, or no such company (`code: not_a_member`), or the company is deactivated (`code: company_inactive`)"
           },
           "429": {
             "content": {

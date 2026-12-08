@@ -2,14 +2,15 @@ import { Controller, Get, type INestApplication } from '@nestjs/common';
 import { PasswordHasher } from '@nestjs/authentication';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
-import { ALL_PERMISSIONS } from '#/modules/authorization/permissions';
+import { ALL_PLATFORM_PERMISSIONS } from '#/modules/authorization/permissions';
 import { RequirePermission } from '#/modules/authorization/require-permission.decorator';
 import { runAdminCreate } from '../scripts/admin-create.js';
 import { createTestApp } from './support/test-app.js';
 
 @Controller('admin-probe')
 class AdminProbeController {
-  @RequirePermission('users.delete', 'roles.edit')
+  // Platform permissions: no X-Company-Id needed.
+  @RequirePermission('companies.view', 'companies.deactivate')
   @Get()
   probe() {
     return 'ok';
@@ -31,7 +32,7 @@ describe('admin:create (e2e)', () => {
 
   afterAll(() => close());
 
-  it('creates an admin who signs in with the printed password and passes permission checks', async () => {
+  it('creates a platform admin who signs in with the printed password and passes permission checks', async () => {
     const out: string[] = [];
     const code = await runAdminCreate(
       { ADMIN_EMAIL: 'root@example.com' },
@@ -63,8 +64,11 @@ describe('admin:create (e2e)', () => {
       username: 'root',
       verified: true,
       // A platform admin (companies S2), not a role.
+      isPlatformAdmin: true,
+      companyId: null,
       roles: [],
-      permissions: ALL_PERMISSIONS,
+      permissions: [],
+      platformPermissions: ALL_PLATFORM_PERMISSIONS,
     });
   });
 });

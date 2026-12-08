@@ -126,7 +126,7 @@ Every endpoint is documented; a new one gets:
 
 - Endpoints live in `src/modules/auth/auth.controller.ts` under `/auth`: `sign-up`, `sign-in`, `refresh`, `sign-out`, `sign-out-all`, `me`, `verify-email`, `verify-email/resend`, `forgot-password`, `reset-password`, `change-password`.
 - Access token: JWT signed with `JWT_SECRET`, 15 minutes. Refresh token: 30 days, stored in the database (`DrizzleRefreshTokenStore`).
-- Get the signed-in user with `@CurrentUser() user: AuthUser` (`#/modules/authorization/auth-user`); it carries `roles` and `permissions`.
+- Get the signed-in user with `@CurrentUser() user: AuthUser` (`#/modules/authorization/auth-user`); it carries `isPlatformAdmin`, `platformPermissions`, and for the request's company (`X-Company-Id`, see Authorization) `companyId`, `roles` and `permissions` (null and empty without the header).
 - Changing the password or signing out everywhere bumps `users.tokenVersion`, which invalidates older access tokens.
 - `REQUIRE_EMAIL_VERIFICATION=true` refuses sign-in until the email is verified.
 
@@ -136,15 +136,16 @@ Do not write a custom guard, JWT logic or password hashing: extend what is in `s
 
 `@nestjs/authorization`, **deny by default**: a non-public route that declares no permission answers 403.
 
-1. Add the module's actions to the catalog in `src/modules/authorization/permissions.ts`:
+1. Add the module's actions to the catalog in `src/modules/authorization/permissions.ts`. Permissions inside a company (almost all of them) go in `COMPANY_PERMISSIONS`; `PLATFORM_PERMISSIONS` (`companies.*`) is only for what the platform admin does across companies:
    ```ts
-   export const PERMISSIONS = {
+   export const COMPANY_PERMISSIONS = {
+     company: ['edit'],
      users: ['view', 'create', 'edit', 'delete'],
      roles: ['view', 'create', 'edit', 'delete'],
      invoices: ['view', 'create'], // new
    } as const;
    ```
-2. Guard each route; every listed permission is required:
+2. Guard each route; every listed permission is required. A company permission is checked in the request's company, so the client sends `X-Company-Id`; without it the route answers 400 `company_required` (`@RequirePermission` also documents the header in OpenAPI). Platform permissions need no header:
    ```ts
    @RequirePermission('invoices.view')
    @Get()
@@ -152,7 +153,7 @@ Do not write a custom guard, JWT logic or password hashing: extend what is in `s
    ```
 3. Routes any signed-in user may call (their own account, profile) use `@Can.Anyone()` from `@nestjs/authorization`.
 
-Roles are rows in `roles` and belong to a company (`roles.company_id`, names unique per company); queries about them live in `RoleRepository` (`src/modules/role/`), never in `UserRepository`. `JwtAuth.validate()` builds the `AuthUser` from both on every request, with two sequential queries: the user first, and only for a valid token (the user exists, its `ver` matches) their access (`RoleRepository.accessOf()`, a single query). Keep this path at that cost. Roles are stored with their permissions in `role_permissions`; a member gets roles through `membership_roles`, whose composite foreign keys keep every role inside the membership's company. A user with `users.is_platform_admin` has every permission. Until company permissions are loaded for the request's company (companies T2), only the platform admin has permissions, and `bun run user:role` only explains that roles are per company.
+Roles are rows in `roles` and belong to a company (`roles.company_id`, names unique per company); queries about them live in `RoleRepository` (`src/modules/role/`), never in `UserRepository`. `JwtAuth` (`src/modules/auth/jwt-auth.provider.ts`) builds the `AuthUser` on every request with at most two sequential queries: the user with its `is_platform_admin` flag (`UserRepository.findTokenOwner()`), and only for a valid token (the user exists, its `ver` matches) that sends `X-Company-Id`, the access in that company (`RoleRepository.companyAccess()`, one join of company, membership, roles and permissions). Keep this path at that cost. The header must be a single UUID (else 400 `invalid_company_id`) and is lowercased, so `AuthUser.companyId` compares equal to ids from the database and path params; the membership must be `active` and the company active, else 403 `not_a_member` (also answered for an unknown company, so a non-member learns nothing) or `company_inactive` (only to a member). Roles are stored with their permissions in `role_permissions`; stored permissions outside the company catalog are ignored. A member gets roles through `membership_roles`, whose composite foreign keys keep every role inside the membership's company; a system role (`roles.is_system`, the company's `Admin`) holds every company permission, computed, not stored. A user with `users.is_platform_admin` has every platform permission, and every company permission in any active company, member or not. `bun run user:role` only explains that roles are per company.
 
 The first admin is created by a script, never by a migration: `ADMIN_EMAIL=<email> [ADMIN_NAME=<name>] [ADMIN_USERNAME=<username>] bun run admin:create` (`scripts/admin-create.ts`, reads `DATABASE_URL`). `ADMIN_NAME` defaults to `Admin`, `ADMIN_USERNAME` to the part of the email before `@`; both follow the sign-up rules (username `^[a-z0-9_]{3,30}$`, name up to 100 characters), so an email like `ana.lopez@...` needs `ADMIN_USERNAME`. It creates a verified platform admin (`is_platform_admin`) and prints a generated password once, to change with `POST /auth/change-password`; for an existing email whose address is verified it only sets `is_platform_admin` (an unverified one is refused: anyone may sign up with that email first), leaving the password and the rest of the account as they are. It needs the migrated `users.is_platform_admin` column, so on deploy run `bun run db:migrate` first, then `ADMIN_EMAIL=... bun run admin:create`. These variables are read only by the script, not declared in `env.validation.ts`.
 

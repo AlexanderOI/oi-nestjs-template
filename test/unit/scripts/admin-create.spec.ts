@@ -103,7 +103,7 @@ describe('runAdminCreate', () => {
       expect(password).toMatch(/^[A-Za-z0-9_-]{24,}$/);
       expect(out[0]).toBe(
         [
-          'Created the admin ana@example.com (username ana).',
+          'Created the platform admin ana@example.com (username ana).',
           `Password (shown only once): ${password}`,
           'Sign in and change it now with POST /auth/change-password.',
         ].join('\n'),
@@ -205,7 +205,7 @@ describe('runAdminCreate', () => {
       expect(code).toBe(1);
       expect(out).toEqual([]);
       expect(err).toEqual([
-        'eva@example.com exists but its email is not verified: verify it (or delete the account) before making it admin',
+        'eva@example.com exists but its email is not verified: verify it (or delete the account) before making it a platform admin',
       ]);
       expect(await db.select().from(users)).toEqual([before]);
       expect(before.isPlatformAdmin).toBe(false);
@@ -227,7 +227,7 @@ describe('runAdminCreate', () => {
       expect(code).toBe(1);
       expect(out).toEqual([]);
       expect(err).toEqual([
-        'eva@example.com exists but its email is not verified: verify it (or delete the account) before making it admin',
+        'eva@example.com exists but its email is not verified: verify it (or delete the account) before making it a platform admin',
       ]);
       expect(await db.select().from(users)).toEqual([before]);
       expect(await countRows()).toEqual({ users: 1, platformAdmins: 0 });
@@ -338,7 +338,9 @@ describe('runAdminCreate', () => {
       expect(code).toBe(1);
       expect(out).toEqual([]);
       expect(err).toHaveLength(1);
-      expect(err[0]).toMatch(/^Could not create the admin: .*probe_fail/);
+      expect(err[0]).toMatch(
+        /^Could not create the platform admin: .*probe_fail/,
+      );
       // The driver's message, not drizzle's: no SQL and no params (password hash).
       expect(err[0]).not.toMatch(/params|scrypt|\$/);
       expect(await countRows()).toEqual({ users: 0, platformAdmins: 0 });
@@ -363,7 +365,7 @@ describe('errorMessage', () => {
     );
 
     expect(errorMessage(error)).toBe(
-      'Could not create the admin: duplicate key value violates unique constraint "users_email_key"',
+      'Could not create the platform admin: duplicate key value violates unique constraint "users_email_key"',
     );
   });
 
@@ -371,7 +373,7 @@ describe('errorMessage', () => {
     const message = errorMessage(new DrizzleQueryError(query, params));
 
     expect(message).toBe(
-      'Could not create the admin: the database query failed',
+      'Could not create the platform admin: the database query failed',
     );
     expect(message).not.toContain('secret-hash');
   });
@@ -410,13 +412,13 @@ describe('errorMessage', () => {
 
     expect(code).toBe(1);
     expect(err).toEqual([
-      'Could not create the admin: new row for relation "users" violates check constraint "x"',
+      'Could not create the platform admin: new row for relation "users" violates check constraint "x"',
     ]);
   });
 
   it('shows the message of any other error', () => {
     expect(errorMessage(new Error('connect ECONNREFUSED 127.0.0.1:5432'))).toBe(
-      'Could not create the admin: connect ECONNREFUSED 127.0.0.1:5432',
+      'Could not create the platform admin: connect ECONNREFUSED 127.0.0.1:5432',
     );
   });
 });
