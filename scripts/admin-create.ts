@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { PasswordHasher } from '@nestjs/authentication';
 import { isEmail } from 'class-validator';
-import { eq } from 'drizzle-orm';
+import { DrizzleQueryError, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { roles, userRoles, users } from '../src/schema.js';
@@ -57,11 +57,18 @@ async function createAdmin(
       );
     }
 
-    // An existing account keeps its password and data; it only gets the role.
+    // An existing account keeps its password and data; it only gets the role,
+    // and only once it has proved it owns the inbox: anyone may sign up with
+    // the admin's email before this runs.
     const [existing] = await tx
-      .select({ id: users.id })
+      .select({ id: users.id, verified: users.verified })
       .from(users)
       .where(eq(users.email, input.email));
+    if (existing && !existing.verified) {
+      throw new AdminCreateError(
+        `${input.email} exists but its email is not verified: verify it (or delete the account) before making it admin`,
+      );
+    }
     if (existing) {
       const added = await tx
         .insert(userRoles)
@@ -112,10 +119,12 @@ async function createAdmin(
 
 // Drizzle's own message lists the query params (the password hash among them):
 // show the driver's cause instead.
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   if (error instanceof AdminCreateError) return error.message;
-  const cause = (error as { cause?: unknown }).cause;
-  return `Could not create the admin: ${cause instanceof Error ? cause.message : (error as Error).message}`;
+  if (error instanceof DrizzleQueryError) {
+    return `Could not create the admin: ${error.cause?.message ?? 'the database query failed'}`;
+  }
+  return `Could not create the admin: ${error instanceof Error ? error.message : String(error)}`;
 }
 
 // Returns the exit code. The database is opened only once the input is valid.

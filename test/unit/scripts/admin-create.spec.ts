@@ -2,12 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { PasswordHasher } from '@nestjs/authentication';
-import { eq, sql } from 'drizzle-orm';
+import { DrizzleQueryError, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { relations } from '#/database';
 import { roles, userRoles, users } from '#/schema';
-import { runAdminCreate } from '../../../scripts/admin-create.js';
+import { errorMessage, runAdminCreate } from '../../../scripts/admin-create.js';
 
 // Resolved from this file, so the test passes from any working directory.
 const root = resolve(import.meta.dirname, '../../..');
@@ -172,12 +172,13 @@ describe('runAdminCreate', () => {
       expect(await countRows()).toEqual({ users: 1, userRoles: 1 });
     });
 
-    it('gives an existing user the admin role without touching the account', async () => {
+    it('gives an existing verified user the admin role without touching the account', async () => {
       await db.insert(users).values({
         email: 'eva@example.com',
         name: 'Eva',
         username: 'eva',
         password: 'existing-hash',
+        verified: true,
       });
       const [before] = await db.select().from(users);
 
@@ -192,6 +193,28 @@ describe('runAdminCreate', () => {
       expect(await db.select().from(userRoles)).toEqual([
         { userId: before.id, roleId: await adminRoleId() },
       ]);
+    });
+
+    // Anyone may sign up with the admin's email before the script runs; only an
+    // account that proved it owns the inbox gets every permission.
+    it('refuses to promote an existing unverified user and writes nothing', async () => {
+      await db.insert(users).values({
+        email: 'eva@example.com',
+        name: 'Eva',
+        username: 'eva',
+        password: 'existing-hash',
+      });
+      const [before] = await db.select().from(users);
+
+      const { code, out, err } = await run({ ADMIN_EMAIL: 'eva@example.com' });
+
+      expect(code).toBe(1);
+      expect(out).toEqual([]);
+      expect(err).toEqual([
+        'eva@example.com exists but its email is not verified: verify it (or delete the account) before making it admin',
+      ]);
+      expect(await db.select().from(users)).toEqual([before]);
+      expect(await db.select().from(userRoles)).toEqual([]);
     });
   });
 
@@ -301,5 +324,42 @@ describe('runAdminCreate', () => {
       expect(err[0]).not.toMatch(/params|scrypt|\$/);
       expect(await countRows()).toEqual({ users: 0, userRoles: 0 });
     });
+  });
+});
+
+// Drizzle wraps every driver error (node-postgres in production, PGlite in the
+// tests above) in a DrizzleQueryError whose message lists the query params,
+// the password hash among them.
+describe('errorMessage', () => {
+  const query = 'insert into "users" (...) values ($1, $2)';
+  const params = ['ana@example.com', '$scrypt$ln=17,r=8,p=1$secret-hash'];
+
+  it('shows the driver cause of a query error, never the query or its params', () => {
+    const error = new DrizzleQueryError(
+      query,
+      params,
+      new Error(
+        'duplicate key value violates unique constraint "users_email_key"',
+      ),
+    );
+
+    expect(errorMessage(error)).toBe(
+      'Could not create the admin: duplicate key value violates unique constraint "users_email_key"',
+    );
+  });
+
+  it('hides a query error that has no cause', () => {
+    const message = errorMessage(new DrizzleQueryError(query, params));
+
+    expect(message).toBe(
+      'Could not create the admin: the database query failed',
+    );
+    expect(message).not.toContain('secret-hash');
+  });
+
+  it('shows the message of any other error', () => {
+    expect(errorMessage(new Error('connect ECONNREFUSED 127.0.0.1:5432'))).toBe(
+      'Could not create the admin: connect ECONNREFUSED 127.0.0.1:5432',
+    );
   });
 });
