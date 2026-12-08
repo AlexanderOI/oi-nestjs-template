@@ -8,7 +8,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import pg from 'pg';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { relations } from '#/database';
-import { roles, userRoles, users } from '#/schema';
+import { users } from '#/schema';
 import { errorMessage, runAdminCreate } from '../../../scripts/admin-create.js';
 
 // Resolved from this file, so the test passes from any working directory.
@@ -79,21 +79,16 @@ describe('runAdminCreate', () => {
     return { code, out, err, openDb };
   }
 
-  const adminRoleId = async () => {
-    const [role] = await db
-      .select({ id: roles.id })
-      .from(roles)
-      .where(eq(roles.name, 'admin'));
-    return role.id;
-  };
-
   const countRows = async () => ({
     users: (await db.select().from(users)).length,
-    userRoles: (await db.select().from(userRoles)).length,
+    platformAdmins: (
+      await db.select().from(users).where(eq(users.isPlatformAdmin, true))
+    ).length,
   });
 
+  // The platform admin (companies S2) replaced the global admin role.
   describe('creating the admin (S5)', () => {
-    it('creates a verified user with the admin role and prints the password once', async () => {
+    it('creates a verified platform admin and prints the password once', async () => {
       const { code, out, err } = await run({
         ADMIN_EMAIL: '  Ana@Example.COM ',
         ADMIN_NAME: 'Ana',
@@ -122,12 +117,10 @@ describe('runAdminCreate', () => {
         name: 'Ana',
         username: 'ana',
         verified: true,
+        isPlatformAdmin: true,
       });
       expect(user.password).not.toContain(password);
       await expect(hasher.verify(password, user.password)).resolves.toBe(true);
-      expect(
-        await db.select().from(userRoles).where(eq(userRoles.userId, user.id)),
-      ).toEqual([{ userId: user.id, roleId: await adminRoleId() }]);
     });
 
     it('defaults the name to Admin and takes ADMIN_USERNAME when given', async () => {
@@ -168,13 +161,13 @@ describe('runAdminCreate', () => {
       expect(code).toBe(0);
       expect(err).toEqual([]);
       expect(out).toEqual([
-        'ana@example.com already exists and already had the role admin; nothing else was changed.',
+        'ana@example.com already exists and already was a platform admin; nothing else was changed.',
       ]);
       expect(await db.select().from(users)).toEqual([before]);
-      expect(await countRows()).toEqual({ users: 1, userRoles: 1 });
+      expect(await countRows()).toEqual({ users: 1, platformAdmins: 1 });
     });
 
-    it('gives an existing verified user the admin role without touching the account', async () => {
+    it('makes an existing verified user a platform admin without touching the account', async () => {
       await db.insert(users).values({
         email: 'eva@example.com',
         name: 'Eva',
@@ -189,11 +182,10 @@ describe('runAdminCreate', () => {
       expect(code).toBe(0);
       expect(err).toEqual([]);
       expect(out).toEqual([
-        'eva@example.com already exists and now has the role admin; nothing else was changed.',
+        'eva@example.com already exists and is now a platform admin; nothing else was changed.',
       ]);
-      expect(await db.select().from(users)).toEqual([before]);
-      expect(await db.select().from(userRoles)).toEqual([
-        { userId: before.id, roleId: await adminRoleId() },
+      expect(await db.select().from(users)).toEqual([
+        { ...before, isPlatformAdmin: true },
       ]);
     });
 
@@ -216,7 +208,7 @@ describe('runAdminCreate', () => {
         'eva@example.com exists but its email is not verified: verify it (or delete the account) before making it admin',
       ]);
       expect(await db.select().from(users)).toEqual([before]);
-      expect(await db.select().from(userRoles)).toEqual([]);
+      expect(before.isPlatformAdmin).toBe(false);
     });
 
     it('refuses an unverified user even when ADMIN_EMAIL differs in case and spacing', async () => {
@@ -238,7 +230,7 @@ describe('runAdminCreate', () => {
         'eva@example.com exists but its email is not verified: verify it (or delete the account) before making it admin',
       ]);
       expect(await db.select().from(users)).toEqual([before]);
-      expect(await db.select().from(userRoles)).toEqual([]);
+      expect(await countRows()).toEqual({ users: 1, platformAdmins: 0 });
     });
   });
 
@@ -276,20 +268,23 @@ describe('runAdminCreate', () => {
       expect(err).toEqual([
         'The username ana is already taken by another user: choose another with ADMIN_USERNAME',
       ]);
-      expect(await countRows()).toEqual({ users: 1, userRoles: 0 });
+      expect(await countRows()).toEqual({ users: 1, platformAdmins: 0 });
     });
 
-    it('asks to migrate when the admin role is missing and writes nothing', async () => {
-      await db.delete(roles).where(eq(roles.name, 'admin'));
+    // A database that has not run the companies migrations yet.
+    it('asks to migrate when users has no is_platform_admin and writes nothing', async () => {
+      await db.execute(sql`ALTER TABLE users DROP COLUMN is_platform_admin`);
 
       const { code, out, err } = await run({ ADMIN_EMAIL: 'ana@example.com' });
 
       expect(code).toBe(1);
       expect(out).toEqual([]);
       expect(err).toEqual([
-        'The admin role does not exist: run bun run db:migrate first',
+        'The database is not migrated (users has no is_platform_admin): run bun run db:migrate first',
       ]);
-      expect(await countRows()).toEqual({ users: 0, userRoles: 0 });
+      expect(
+        (await db.execute(sql`SELECT count(*)::int AS n FROM users`)).rows,
+      ).toEqual([{ n: 0 }]);
     });
 
     // Sign-up's username rule: the default (before the @) must follow it too.
@@ -306,7 +301,7 @@ describe('runAdminCreate', () => {
         expect(err).toEqual([
           `The username ${username} is invalid: 3-30 characters, letters, numbers or _; set ADMIN_USERNAME`,
         ]);
-        expect(await countRows()).toEqual({ users: 0, userRoles: 0 });
+        expect(await countRows()).toEqual({ users: 0, platformAdmins: 0 });
       },
     );
 
@@ -317,7 +312,7 @@ describe('runAdminCreate', () => {
       });
 
       expect(code).toBe(0);
-      expect(await countRows()).toEqual({ users: 1, userRoles: 1 });
+      expect(await countRows()).toEqual({ users: 1, platformAdmins: 1 });
     });
 
     it('refuses an ADMIN_NAME longer than 100 characters', async () => {
@@ -329,13 +324,13 @@ describe('runAdminCreate', () => {
       expect(code).toBe(1);
       expect(out).toEqual([]);
       expect(err).toEqual(['ADMIN_NAME is longer than 100 characters']);
-      expect(await countRows()).toEqual({ users: 0, userRoles: 0 });
+      expect(await countRows()).toEqual({ users: 0, platformAdmins: 0 });
     });
 
-    // The role insert fails after the user insert: the transaction must undo both.
-    it('rolls back the user when giving the role fails', async () => {
+    // The insert carries the password hash: its failure must not print it.
+    it('writes nothing and hides the query when the insert fails', async () => {
       await db.execute(
-        sql`ALTER TABLE user_roles ADD CONSTRAINT probe_fail CHECK (false) NOT VALID`,
+        sql`ALTER TABLE users ADD CONSTRAINT probe_fail CHECK (NOT is_platform_admin) NOT VALID`,
       );
 
       const { code, out, err } = await run({ ADMIN_EMAIL: 'ana@example.com' });
@@ -346,7 +341,7 @@ describe('runAdminCreate', () => {
       expect(err[0]).toMatch(/^Could not create the admin: .*probe_fail/);
       // The driver's message, not drizzle's: no SQL and no params (password hash).
       expect(err[0]).not.toMatch(/params|scrypt|\$/);
-      expect(await countRows()).toEqual({ users: 0, userRoles: 0 });
+      expect(await countRows()).toEqual({ users: 0, platformAdmins: 0 });
     });
   });
 });
@@ -390,11 +385,7 @@ describe('errorMessage', () => {
         params: unknown[],
       ) => {
         const text = typeof q === 'string' ? q : q.text;
-        const arrayRows = typeof q !== 'string' && q.rowMode === 'array';
         if (/^(begin|rollback|commit)/i.test(text)) return { rows: [] };
-        if (/from "roles"/i.test(text)) {
-          return { rows: arrayRows ? [['r1']] : [{ id: 'r1' }] };
-        }
         if (/from "users"/i.test(text)) return { rows: [] };
         const error = new pg.DatabaseError(
           'new row for relation "users" violates check constraint "x"',

@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { RequirePermission } from '#/modules/authorization/require-permission.decorator';
-import { rolePermissions, roles, userRoles, users } from '#/schema';
+import { ALL_PERMISSIONS } from '#/modules/authorization/permissions';
+import { users } from '#/schema';
 import { RoleRepository } from '#/modules/role/role.repository';
 import { createTestApp } from './support/test-app.js';
 
@@ -65,23 +66,11 @@ describe('Authorization (e2e)', () => {
     return { id, token: body.accessToken as string };
   };
 
-  const createRole = async (name: string, permissions: string[]) => {
-    const [role] = await db
-      .insert(roles)
-      .values({ name })
-      .returning({ id: roles.id });
-    if (permissions.length > 0) {
-      await db
-        .insert(rolePermissions)
-        .values(
-          permissions.map((permission) => ({ roleId: role.id, permission })),
-        );
-    }
-    return role.id;
-  };
-
-  const assign = (userId: string, roleId: string) =>
-    db.insert(userRoles).values({ userId, roleId });
+  const makePlatformAdmin = (userId: string) =>
+    db
+      .update(users)
+      .set({ isPlatformAdmin: true })
+      .where(eq(users.id, userId));
 
   it('answers 401 to a guest and 403 to a user without roles', async () => {
     const { token } = await newUser();
@@ -90,92 +79,38 @@ describe('Authorization (e2e)', () => {
     await get('/probe/view', token).expect(403);
   });
 
-  it('lets a user in when one of their roles has the permission', async () => {
+  // The global admin role became the platform admin flag (companies S2).
+  it('gives the platform admin every permission', async () => {
     const { id, token } = await newUser();
-    await assign(id, await createRole('viewer', ['users.view']));
-
-    await get('/probe/view', token).expect(200);
-    await get('/probe/view-and-edit', token).expect(403);
-  });
-
-  it('adds up the permissions of every role of the user', async () => {
-    const { id, token } = await newUser();
-    await assign(id, await createRole('reader', ['users.view']));
-    await assign(id, await createRole('editor', ['users.edit']));
+    await makePlatformAdmin(id);
 
     await get('/probe/view-and-edit', token).expect(200);
-  });
-
-  it('applies a change to a role at once, without signing in again', async () => {
-    const { id, token } = await newUser();
-    const roleId = await createRole('changing', []);
-    await assign(id, roleId);
-    await get('/probe/view', token).expect(403);
-
-    await db
-      .insert(rolePermissions)
-      .values({ roleId, permission: 'users.view' });
-    await get('/probe/view', token).expect(200);
-
-    await db.delete(userRoles).where(eq(userRoles.userId, id));
-    await get('/probe/view', token).expect(403);
-  });
-
-  it('gives the admin role every permission', async () => {
-    const { id, token } = await newUser();
-    const [admin] = await db
-      .select({ id: roles.id })
-      .from(roles)
-      .where(eq(roles.name, 'admin'));
-    await assign(id, admin.id);
-
-    await get('/probe/view-and-edit', token).expect(200);
-  });
-
-  it('ignores stored permissions that are not in the catalog', async () => {
-    const { id, token } = await newUser();
-    await assign(id, await createRole('legacy', ['users.fly']));
-
     const { body } = await get('/auth/me', token).expect(200);
-    expect(body.permissions).toEqual([]);
+    expect(body).toMatchObject({ roles: [], permissions: ALL_PERMISSIONS });
   });
 
-  it('denies a route that declares no permission', async () => {
+  it('denies the platform admin a route that declares no permission', async () => {
     const { id, token } = await newUser();
-    const [admin] = await db
-      .select({ id: roles.id })
-      .from(roles)
-      .where(eq(roles.name, 'admin'));
-    await assign(id, admin.id);
+    await makePlatformAdmin(id);
 
     await get('/probe/undeclared', token).expect(403);
   });
 
-  it('returns the roles and permissions in /auth/me', async () => {
-    const { id, token } = await newUser();
-    const roleId = await createRole('support', ['users.view', 'users.edit']);
-    await assign(id, roleId);
-
-    const { body } = await get('/auth/me', token).expect(200);
-
-    expect(body.roles).toEqual([{ id: roleId, name: 'support' }]);
-    expect(body.permissions.sort()).toEqual(['users.edit', 'users.view']);
-  });
-
-  it('lists a permission shared by two roles once', async () => {
-    const { id, token } = await newUser();
-    await assign(id, await createRole('one', ['users.view', 'users.edit']));
-    await assign(id, await createRole('two', ['users.view']));
-
-    const { body } = await get('/auth/me', token).expect(200);
-
-    expect(body.roles).toHaveLength(2);
-    expect(body.permissions.sort()).toEqual(['users.edit', 'users.view']);
-  });
+  // Roles belong to a company now (companies S1); they are loaded for the
+  // company of the request in companies T2 (S3/S4), which brings back these
+  // cases scoped by X-Company-Id.
+  it.todo(
+    'lets a member in when one of their roles in the company has the permission',
+  );
+  it.todo('adds up the permissions of every role of the member');
+  it.todo('applies a change to a role at once, without signing in again');
+  it.todo('ignores stored permissions that are not in the catalog');
+  it.todo('returns the roles and permissions in /auth/me');
+  it.todo('lists a permission shared by two roles once');
 
   it('loads the user and their access with one query each', async () => {
     const { id, token } = await newUser();
-    await assign(id, await createRole('counted', ['users.view']));
+    await makePlatformAdmin(id);
     const select = vi.spyOn(db, 'select');
     const selectDistinct = vi.spyOn(db, 'selectDistinct');
 

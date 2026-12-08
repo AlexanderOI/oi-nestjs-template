@@ -56,7 +56,7 @@ In production, run `bun run db:migrate` as a release step before the new version
 
 ## First admin
 
-After the migrations (they seed the `admin` role, which holds every permission), create the first admin:
+After the migrations, create the first admin, a platform admin (`users.is_platform_admin`), who holds every permission:
 
 ```bash
 $ bun run db:migrate
@@ -67,7 +67,7 @@ $ ADMIN_EMAIL=ana@example.com ADMIN_NAME=Ana bun run admin:create
 - `ADMIN_NAME` (optional, default `Admin`).
 - `ADMIN_USERNAME` (optional, default the part of the email before `@`). It follows the sign-up rule (3-30 characters: lowercase letters, numbers or `_`), so an email like `ana.lopez@...` needs `ADMIN_USERNAME=ana_lopez`.
 
-It connects with `DATABASE_URL`, creates a verified user with the `admin` role, and prints a generated password once: sign in and change it with `POST /auth/change-password`. Running it again for the same email prints no password and changes nothing but making sure the user has the `admin` role. An existing account is promoted only if its email is verified: anyone may sign up with that email before the script runs. It exits 1 without a valid `ADMIN_EMAIL`, when the account exists but is not verified, when the username is taken, or when the `admin` role is missing (run `bun run db:migrate` first).
+It connects with `DATABASE_URL`, creates a verified platform admin, and prints a generated password once: sign in and change it with `POST /auth/change-password`. Running it again for the same email prints no password and changes nothing but making sure the user is a platform admin. An existing account is promoted only if its email is verified: anyone may sign up with that email before the script runs. It exits 1 without a valid `ADMIN_EMAIL`, when the account exists but is not verified, when the username is taken, or when the database is not migrated (run `bun run db:migrate` first).
 
 Inject the database in any provider with `@InjectDrizzle() private readonly db: Database` (`Database` from `src/database.ts`).
 

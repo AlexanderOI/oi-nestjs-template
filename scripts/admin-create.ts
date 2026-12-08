@@ -1,4 +1,4 @@
-// Creates the first admin, or gives an existing user the admin role:
+// Creates the platform admin, or makes an existing user one:
 // ADMIN_EMAIL=ana@example.com bun run admin:create
 import { randomBytes } from 'node:crypto';
 import { PasswordHasher } from '@nestjs/authentication';
@@ -6,11 +6,10 @@ import { isEmail } from 'class-validator';
 import { DrizzleQueryError, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
-import { roles, userRoles, users } from '../src/schema.js';
+import { users } from '../src/schema.js';
 
 const USAGE =
   'Usage: ADMIN_EMAIL=<email> [ADMIN_NAME=<name>] [ADMIN_USERNAME=<username>] bun run admin:create';
-const ADMIN_ROLE = 'admin';
 // The same rules sign-up applies (src/modules/auth/dto/sign-up.dto.ts).
 const USERNAME = /^[a-z0-9_]{3,30}$/;
 const NAME_MAX_LENGTH = 100;
@@ -47,21 +46,15 @@ async function createAdmin(
   input: ReturnType<typeof readInput>,
 ): Promise<string> {
   return db.transaction(async (tx) => {
-    const [role] = await tx
-      .select({ id: roles.id })
-      .from(roles)
-      .where(eq(roles.name, ADMIN_ROLE));
-    if (!role) {
-      throw new AdminCreateError(
-        'The admin role does not exist: run bun run db:migrate first',
-      );
-    }
-
-    // An existing account keeps its password and data; it only gets the role,
+    // An existing account keeps its password and data; it only gets the flag,
     // and only once it has proved it owns the inbox: anyone may sign up with
     // the admin's email before this runs.
     const [existing] = await tx
-      .select({ id: users.id, verified: users.verified })
+      .select({
+        id: users.id,
+        verified: users.verified,
+        isPlatformAdmin: users.isPlatformAdmin,
+      })
       .from(users)
       .where(eq(users.email, input.email));
     if (existing && !existing.verified) {
@@ -70,12 +63,13 @@ async function createAdmin(
       );
     }
     if (existing) {
-      const added = await tx
-        .insert(userRoles)
-        .values({ userId: existing.id, roleId: role.id })
-        .onConflictDoNothing()
-        .returning();
-      return `${input.email} already exists and ${added.length > 0 ? 'now has' : 'already had'} the role admin; nothing else was changed.`;
+      if (!existing.isPlatformAdmin) {
+        await tx
+          .update(users)
+          .set({ isPlatformAdmin: true })
+          .where(eq(users.id, existing.id));
+      }
+      return `${input.email} already exists and ${existing.isPlatformAdmin ? 'already was' : 'is now'} a platform admin; nothing else was changed.`;
     }
 
     if (!USERNAME.test(input.username)) {
@@ -100,15 +94,14 @@ async function createAdmin(
     }
 
     const password = randomBytes(24).toString('base64url');
-    const [user] = await tx
+    await tx
       .insert(users)
       .values({
         ...input,
         verified: true,
+        isPlatformAdmin: true,
         password: await hasher.hash(password),
-      })
-      .returning({ id: users.id });
-    await tx.insert(userRoles).values({ userId: user.id, roleId: role.id });
+      });
     return [
       `Created the admin ${input.email} (username ${input.username}).`,
       `Password (shown only once): ${password}`,
@@ -117,10 +110,25 @@ async function createAdmin(
   });
 }
 
+// 42703 = undefined_column, on a cause of Drizzle's error.
+function isUndefinedColumn(error: unknown): boolean {
+  for (
+    let e = error as { code?: string; cause?: unknown } | undefined;
+    e;
+    e = e.cause as typeof e
+  ) {
+    if (e.code === '42703') return true;
+  }
+  return false;
+}
+
 // Drizzle's message holds the SQL, and its params (the password hash) when
 // paramsInErrors is on: print the driver's cause instead.
 export function errorMessage(error: unknown): string {
   if (error instanceof AdminCreateError) return error.message;
+  if (isUndefinedColumn(error)) {
+    return 'The database is not migrated (users has no is_platform_admin): run bun run db:migrate first';
+  }
   if (error instanceof DrizzleQueryError) {
     return `Could not create the admin: ${error.cause?.message ?? 'the database query failed'}`;
   }

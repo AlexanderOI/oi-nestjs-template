@@ -2,6 +2,7 @@ import { Controller, Get, type INestApplication } from '@nestjs/common';
 import { PasswordHasher } from '@nestjs/authentication';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { ALL_PERMISSIONS } from '#/modules/authorization/permissions';
 import { RequirePermission } from '#/modules/authorization/require-permission.decorator';
 import { runAdminCreate } from '../scripts/admin-create.js';
 import { createTestApp } from './support/test-app.js';
@@ -61,7 +62,9 @@ describe('admin:create (e2e)', () => {
       email: 'root@example.com',
       username: 'root',
       verified: true,
-      roles: [{ name: 'admin' }],
+      // A platform admin (companies S2), not a role.
+      roles: [],
+      permissions: ALL_PERMISSIONS,
     });
   });
 });
