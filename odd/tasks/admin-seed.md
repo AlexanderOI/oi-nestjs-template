@@ -17,7 +17,7 @@ Work on `main`, one commit, no push. The parent commits; workers never run git a
 
 ## Tasks
 
-- T1 S1-S9 — admin:create script, tests, docs — route: worker (context backstop) — commit: a7fd379
+- T1 S1-S9 — admin:create script, tests, docs — route: worker (context backstop) — commit: a7fd379, 8872ec7 (review fixes)
 
 ## Log
 
