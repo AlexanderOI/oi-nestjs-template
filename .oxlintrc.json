@@ -6,5 +6,23 @@
   },
   "env": {
     "node": true
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/platform/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(#/(modules/|schema$|database$|app\\.module$)|(\\.\\./)+(modules/|schema(\\.js)?$|database(\\.js)?$|app\\.module(\\.js)?$))",
+                "message": "platform/ is infrastructure: it must not import business code (modules/, the app schema or the app module). Pass what it needs in from the app instead."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }
