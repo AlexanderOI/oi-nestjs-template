@@ -6,7 +6,7 @@ import {
 } from '@nestjs/authentication';
 import { linkMailJobId } from '#/modules/auth/mails/mail-job-id';
 import { VerifyEmailMail } from '#/modules/auth/mails/verify-email.mail';
-import type { User } from '#/platform/database/schema';
+import type { User } from '#/modules/user/user.schema';
 import { MailQueue } from '#/platform/mail/mail.queue';
 import { MailTemplates } from '#/platform/mail/mail-templates';
 import { UserRepository } from '#/modules/user/user.repository';

@@ -6,8 +6,8 @@ import {
   isPermission,
   type Permission,
 } from '#/modules/authorization/permissions';
-import type { Database } from '#/platform/database/database';
-import { rolePermissions, roles, userRoles } from '#/platform/database/schema';
+import type { Database } from '#/database';
+import { rolePermissions, roles, userRoles } from '#/modules/role/role.schema';
 
 export interface UserAccess {
   roles: { id: string; name: string }[];

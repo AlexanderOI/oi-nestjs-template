@@ -190,9 +190,7 @@ describe('Mail queue (e2e)', () => {
       const error = vi
         .spyOn(Logger.prototype, 'error')
         .mockImplementation(() => undefined);
-      const add = vi
-        .spyOn(queues.mail, 'add')
-        .mockImplementation(hangingAdd);
+      const add = vi.spyOn(queues.mail, 'add').mockImplementation(hangingAdd);
 
       await post('/auth/forgot-password', { email: user.email }).expect(202);
 

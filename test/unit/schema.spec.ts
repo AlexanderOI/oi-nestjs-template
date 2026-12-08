@@ -1,9 +1,9 @@
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { isUniqueViolation } from '#/platform/database/database';
-import { relations } from '#/platform/database/relations';
-import { users } from '#/platform/database/schema';
+import { relations } from '#/database';
+import { isUniqueViolation } from '#/platform/database/errors';
+import { users } from '#/schema';
 
 describe('database schema', () => {
   let client: PGlite;

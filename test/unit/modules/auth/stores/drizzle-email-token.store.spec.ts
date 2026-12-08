@@ -4,9 +4,9 @@ import { authenticationStoreContract } from '@nestjs/authentication/testing';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { DrizzleEmailTokenStore } from '#/modules/auth/stores/drizzle-email-token.store';
-import type { Database } from '#/platform/database/database';
-import { relations } from '#/platform/database/relations';
-import { emailTokens } from '#/platform/database/schema';
+import type { Database } from '#/database';
+import { relations } from '#/database';
+import { emailTokens } from '#/modules/auth/auth.schema';
 
 describe('DrizzleEmailTokenStore', () => {
   const client = new PGlite();

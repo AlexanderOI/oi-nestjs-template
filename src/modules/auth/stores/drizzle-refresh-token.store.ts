@@ -6,8 +6,11 @@ import {
 } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, eq, inArray, isNull, lte, notInArray } from 'drizzle-orm';
-import type { Database } from '#/platform/database/database';
-import { refreshTokens, revokedRefreshTokenFamilies } from '#/platform/database/schema';
+import type { Database } from '#/database';
+import {
+  refreshTokens,
+  revokedRefreshTokenFamilies,
+} from '#/modules/auth/auth.schema';
 
 @Injectable()
 export class DrizzleRefreshTokenStore implements RefreshTokenStore {

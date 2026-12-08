@@ -17,7 +17,7 @@ import type { App } from 'supertest/types.js';
 import { AppModule } from '#/app.module';
 import { VerifyEmailMail } from '#/modules/auth/mails/verify-email.mail';
 import { configureApp } from '#/configure-app';
-import { relations } from '#/platform/database/relations';
+import { relations } from '#/database';
 import { MAIL_QUEUE } from '#/platform/mail/mail.constants';
 import { MailQueue } from '#/platform/mail/mail.queue';
 import { sharedQueueOptions } from '#/platform/queue/queue.module';

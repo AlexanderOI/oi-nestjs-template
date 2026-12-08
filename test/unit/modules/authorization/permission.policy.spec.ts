@@ -1,6 +1,9 @@
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { PermissionPolicy } from '#/modules/authorization/permission.policy';
-import { ALL_PERMISSIONS, isPermission } from '#/modules/authorization/permissions';
+import {
+  ALL_PERMISSIONS,
+  isPermission,
+} from '#/modules/authorization/permissions';
 
 describe('PermissionPolicy', () => {
   const policy = new PermissionPolicy();

@@ -4,8 +4,8 @@ import { authenticationStoreContract } from '@nestjs/authentication/testing';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { DrizzleRefreshTokenStore } from '#/modules/auth/stores/drizzle-refresh-token.store';
-import type { Database } from '#/platform/database/database';
-import { relations } from '#/platform/database/relations';
+import type { Database } from '#/database';
+import { relations } from '#/database';
 
 describe('DrizzleRefreshTokenStore', () => {
   const client = new PGlite();

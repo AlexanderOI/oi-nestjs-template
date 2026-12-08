@@ -1,5 +1,5 @@
 import type { Permission } from '#/modules/authorization/permissions';
-import type { User } from '#/platform/database/schema';
+import type { User } from '#/modules/user/user.schema';
 
 export type AuthUser = User & {
   roles: { id: string; name: string }[];

@@ -54,15 +54,17 @@ async function boot(queueWorkers: boolean) {
     .get(DiscoveryService)
     .getProviders()
     .find((wrapper) => wrapper.name === 'BullExplorer')?.instance as
-    | Explorer
-    | undefined;
+    Explorer | undefined;
   if (!explorer) throw new Error('BullExplorer not found');
   return { moduleRef, explorer };
 }
 
 // With Redis down a graceful close waits on connections that never become
 // ready: force-close the workers first, and bound the whole close.
-async function close({ moduleRef, explorer }: {
+async function close({
+  moduleRef,
+  explorer,
+}: {
   moduleRef: TestingModule;
   explorer: Explorer;
 }) {

@@ -7,8 +7,8 @@ import {
 } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, desc, eq, inArray, lte } from 'drizzle-orm';
-import type { Database } from '#/platform/database/database';
-import { emailTokens } from '#/platform/database/schema';
+import type { Database } from '#/database';
+import { emailTokens } from '#/modules/auth/auth.schema';
 
 @Injectable()
 export class DrizzleEmailTokenStore implements EmailTokenStore {

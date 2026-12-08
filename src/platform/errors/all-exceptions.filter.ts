@@ -31,11 +31,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         ? fromHttpException(exception)
         : this.internalError(exception);
     const { httpAdapter } = this.adapterHost;
-    httpAdapter.reply(
-      host.switchToHttp().getResponse(),
-      body,
-      body.statusCode,
-    );
+    httpAdapter.reply(host.switchToHttp().getResponse(), body, body.statusCode);
   }
 
   private internalError(exception: unknown): ErrorBody {

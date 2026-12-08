@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, eq, sql } from 'drizzle-orm';
-import { isUniqueViolation, type Database } from '#/platform/database/database';
-import { users, type NewUser, type User } from '#/platform/database/schema';
+import type { Database } from '#/database';
+import { isUniqueViolation } from '#/platform/database/errors';
+import { users, type NewUser, type User } from '#/modules/user/user.schema';
 import { DuplicateUserError } from '#/modules/user/user.errors';
 
 const publicColumns = {

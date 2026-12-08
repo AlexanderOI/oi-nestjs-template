@@ -2,6 +2,7 @@ import { Module, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { validateEnv } from '#/platform/config/env.validation';
+import { relations } from '#/database';
 import { DatabaseModule } from '#/platform/database/database.module';
 import { MailModule } from '#/platform/mail/mail.module';
 import { QueueModule } from '#/platform/queue/queue.module';
@@ -14,7 +15,7 @@ import { AllExceptionsFilter } from '#/platform/errors/all-exceptions.filter';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
-    DatabaseModule,
+    DatabaseModule.forRoot(relations),
     MailModule,
     QueueModule,
     AuthModule,

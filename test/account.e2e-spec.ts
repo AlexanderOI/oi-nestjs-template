@@ -3,7 +3,7 @@ import type { InMemoryMailTransport } from '@nestjs/mail';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
-import { users } from '#/platform/database/schema';
+import { users } from '#/schema';
 import { createTestApp } from './support/test-app.js';
 
 describe('Account (e2e)', () => {

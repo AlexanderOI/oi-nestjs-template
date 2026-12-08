@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { RequirePermission } from '#/modules/authorization/require-permission.decorator';
-import { rolePermissions, roles, userRoles, users } from '#/platform/database/schema';
+import { rolePermissions, roles, userRoles, users } from '#/schema';
 import { RoleRepository } from '#/modules/role/role.repository';
 import { createTestApp } from './support/test-app.js';
 

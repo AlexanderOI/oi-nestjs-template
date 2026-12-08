@@ -1,7 +1,7 @@
 // Gives a user a role, e.g. the first admin: bun run user:role ana@example.com admin
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { roles, userRoles, users } from '../src/platform/database/schema.js';
+import { roles, userRoles, users } from '../src/schema.js';
 
 const [email, roleName] = process.argv.slice(2);
 if (!email || !roleName) {
