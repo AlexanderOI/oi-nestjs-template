@@ -24,7 +24,7 @@ Work on `main`, one commit per task, no push. The parent commits; workers never 
 - T5 S3 S6 — verifier fix D1: bounded enqueue when Redis is down — route: worker — commit: 59119d7
 - T6 — review advisories R1-001, R1-002, R3-001..R3-003, R4-001, R4-002 + opt-in Redis smoke test (L8) — route: worker — commit: 6e1b744
 - T7 — trim comments to non-obvious logic and business rules, convention in AGENTS.md (L8) — route: worker — commit: d4f8485
-- T8 — readability advisories (HOUR, SHUTDOWN_DELAY_MS comment, redis settle, backoff literal), restore 4 non-obvious src comments, 2 verifier tests, tests may comment more (L9) — route: worker — commit: pending
+- T8 — readability advisories (HOUR, SHUTDOWN_DELAY_MS comment, redis settle, backoff literal), restore 4 non-obvious src comments, 2 verifier tests, tests may comment more (L9) — route: worker — commit: ad90cf9
 
 ## Log
 
