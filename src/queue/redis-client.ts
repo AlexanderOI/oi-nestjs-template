@@ -50,18 +50,23 @@ export async function pingRedis(client: RedisClient): Promise<string> {
 
 function untilReady(client: RedisClient): Promise<void> {
   return new Promise((resolve, reject) => {
-    const settle = (error?: unknown) => {
+    const cleanup = () => {
       client.off('ready', onReady);
       client.off('error', onError);
       client.off('close', onClosed);
       client.off('end', onClosed);
-      if (error === undefined) resolve();
-      else reject(error instanceof Error ? error : new Error(String(error)));
     };
-    const onReady = () => settle();
+    const fail = (error: unknown) => {
+      cleanup();
+      reject(error instanceof Error ? error : new Error(String(error)));
+    };
+    const onReady = () => {
+      cleanup();
+      resolve();
+    };
     const onError = (error?: unknown) =>
-      settle(error ?? new Error('Redis connection error'));
-    const onClosed = () => settle(new Error('Redis connection closed'));
+      fail(error ?? new Error('Redis connection error'));
+    const onClosed = () => fail(new Error('Redis connection closed'));
     client.once('ready', onReady);
     client.once('error', onError);
     client.once('close', onClosed);

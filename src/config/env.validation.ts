@@ -61,6 +61,7 @@ export class EnvironmentVariables {
     message:
       'CORS_ORIGINS entries must be bare origins like https://app.example.com or http://localhost:5173 (http or https, no path, no trailing slash)',
   })
+  // Empty disables CORS.
   CORS_ORIGINS: string[] = [];
 
   @IsUrl({ require_tld: false, require_protocol: true })
@@ -93,7 +94,9 @@ export class EnvironmentVariables {
   @IsBoolean()
   QUEUE_WORKERS: boolean = true;
 
-  // In production, above the load balancer's health-check interval (e.g. 15000).
+  // On SIGTERM only: /health and /ready answer 503 while the server keeps serving
+  // this long (0 closes at once). In production, above the load balancer's
+  // health-check interval (e.g. 15000).
   @Type(() => Number)
   @IsInt()
   @Min(0)

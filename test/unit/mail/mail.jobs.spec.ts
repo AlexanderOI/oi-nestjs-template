@@ -106,6 +106,29 @@ describe('MailJobs.logFailure', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  // The recipient and the data hold a live token link: even the final error,
+  // logged with the stack, must not leak them.
+  it('logs the final attempt once as an error, without the recipient or the token link', () => {
+    const { jobs } = setup();
+    const { warn, error } = spies();
+    const withToken = {
+      ...failed(8, 8),
+      data: {
+        template: 'hello',
+        to: 'a@b.c',
+        data: { url: 'http://x?token=s' },
+      },
+    };
+
+    jobs.logFailure(withToken, new Error('SMTP connection refused'));
+
+    expect(error).toHaveBeenCalledOnce();
+    expect(warn).not.toHaveBeenCalled();
+    const output = logged(...error.mock.calls);
+    expect(output).not.toContain('a@b.c');
+    expect(output).not.toContain('token=s');
+  });
+
   it('logs an error at once for an UnrecoverableError', () => {
     const { jobs } = setup();
     const { warn, error } = spies();

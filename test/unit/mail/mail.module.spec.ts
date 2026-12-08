@@ -12,11 +12,20 @@ describe('MAIL_JOB_OPTIONS', () => {
       type: 'exponential',
       delay: 30_000,
     });
-    let totalMs = 0;
-    for (let retry = 1; retry < MAIL_JOB_OPTIONS.attempts; retry++) {
-      totalMs += MAIL_JOB_OPTIONS.backoff.delay * 2 ** (retry - 1);
-    }
-    expect(totalMs).toBe(3_810_000); // 63.5 min
+    // BullMQ's exponential backoff waits delay * 2^(n - 1) before retry n.
+    // 8 attempts = the first run + 7 retries, so 7 waits.
+    const waitsMs = Array.from(
+      { length: MAIL_JOB_OPTIONS.attempts - 1 },
+      (_, i) => MAIL_JOB_OPTIONS.backoff.delay * 2 ** i,
+    );
+    expect(waitsMs.map((ms) => ms / 1000)).toEqual([
+      30, 60, 120, 240, 480, 960, 1920,
+    ]);
+    // 3810 s = 63.5 min: the queue keeps retrying through an SMTP outage of
+    // about an hour before the job fails for good.
+    const totalSeconds = waitsMs.reduce((sum, ms) => sum + ms, 0) / 1000;
+    expect(totalSeconds).toBe(3810);
+    expect(totalSeconds / 60).toBe(63.5);
   });
 
   it('keeps completed jobs like every queue, failed ones only 24 h', () => {

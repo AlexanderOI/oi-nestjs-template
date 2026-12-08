@@ -1,9 +1,7 @@
 import type { DefaultJobOptions } from 'bullmq';
-import { DEFAULT_JOB_OPTIONS } from '#/queue/queue.constants';
+import { DEFAULT_JOB_OPTIONS, HOUR } from '#/queue/queue.constants';
 
 export const MAIL_QUEUE = 'mail';
-
-const HOUR = 3600;
 
 // Retries after 30 s, 1, 2, 4, 8, 16, 32 min: 63.5 min, an SMTP outage of ~1 h.
 // Failed jobs kept 24 h, not 7 days: they hold live tokens (verify-email: 24 h).

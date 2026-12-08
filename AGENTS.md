@@ -70,7 +70,7 @@ One folder per feature, `src/<feature>/`:
 
 New tables go in `src/database/schema.ts` (relations in `relations.ts`), then `bun run db:generate --name=<what_changed>`; review and commit the generated SQL. Cover the feature with an e2e test using `createTestApp()`.
 
-Comments: only for what the code can't say quickly — business rules, non-obvious decisions, library quirks. No comments that restate names or narrate steps.
+Comments: production code (`src/`, `scripts/`) keeps them minimal, only for what the code can't say quickly — business rules, non-obvious decisions, library quirks; no comments that restate names or narrate steps. Tests (`test/`) may comment more, to explain their setup and the scenario each case covers.
 
 ### Migrations and seed data
 

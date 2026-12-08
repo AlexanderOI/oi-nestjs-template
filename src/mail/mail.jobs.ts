@@ -42,6 +42,7 @@ export class MailJobs implements JobHandler<MailJobData> {
   ) {
     const attempts = job.opts.attempts ?? 1;
     const what = `Mail job ${job.id} (${job.data.template}) failed`;
+    // BullMQ has already counted this attempt when it emits 'failed'.
     const final =
       job.attemptsMade >= attempts || error instanceof UnrecoverableError;
     if (final) {

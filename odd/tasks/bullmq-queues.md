@@ -24,6 +24,7 @@ Work on `main`, one commit per task, no push. The parent commits; workers never 
 - T5 S3 S6 — verifier fix D1: bounded enqueue when Redis is down — route: worker — commit: 59119d7
 - T6 — review advisories R1-001, R1-002, R3-001..R3-003, R4-001, R4-002 + opt-in Redis smoke test (L8) — route: worker — commit: 6e1b744
 - T7 — trim comments to non-obvious logic and business rules, convention in AGENTS.md (L8) — route: worker — commit: d4f8485
+- T8 — readability advisories (HOUR, SHUTDOWN_DELAY_MS comment, redis settle, backoff literal), restore 4 non-obvious src comments, 2 verifier tests, tests may comment more (L9) — route: worker — commit: pending
 
 ## Log
 
@@ -35,3 +36,4 @@ Work on `main`, one commit per task, no push. The parent commits; workers never 
 - L6 User: "Ya estan redis y la  base de datos en docker, aunque la db que estoy usando ya esta en local"
 - L7 Smoke test on real Redis (gentle-ai-verify, PGlite + in-memory mail, private prefix): /ready, sign-up mail processed, jobId dedupe, 5 retries then failed (nothing logged, R4-001), SIGTERM waits for the active job, QUEUE_WORKERS=false leaves jobs waiting, connections closed — all pass. Native review review-8054b003f7e11c4e approved; advisories R1-001, R1-002, R3-001..R3-003, R4-001, R4-002 open.
 - L8 User: "Has las sugerencias, pero estoy viendo algo que no me gusta en tu codigo, hay demasiados comentarios, la mayoria obvios, y otros muy facil de entender leyecdo el codigo o de pos su ya se sabe para que esta, quiero que solo mantengas solo lo que no se entienda rapido o que explique alguna logica de negocio importante, guarda esto en tu memoria"
+- L9 User: "En las pruebas o archivos specs si puedes comentar mas, en los otros archivos de src es donde no quiero tantos comentarios, puedes seguir con los cuatro arreglos"

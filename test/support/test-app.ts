@@ -30,6 +30,23 @@ export interface TestAppOptions {
   queues?: { name: string; handler: Type<JobHandler<never>> }[];
 }
 
+/**
+ * Boots the real AppModule for an e2e test, with its outside world faked:
+ *
+ * - Database: a fresh in-memory PGlite per call, with every migration in
+ *   ./drizzle applied, so tests never share data.
+ * - Email: the mail transport is an InMemoryMailTransport, returned as
+ *   `mailbox`; sent emails land there instead of SMTP.
+ * - Queues: every queue (the app's `mail` plus `queues`) is a FakeQueue that
+ *   runs the real handler (e.g. MailJobs) as soon as a job is added, so an
+ *   email queued during a request is in `mailbox` when the response arrives.
+ *   No Redis and no BullMQ workers: vitest.config.e2e.ts sets
+ *   QUEUE_WORKERS=false.
+ * - REDIS_CLIENT (the /ready ping) is a FakeRedis, returned as `redis` so a
+ *   test can make it fail.
+ *
+ * Call `close()` in afterEach/afterAll to stop the app and free PGlite.
+ */
 export async function createTestApp({
   rateLimit = false,
   controllers = [],

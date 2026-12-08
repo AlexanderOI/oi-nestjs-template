@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import type { EnvironmentVariables } from '#/config/env.validation';
 import { isOpenApiEnabled, setupOpenApi } from '#/openapi/openapi';
 
+// Call it before app.init() / app.listen().
 export function configureApp(app: NestExpressApplication) {
   const config = app.get(ConfigService<EnvironmentVariables, true>);
 
