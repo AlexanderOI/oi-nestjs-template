@@ -1,0 +1,109 @@
+# Production on a single VPS: app, release step, PostgreSQL, Redis and Caddy (HTTPS).
+# Deploy with `sh scripts/deploy.sh` (README, "Deploy (Docker on a VPS)"): it runs the release
+# step before replacing the app, so a failed release leaves the running version serving.
+# By hand, --env-file .env.production is required: it fills the ${...} below (passwords, DOMAIN); env_file passes
+# the same file into the app and release containers (APP_ENV_FILE overrides its path).
+
+# Its own project name, so it never takes over the dev containers of docker-compose.yml
+# (both would default to the directory name). COMPOSE_PROJECT_NAME still overrides it.
+name: app-prod
+
+x-database-url: &database-url postgres://app:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production and pass --env-file .env.production}@postgres:5432/app
+x-redis-url: &redis-url redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.production and pass --env-file .env.production}@redis:6379
+
+services:
+  # One-shot: migrations, then admin:create when ADMIN_EMAIL is set (scripts/release.sh).
+  # `up` starts it again on every deploy; app waits for it to exit 0.
+  release:
+    build:
+      context: .
+      target: release
+    env_file: ${APP_ENV_FILE:-.env.production}
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: *database-url
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    env_file: ${APP_ENV_FILE:-.env.production}
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: *database-url
+      REDIS_URL: *redis-url
+      # One proxy hop: Caddy.
+      TRUST_PROXY: 1
+      # Caddy proxies to this single app without active health checks, so there is no
+      # balancer to drain: 0 by default. Behind a balancer that health-checks /health,
+      # set it above that interval in .env.production.
+      SHUTDOWN_DELAY_MS: ${SHUTDOWN_DELAY_MS:-0}
+    # Above SHUTDOWN_DELAY_MS plus the longest job (workers finish their running job on SIGTERM).
+    stop_grace_period: ${STOP_GRACE_PERIOD:-60s}
+    depends_on:
+      release:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env.production and pass --env-file .env.production}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+  # No published ports: reachable only from the other services.
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production and pass --env-file .env.production}
+      POSTGRES_DB: app
+    volumes:
+      - prod-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U app -d app']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Append-only file: queued jobs survive a restart. noeviction: BullMQ needs every key.
+    # A password: mail jobs hold links with live tokens.
+    command: redis-server --appendonly yes --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.production and pass --env-file .env.production}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - prod-redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  prod-postgres-data:
+  prod-redis-data:
+  caddy-data:
+  caddy-config:

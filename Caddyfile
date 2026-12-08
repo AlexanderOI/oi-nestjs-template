@@ -1,0 +1,6 @@
+# HTTPS for {$DOMAIN}: Caddy gets and renews the Let's Encrypt certificate
+# (a local one for localhost) and proxies to the app, which publishes no port.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

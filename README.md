@@ -52,7 +52,7 @@ $ bun run db:generate --custom --name=seed_<what>
 $ bun run db:studio
 ```
 
-In production, run `bun run db:migrate` as a release step before the new version starts; the app never migrates at boot.
+In production, run `bun run db:migrate` as a release step before the new version starts; the app never migrates at boot. The Docker deploy does it for you (see [Deploy](#deploy-docker-on-a-vps)).
 
 ## First admin
 
@@ -104,9 +104,91 @@ $ bun run test:smoke
 $ bun run test:cov
 ```
 
-## Deployment
+## Deploy (Docker on a VPS)
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+`docker-compose.prod.yml` runs everything on one server, built there from the repository (no registry):
+
+- `caddy`: publishes ports 80 and 443, gets and renews the Let's Encrypt certificate for `DOMAIN` (`Caddyfile`) and proxies to the app.
+- `release`: one-shot, runs `scripts/release.sh` (`bun run release`): `bun run db:migrate`, then `bun run admin:create` when `ADMIN_EMAIL` is set.
+- `app`: `node dist/main.js` on Node 24, production dependencies only, non-root, with a `HEALTHCHECK` on `GET /health`. It starts only after `release` exits 0.
+- `postgres` and `redis` (with a password, `appendonly`, `noeviction`): volumes, no published ports.
+
+The `Dockerfile` builds both images: `--target release` (bun, every dependency, `drizzle/`, `scripts/`, `src/`) and `--target app`.
+
+### Prerequisites
+
+- Docker Engine with the Compose plugin on the VPS, and ports 80 and 443 open.
+- A DNS A record (and AAAA for IPv6) pointing `DOMAIN` to the VPS, before the first deploy: Let's Encrypt checks it.
+
+### `.env.production`
+
+Create it on the VPS next to `docker-compose.prod.yml`. It is git-ignored: never commit it.
+
+| Variable | |
+| --- | --- |
+| `DOMAIN` | required: the domain Caddy serves, e.g. `api.example.com` |
+| `POSTGRES_PASSWORD` | required: `openssl rand -hex 32` (it goes into a URL: letters and digits only) |
+| `REDIS_PASSWORD` | required: `openssl rand -hex 32` (same) |
+| `JWT_SECRET` | required: at least 32 characters, `openssl rand -base64 32` |
+| `APP_URL` | required: the URL the email links point to, e.g. `https://app.example.com` |
+| `MAIL_FROM`, `SMTP_URL` | the sender, and `smtp://` / `smtps://` URL; without `SMTP_URL` emails are only logged |
+| `CORS_ORIGINS` | browser origins allowed, comma separated (empty disables CORS) |
+| `REQUIRE_EMAIL_VERIFICATION`, `THROTTLE_LIMIT`, `QUEUE_WORKERS`, `SWAGGER_ENABLED` | optional, see `src/platform/config/env.validation.ts` |
+| `SHUTDOWN_DELAY_MS`, `STOP_GRACE_PERIOD` | optional: `0` and `60s` (see below) |
+| `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_USERNAME` | optional: the first admin (see [First admin](#first-admin)) |
+
+The compose file sets `NODE_ENV=production`, `PORT=3000`, `TRUST_PROXY=1` (one proxy: Caddy) and builds `DATABASE_URL` and `REDIS_URL` for the internal hostnames from the two passwords: don't set them in the file.
+
+### Deploying
+
+The deploy command, the same for the first deploy and every later one, run from the repository root on the VPS:
+
+```bash
+# first deploy
+$ git clone <repo> app && cd app
+$ nano .env.production
+$ sh scripts/deploy.sh
+
+# every later deploy
+$ sh scripts/deploy.sh
+```
+
+`scripts/deploy.sh` (also `bun run deploy`):
+
+1. Stops if `.env.production` doesn't exist (`ENV_FILE=<path>` uses another file).
+2. `git pull --ff-only` (skipped with `DEPLOY_SKIP_PULL=1`).
+3. Builds both images.
+4. Runs the release step on its own (`docker compose ... run --rm release`), while the current app keeps serving. If it fails, the script stops there, says the running version was left untouched, and exits 1.
+5. `docker compose ... up -d`: replaces the app (and anything else whose image or configuration changed). The release step runs once more first (see below); it is idempotent, so it migrates nothing new.
+6. Prints `docker compose ... ps`.
+
+The new migrations are applied while the previous version is still serving: keep them compatible with it (add columns and tables first, drop what the old code uses in a later deploy).
+
+Background, if you run Compose by hand: `--env-file .env.production` is required, because Compose reads the passwords and `DOMAIN` for the `${...}` in `docker-compose.prod.yml` from it, and stops with `required variable ... is missing a value` without it (`env_file:` in the services only passes the file into the containers). A plain `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build` also runs the release step before the app: when the image or configuration changed Compose recreates the `release` container, otherwise it starts the exited one again, and `app` has `depends_on: release: condition: service_completed_successfully`. But Compose stops the running app container before it runs the release step (it recreates containers before starting them), so if the release fails the site answers 502 until a deploy succeeds. That's why `scripts/deploy.sh` runs the release step first. Never pass `--no-deps` or name only `app`: that skips the release step.
+
+### First admin
+
+Without `ADMIN_EMAIL` the release step migrates, logs `WARNING: ADMIN_EMAIL is not set: skipping admin:create` and the deploy goes on. To create the admin, add `ADMIN_EMAIL` (and `ADMIN_USERNAME` if the part before `@` isn't a valid username) to `.env.production` and run `sh scripts/deploy.sh` again.
+
+The generated password is printed once, in the terminal output of `scripts/deploy.sh`, by step 4 of the deploy that creates the admin: copy it then. `docker compose ... logs release` does not have it: it holds the run from step 5, which only says the admin already exists. Change it with `POST /auth/change-password`. You may leave `ADMIN_EMAIL` set: later runs change nothing.
+
+### Logs
+
+```bash
+$ docker compose -f docker-compose.prod.yml --env-file .env.production ps
+$ docker compose -f docker-compose.prod.yml --env-file .env.production logs -f app
+$ docker compose -f docker-compose.prod.yml --env-file .env.production logs release caddy
+```
+
+### When the release step fails
+
+A failed migration or `admin:create` (invalid `ADMIN_EMAIL`, unverified existing account, username taken) exits 1. `scripts/deploy.sh` stops at step 4 with `ERROR: the release step failed: the running version was left untouched` and exits 1: the previous app keeps running and serving, and the new version is never started. The error is in the script's output (the `run --rm` container is removed). Fix the cause (`.env.production`, or a new migration: never edit a committed one) and run `sh scripts/deploy.sh` again. Migrations already applied stay applied.
+
+### Shutdown
+
+On `docker compose stop` or a redeploy the app gets SIGTERM: workers finish their running job, then the server closes after `SHUTDOWN_DELAY_MS` (0: Caddy proxies to a single app without health checks, so there is nothing to drain). Docker kills it after `stop_grace_period` (`STOP_GRACE_PERIOD`, 60 s): keep it above `SHUTDOWN_DELAY_MS` plus the longest job. Behind a load balancer that health-checks `/health`, set `SHUTDOWN_DELAY_MS` above its interval and raise the grace period with it.
+
+See the NestJS [deployment documentation](https://docs.nestjs.com/deployment) for more.
 
 ## Resources
 

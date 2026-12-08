@@ -31,7 +31,9 @@
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
     "user:role": "bun scripts/user-role.ts",
-    "admin:create": "bun scripts/admin-create.ts"
+    "admin:create": "bun scripts/admin-create.ts",
+    "release": "sh scripts/release.sh",
+    "deploy": "sh scripts/deploy.sh"
   },
   "dependencies": {
     "@nestjs/authentication": "^0.1.8",
