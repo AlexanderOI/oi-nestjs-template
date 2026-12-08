@@ -18,7 +18,7 @@ Status: approved, in progress. Work on `main`, one commit per task, no push.
 
 ## Tasks
 
-- T1 S1 S2 — schema, generated migration + data migration — Risk: item 1 — commit:
+- T1 S1 S2 — schema, generated migration + data migration — Risk: item 1 — commit: d891945
 - T2 S3 S4 — active company in validate() and permissions — Risk: item 2 — commit:
 - T3 S5 S6 S7 S8 — sign-up company, companies endpoints, invitations — Risk: item 2 — commit:
 - T4 S9 S10 — isolation tests, docs, OpenAPI export — commit:
