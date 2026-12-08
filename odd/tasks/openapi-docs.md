@@ -24,7 +24,7 @@ Work on `main`, one commit, no push. The parent commits; workers never run git a
 
 ## Tasks
 
-- T1 S1-S5 — decorators + response classes, shared builder, export script, committed JSON, staleness test, docs — route: worker (context backstop) — commit:
+- T1 S1-S5 — decorators + response classes, shared builder, export script, committed JSON, staleness test, docs — route: worker (context backstop) — commit: b3c63eb
 
 ## Log
 
