@@ -1,4 +1,4 @@
-import 'reflect-metadata'; // class-transformer's decorators need it
+import 'reflect-metadata';
 import { plainToInstance, Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -46,7 +46,6 @@ export class EnvironmentVariables {
   @IsString()
   TRUST_PROXY?: string;
 
-  /** Browser origins allowed to call the API, comma separated. Empty: no CORS. */
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string'
       ? value
@@ -83,33 +82,23 @@ export class EnvironmentVariables {
   @IsBoolean()
   REQUIRE_EMAIL_VERIFICATION: boolean = false;
 
-  /** Redis for the BullMQ queues. */
   @Matches(/^rediss?:\/\/.+/, {
     message: 'REDIS_URL must be a redis:// or rediss:// URL',
   })
   REDIS_URL: string = 'redis://localhost:6379';
 
-  /**
-   * Run the queue workers in this process. false: an API-only instance that
-   * only adds jobs; run the same image with true to process them.
-   */
   @Transform(({ value }: { value: unknown }) =>
     value === 'true' ? true : value === 'false' ? false : value,
   )
   @IsBoolean()
   QUEUE_WORKERS: boolean = true;
 
-  /**
-   * Milliseconds to wait after SIGTERM before closing the HTTP server, while
-   * /health and /ready answer 503. In production set it above the load
-   * balancer's health-check interval (e.g. 15000). 0: close at once.
-   */
+  // In production, above the load balancer's health-check interval (e.g. 15000).
   @Type(() => Number)
   @IsInt()
   @Min(0)
   SHUTDOWN_DELAY_MS: number = 0;
 
-  /** Serve the OpenAPI docs (/docs) in production too. Always on elsewhere. */
   @Transform(({ value }: { value: unknown }) =>
     value === 'true' ? true : value === 'false' ? false : value,
   )

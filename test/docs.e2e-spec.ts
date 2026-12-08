@@ -3,7 +3,6 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { createTestApp } from './support/test-app.js';
 
-// Outside production the OpenAPI document is served without a token.
 describe('OpenAPI docs (e2e)', () => {
   let app: INestApplication<App>;
   let close: () => Promise<void>;

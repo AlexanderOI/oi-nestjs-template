@@ -4,7 +4,6 @@ import { HealthIndicatorService } from '@nestjs/terminus';
 import { sql } from 'drizzle-orm';
 import type { Database } from '#/database/database';
 
-/** How long /ready waits for the database before answering it is down. */
 export const DATABASE_PING_TIMEOUT_MS = Symbol('DATABASE_PING_TIMEOUT_MS');
 export const DEFAULT_DATABASE_PING_TIMEOUT_MS = 3000;
 
@@ -28,7 +27,6 @@ export class DatabaseHealthIndicator {
       );
     });
     try {
-      // A hung database must answer "down", not hang the probe.
       await Promise.race([this.db.execute(sql`select 1`), timeout]);
       return check.up();
     } catch (error) {

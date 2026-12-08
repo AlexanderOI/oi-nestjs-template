@@ -4,7 +4,6 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { createTestApp } from './support/test-app.js';
 
-// A route only this test mounts, failing with an error that is not an HttpException.
 @Controller('probe')
 class FailingController {
   @Public()
@@ -14,7 +13,6 @@ class FailingController {
   }
 }
 
-// Every error answers { statusCode, error, message, code? }.
 describe('Error format (e2e)', () => {
   let app: INestApplication<App>;
   let close: () => Promise<void>;

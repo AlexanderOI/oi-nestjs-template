@@ -5,8 +5,6 @@ import { isUniqueViolation } from '#/database/database';
 import { relations } from '#/database/relations';
 import { users } from '#/database/schema';
 
-// In-memory PostgreSQL (PGlite): checks that the migrations in ./drizzle
-// apply and match the schema, without Docker.
 describe('database schema', () => {
   let client: PGlite;
   let db: ReturnType<typeof drizzle<typeof relations>>;

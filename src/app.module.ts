@@ -27,7 +27,6 @@ import { AllExceptionsFilter } from '#/errors/all-exceptions.filter';
       provide: APP_PIPE,
       useValue: new ValidationPipe({ whitelist: true, transform: true }),
     },
-    // One error body for every error: see AllExceptionsFilter.
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
   ],
 })

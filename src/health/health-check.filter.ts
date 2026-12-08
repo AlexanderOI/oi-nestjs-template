@@ -6,10 +6,8 @@ import {
 } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 
-/**
- * A failed health check answers 503 with Terminus's own body (which check is
- * down), not the app's error format: probes and dashboards read it.
- */
+// Keeps Terminus's 503 body (which check is down): probes and dashboards
+// read it.
 @Catch(ServiceUnavailableException)
 export class HealthCheckFilter implements ExceptionFilter {
   constructor(private readonly adapterHost: HttpAdapterHost) {}

@@ -18,16 +18,9 @@ import { QueueModule } from '#/queue/queue.module';
 @Module({
   imports: [
     QueueModule, // REDIS_CLIENT
-    // On shutdown, Terminus's beforeApplicationShutdown hook marks the checks
-    // as shutting down: from then on /health and /ready answer
-    // 503 { status: 'shutting_down' }. On SIGTERM only, it then waits
-    // SHUTDOWN_DELAY_MS before Nest closes the HTTP server and, after it, the
-    // database. The server keeps serving requests during that wait, so the
-    // load balancer sees the 503 and stops routing traffic first. Set the
-    // delay above the load balancer's health-check interval; with 0 (the
-    // default) the server closes at once. onModuleDestroy hooks have already
-    // run when the wait starts: BullMQ workers have finished their jobs and
-    // stopped (see QueueModule).
+    // On SIGTERM the checks answer 503 shutting_down while the server keeps
+    // serving for SHUTDOWN_DELAY_MS, so the load balancer stops routing first.
+    // Workers have already stopped by then (onModuleDestroy, see QueueModule).
     TerminusModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<EnvironmentVariables, true>) => ({

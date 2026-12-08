@@ -14,7 +14,6 @@ import type { AuthUser } from '#/authorization/auth-user';
 
 const HOUR = 60 * 60_000;
 
-// Routes about the signed-in user's own account: no permission needed.
 @Can.Anyone()
 @Controller('auth')
 export class AuthController {

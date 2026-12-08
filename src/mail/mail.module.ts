@@ -15,11 +15,6 @@ import { MailTemplates } from '#/mail/mail-templates';
 import { QueueModule } from '#/queue/queue.module';
 import { workerProvider } from '#/queue/worker.provider';
 
-/**
- * The mail transport and the `mail` queue. Features import this module,
- * register their mail classes in MailTemplates and queue them with
- * MailQueue; MailProcessor (when QUEUE_WORKERS is true) sends them.
- */
 @Module({
   imports: [
     NestMailModule.forRootAsync({

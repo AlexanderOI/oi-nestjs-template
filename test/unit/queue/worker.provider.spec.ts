@@ -54,7 +54,6 @@ describe('workerProvider', () => {
     const moduleRef = await compile(false);
 
     expect(moduleRef.get(GreetProcessor)).toBeNull();
-    // The job logic stays available, e.g. for the fake queue in tests.
     expect(moduleRef.get(GreetJobs)).toBeInstanceOf(GreetJobs);
     await moduleRef.close();
   });

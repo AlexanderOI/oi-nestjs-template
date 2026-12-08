@@ -8,9 +8,6 @@ import type { Database } from '#/database/database';
 import { relations } from '#/database/relations';
 import { emailTokens } from '#/database/schema';
 
-// @nestjs/authentication's own rules for an email token store (single use,
-// purpose, per-user deletes, bounded size, concurrent consumes), run against
-// this store on PostgreSQL (PGlite).
 describe('DrizzleEmailTokenStore', () => {
   const client = new PGlite();
   const db = drizzle({ client, relations });

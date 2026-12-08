@@ -6,7 +6,6 @@ import {
   type RedisClient,
 } from '#/queue/redis-client';
 
-/** How long /ready waits for Redis before answering it is down. */
 export const REDIS_PING_TIMEOUT_MS = Symbol('REDIS_PING_TIMEOUT_MS');
 export const DEFAULT_REDIS_PING_TIMEOUT_MS = 3000;
 
@@ -30,7 +29,6 @@ export class RedisHealthIndicator {
       );
     });
     try {
-      // A hung Redis must answer "down", not hang the probe.
       await Promise.race([pingRedis(this.redis), timeout]);
       return check.up();
     } catch (error) {

@@ -6,7 +6,6 @@ import { MAIL_QUEUE } from '#/mail/mail.constants';
 import { MailTemplates } from '#/mail/mail-templates';
 import { addJob, ENQUEUE_TIMEOUT_MS } from '#/queue/enqueue';
 
-/** A mail job's data: plain JSON, the mail class is found by `template`. */
 export interface MailJobData<T = unknown> {
   template: string;
   to: string;
@@ -14,19 +13,10 @@ export interface MailJobData<T = unknown> {
 }
 
 export interface MailJobOptions {
-  /**
-   * A fixed id: adding a job whose id is still in the queue (waiting, or
-   * kept after it ran, see DEFAULT_JOB_OPTIONS) adds nothing, so the same
-   * email is not sent twice. BullMQ refuses ids with ':'.
-   */
+  // An id still kept in Redis adds nothing: the email isn't sent twice. No ':'.
   jobId?: string;
 }
 
-/**
- * The producer: queues an email instead of sending it during the request.
- * MailJobs sends it from a worker, with BullMQ's retries. send() rejects
- * when Redis does not take the job within ENQUEUE_TIMEOUT_MS (see addJob()).
- */
 @Injectable()
 export class MailQueue {
   constructor(

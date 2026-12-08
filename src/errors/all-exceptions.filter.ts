@@ -9,22 +9,13 @@ import {
 import { HttpAdapterHost } from '@nestjs/core';
 import { STATUS_CODES } from 'node:http';
 
-/** The body of every error response. */
 export interface ErrorBody {
   statusCode: number;
-  /** The HTTP status phrase, e.g. `Not Found`. */
   error: string;
-  /** What went wrong; a list for validation errors. */
   message: string | string[];
-  /** A stable code clients can branch on, e.g. `missing_credentials`. */
   code?: string;
 }
 
-/**
- * Turns every error into an `ErrorBody`. HttpExceptions keep their status and
- * message; anything else is logged and answered with a generic 500, so
- * internal details never reach the client.
- */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);

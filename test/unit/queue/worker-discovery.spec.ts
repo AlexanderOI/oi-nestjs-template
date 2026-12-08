@@ -27,12 +27,7 @@ interface Explorer {
   workers: Worker[];
 }
 
-/**
- * The real @nestjs/bullmq discovery, on a module like MailModule: does
- * workerProvider() give BullExplorer a worker for MailProcessor or not?
- */
 async function boot(queueWorkers: boolean) {
-  // Redis is "down", and nothing needs it to be up.
   const redisUrl = `redis://127.0.0.1:${await closedPort()}`;
   const moduleRef = await Test.createTestingModule({
     imports: [
@@ -65,10 +60,8 @@ async function boot(queueWorkers: boolean) {
   return { moduleRef, explorer };
 }
 
-/**
- * With Redis down, a graceful close waits on connections that never become
- * ready: force-close the workers first, and bound the whole close.
- */
+// With Redis down a graceful close waits on connections that never become
+// ready: force-close the workers first, and bound the whole close.
 async function close({ moduleRef, explorer }: {
   moduleRef: TestingModule;
   explorer: Explorer;

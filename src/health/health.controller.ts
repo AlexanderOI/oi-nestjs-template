@@ -6,7 +6,6 @@ import { DatabaseHealthIndicator } from '#/health/database.health';
 import { HealthCheckFilter } from '#/health/health-check.filter';
 import { RedisHealthIndicator } from '#/health/redis.health';
 
-// Probes for the orchestrator: no token, no rate limit.
 @Public()
 @SkipThrottle()
 @UseFilters(HealthCheckFilter)
@@ -18,14 +17,13 @@ export class HealthController {
     private readonly redis: RedisHealthIndicator,
   ) {}
 
-  /** Liveness: the process is up. Never touches the database or Redis. */
+  // Liveness: never touches the database or Redis.
   @Get('health')
   @HealthCheck()
   live() {
     return this.health.check([]);
   }
 
-  /** Readiness: the app can serve requests (its database and Redis answer). */
   @Get('ready')
   @HealthCheck()
   ready() {

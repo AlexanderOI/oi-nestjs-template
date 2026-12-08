@@ -26,7 +26,6 @@ export class UserEmailVerificationHandler extends EmailVerificationHandler {
     templates.register(VERIFY_EMAIL_TEMPLATE, VerifyEmailMail);
   }
 
-  /** Queues the email: a worker sends it, with retries. */
   async send({ email, url }: EmailVerificationLink) {
     await this.mails.send(
       VerifyEmailMail,

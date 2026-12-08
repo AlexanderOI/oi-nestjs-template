@@ -1,12 +1,8 @@
 import { EventEmitter } from 'node:events';
 import type { RedisClient } from '#/queue/redis-client';
 
-/**
- * An in-memory stand-in for REDIS_CLIENT: connected, and `ping()` answers
- * 'PONG'. Spy on its methods (`vi.spyOn(redis, 'ping')`) to simulate an
- * outage or a hang. Like ioredis, connect() refuses a second connection and
- * becomes ready asynchronously.
- */
+// Like ioredis, connect() refuses a second connection and becomes ready
+// asynchronously.
 export class FakeRedis extends EventEmitter implements RedisClient {
   status = 'ready';
 

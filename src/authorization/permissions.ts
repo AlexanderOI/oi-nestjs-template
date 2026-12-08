@@ -1,5 +1,3 @@
-// The catalog of permissions: roles are built from these. Add a module's
-// actions here, then guard its routes with @RequirePermission().
 export const PERMISSIONS = {
   users: ['view', 'create', 'edit', 'delete'],
   roles: ['view', 'create', 'edit', 'delete'],

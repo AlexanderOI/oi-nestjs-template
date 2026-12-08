@@ -1,6 +1,5 @@
 import { createLogger } from '#/logger';
 
-// Everything the logger writes, from both streams, while `fn` runs.
 function capture(fn: () => void): string {
   const lines: string[] = [];
   const record = (chunk: string | Uint8Array) => {

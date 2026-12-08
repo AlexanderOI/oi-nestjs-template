@@ -4,11 +4,6 @@ import helmet from 'helmet';
 import type { EnvironmentVariables } from '#/config/env.validation';
 import { isOpenApiEnabled, setupOpenApi } from '#/openapi/openapi';
 
-/**
- * Everything the app needs besides its modules. `main.ts` and the e2e tests
- * (`test/support/test-app.ts`) both call it, so tests see the same app.
- * Call it before `app.init()` / `app.listen()`.
- */
 export function configureApp(app: NestExpressApplication) {
   const config = app.get(ConfigService<EnvironmentVariables, true>);
 
@@ -37,7 +32,6 @@ export function configureApp(app: NestExpressApplication) {
     setupOpenApi(app);
   }
 
-  // SIGTERM runs the shutdown hooks: pending emails are sent, connections close.
   app.enableShutdownHooks();
 
   // Idle keep-alive connections outlive a load balancer's (AWS ALB: 60 s),

@@ -3,18 +3,16 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { createTestApp } from './support/test-app.js';
 
-// The environment is validated when AppModule is imported, so the limit has
-// to be set before the imports: vi.hoisted runs first. 3 requests per minute
-// for the routes without their own limit (sign-in keeps its 5).
+// AppModule validates the environment on import: vi.hoisted sets it first.
+// 3 requests per minute for routes without their own limit (sign-in keeps 5).
 const previousLimit = vi.hoisted(() => {
   const previous = process.env.THROTTLE_LIMIT;
   process.env.THROTTLE_LIMIT = '3';
   return previous;
 });
 
-// Each test gets its own app: the throttler counts in memory, per app. The
-// app (PGlite and its migrations) is built inside the test, so each test gets
-// more than Vitest's default 5 s when every e2e file runs in parallel.
+// One app per test (the throttler counts in memory); building it needs more
+// than Vitest's default 5 s when every e2e file runs in parallel.
 describe('Rate limiting (e2e)', { timeout: 20_000 }, () => {
   let app: INestApplication<App>;
   let close: () => Promise<void>;

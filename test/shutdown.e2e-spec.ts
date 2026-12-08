@@ -3,8 +3,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { createTestApp } from './support/test-app.js';
 
-// The environment is validated when AppModule is imported, so the variable
-// has to be set before the imports: vi.hoisted runs first.
+// AppModule validates the environment on import: vi.hoisted sets it first.
 const previous = vi.hoisted(() => {
   const value = process.env.SHUTDOWN_DELAY_MS;
   process.env.SHUTDOWN_DELAY_MS = '500';

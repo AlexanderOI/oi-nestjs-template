@@ -23,9 +23,8 @@ export class JwtAuth extends JwtBearerProvider<AuthUser> {
   // change or a sign-out everywhere.
   async validate({ sub, ver }: JwtClaims) {
     if (!sub) return null;
-    // Loaded on every request, so a role change applies at once: two
-    // sequential queries on one connection. The roles are only loaded for a
-    // token that is still valid (a deleted user or a stale token stops here).
+    // Loaded on every request so a role change applies at once; roles only
+    // for a still-valid token (a deleted user or a stale token stops here).
     const found = await this.users.findTokenOwner(sub);
     if (!found || (ver ?? 0) !== found.tokenVersion) return null;
     const access = await this.roles.accessOf(sub);

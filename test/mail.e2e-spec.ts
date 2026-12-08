@@ -12,8 +12,6 @@ import { createTestApp } from './support/test-app.js';
 const hangingAdd = () => new Promise<never>(() => {});
 const ENQUEUE_TIMEOUT = 50;
 
-// Auth emails go through the `mail` queue. createTestApp replaces it with a
-// FakeQueue that runs the real MailJobs at once, so mails land in `mailbox`.
 describe('Mail queue (e2e)', () => {
   let app: INestApplication<App>;
   let mailbox: InMemoryMailTransport;
@@ -230,7 +228,6 @@ describe('Mail queue (e2e)', () => {
     expect(jobsTo(to)).toHaveLength(1);
     expect(mailbox.filter({ to })).toHaveLength(1);
 
-    // Another link is another email.
     await handler.send({ ...link, url: `${link.url}-2` });
     expect(mailbox.filter({ to })).toHaveLength(2);
   });

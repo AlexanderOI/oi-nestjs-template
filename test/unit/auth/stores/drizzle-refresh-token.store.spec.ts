@@ -7,9 +7,6 @@ import { DrizzleRefreshTokenStore } from '#/auth/stores/drizzle-refresh-token.st
 import type { Database } from '#/database/database';
 import { relations } from '#/database/relations';
 
-// @nestjs/authentication's own rules for a refresh-token store (rotation,
-// reuse detection, family revocation, concurrent calls), run against this
-// store on PostgreSQL (PGlite).
 describe('DrizzleRefreshTokenStore', () => {
   const client = new PGlite();
   const db = drizzle({ client, relations });

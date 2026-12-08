@@ -22,10 +22,8 @@ import { MAIL_QUEUE } from '#/mail/mail.constants';
 import { MailQueue } from '#/mail/mail.queue';
 import { sharedQueueOptions } from '#/queue/queue.module';
 
-// The app with real BullMQ queues and workers on the Redis at REDIS_URL,
-// under a prefix of its own, so another app's workers on that Redis (and
-// ours on theirs) never see these jobs. The database is PGlite, emails land
-// in `mailbox`.
+// A prefix of its own, so another app's workers on this Redis (and ours on
+// theirs) never see these jobs.
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
 const prefix = `oi-smoke-${randomUUID().slice(0, 8)}`;
 const WAIT = { timeout: 10_000, interval: 50 };

@@ -1,16 +1,10 @@
 import { Injectable, type Type } from '@nestjs/common';
 import type { Mailable } from '@nestjs/mail';
 
-/** A mail class, whatever data it renders. */
 export type MailClass = Type<Mailable<never>>;
 
-/**
- * Maps the template keys stored in mail jobs to the mail classes that render
- * them, so a job holds only plain data (`{ template, to, data }`). Each
- * feature registers its own mails, e.g. from the provider that sends them:
- * `templates.register('verify-email', VerifyEmailMail)`. A key ends up in
- * job ids: no ':'.
- */
+// Jobs store only the template key, so their data stays plain JSON. A key
+// ends up in job ids: no ':'.
 @Injectable()
 export class MailTemplates {
   private readonly byKey = new Map<string, MailClass>();

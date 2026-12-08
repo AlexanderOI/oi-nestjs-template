@@ -33,7 +33,6 @@ describe('MailJobs', () => {
       messageId: '<m1@test>',
     });
 
-    // BullMQ owns the retries: the mailer makes a single attempt per run.
     expect(send).toHaveBeenCalledExactlyOnceWith(HelloMail, {
       to: 'ada@example.com',
       data: { name: 'Ada' },

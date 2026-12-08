@@ -11,16 +11,9 @@ export interface FakeJob<T = unknown> {
   failedReason?: string;
 }
 
-/**
- * An in-memory stand-in for a BullMQ `Queue`: `add()` records the job and
- * runs the queue's job handler at once, so e2e tests need no Redis and see
- * the job's effects (an email in `mailbox`) when the request returns.
- *
- * Like BullMQ, a failing job never throws to the producer: it is kept with
- * `status: 'failed'`. A `jobId` already in the queue adds nothing, and one
- * with ':' is rejected. It runs each job once: retries are BullMQ's, not the
- * fake's.
- */
+// Runs the handler at once, each job once (no retries). Like BullMQ, a failing
+// job never throws to the producer, a known `jobId` adds nothing, and ':' is
+// rejected.
 export class FakeQueue<T = unknown> {
   readonly jobs: FakeJob<T>[] = [];
   private nextId = 1;

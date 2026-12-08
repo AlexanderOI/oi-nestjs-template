@@ -43,10 +43,8 @@ export class AuthService {
         }
         throw error;
       });
-    // Sending is queued (and retried by a worker). Only queueing can fail
-    // here: Redis did not take the job within ENQUEUE_TIMEOUT_MS (Redis down
-    // makes BullMQ wait forever, so MailQueue bounds it). The account exists
-    // either way, and the user can ask for another link.
+    // Only queueing can fail here (Redis down, bounded by ENQUEUE_TIMEOUT_MS).
+    // The account exists either way, and the user can ask for another link.
     await this.emailVerification.send(user).catch((error: unknown) => {
       this.logger.error('Could not queue the verification email', error);
     });
@@ -93,10 +91,8 @@ export class AuthService {
     }
   }
 
-  // A queueing failure (Redis did not take the job within ENQUEUE_TIMEOUT_MS)
-  // answers 500: the user must try again. The timed-out job may still be
-  // added once Redis is back, so that email can arrive as well.
-  // A failing SMTP no longer answers 500: the job retries.
+  // A queueing failure answers 500 so the user retries; the timed-out job may
+  // still be added once Redis is back. SMTP failures are retried by the job.
   async resendVerification(user: AuthUser) {
     if (user.verified) return;
     await this.emailVerification.send(user);

@@ -3,7 +3,6 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { createTestApp } from './support/test-app.js';
 
-// Request limits are off here (see rate-limit.e2e-spec.ts).
 describe('Auth (e2e)', () => {
   let app: INestApplication<App>;
   let close: () => Promise<void>;

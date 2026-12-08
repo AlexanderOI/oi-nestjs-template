@@ -7,7 +7,6 @@ import { rolePermissions, roles, userRoles, users } from '#/database/schema';
 import { RoleRepository } from '#/role/role.repository';
 import { createTestApp } from './support/test-app.js';
 
-// Routes only this test mounts, to check the guard on each kind of route.
 @Controller('probe')
 class ProbeController {
   @RequirePermission('users.view')
@@ -48,7 +47,6 @@ describe('Authorization (e2e)', () => {
     return token ? req.set('Authorization', `Bearer ${token}`) : req;
   };
 
-  // A fresh user per test, signed in.
   const newUser = async () => {
     const username = `user_${++seq}`;
     const email = `${username}@example.com`;

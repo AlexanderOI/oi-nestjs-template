@@ -2,7 +2,6 @@ import type { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { EnvironmentVariables } from '#/config/env.validation';
 
-/** Served everywhere but production, where SWAGGER_ENABLED=true turns it on. */
 export function isOpenApiEnabled({
   NODE_ENV,
   SWAGGER_ENABLED,
@@ -10,11 +9,6 @@ export function isOpenApiEnabled({
   return NODE_ENV !== 'production' || SWAGGER_ENABLED;
 }
 
-/**
- * Swagger UI at /docs and the OpenAPI document at /docs-json. Both are served
- * outside Nest's router, so the global guards (authentication, throttling)
- * don't apply to them.
- */
 export function setupOpenApi(app: INestApplication) {
   const config = new DocumentBuilder()
     .setTitle('API')

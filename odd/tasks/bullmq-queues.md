@@ -22,7 +22,7 @@ Work on `main`, one commit per task, no push. The parent commits; workers never 
 - T3 S3 S4 S7 — auth emails through the mail queue — route: worker — commit: a947a5b
 - T4 S8 — docs (AGENTS.md, README) — route: inline — commit: 5f378f8
 - T5 S3 S6 — verifier fix D1: bounded enqueue when Redis is down — route: worker — commit: 59119d7
-- T6 — review advisories R1-001, R1-002, R3-001..R3-003, R4-001, R4-002 + opt-in Redis smoke test (L8) — route: worker — commit: pending
+- T6 — review advisories R1-001, R1-002, R3-001..R3-003, R4-001, R4-002 + opt-in Redis smoke test (L8) — route: worker — commit: 6e1b744
 - T7 — trim comments to non-obvious logic and business rules, convention in AGENTS.md (L8) — route: worker — commit: pending
 
 ## Log

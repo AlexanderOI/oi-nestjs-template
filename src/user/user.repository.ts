@@ -43,7 +43,6 @@ export class UserRepository {
     return user ?? null;
   }
 
-  /** The user and the token version their access tokens must carry. */
   async findTokenOwner(
     id: string,
   ): Promise<{ user: User; tokenVersion: number } | null> {
@@ -83,7 +82,6 @@ export class UserRepository {
     return updated.length > 0;
   }
 
-  /** Stores the new hash and invalidates every access token issued before. */
   async updatePassword(id: string, passwordHash: string): Promise<number> {
     const [row] = await this.db
       .update(users)

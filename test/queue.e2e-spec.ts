@@ -19,8 +19,6 @@ class EchoJobs implements JobHandler<{ text: string }> {
   }
 }
 
-// The shape a feature follows: a thin processor that delegates to the job
-// handler, registered through workerProvider().
 @Processor('echo')
 class EchoProcessor extends WorkerHost {
   constructor(@Inject(EchoJobs) private readonly jobs: EchoJobs) {
@@ -39,9 +37,6 @@ class EchoProcessor extends WorkerHost {
 class EchoModule {}
 
 describe('Queues (e2e)', () => {
-  // Every e2e file boots AppModule with QueueModule and no Redis: the
-  // registered queues (`mail`, `echo`) are replaced by fakes, so nothing
-  // connects. A real app connects each registered queue at boot.
   let app: Awaited<ReturnType<typeof createTestApp>>['app'];
   let queues: Awaited<ReturnType<typeof createTestApp>>['queues'];
   let close: () => Promise<void>;

@@ -6,8 +6,6 @@ import type { App } from 'supertest/types.js';
 import { users } from '#/database/schema';
 import { createTestApp } from './support/test-app.js';
 
-// Email verification, password reset, change password and sign out
-// everywhere. Request limits are off here (see rate-limit.e2e-spec.ts).
 describe('Account (e2e)', () => {
   let app: INestApplication<App>;
   let mailbox: InMemoryMailTransport;
@@ -33,7 +31,6 @@ describe('Account (e2e)', () => {
       .get('/auth/me')
       .set('Authorization', `Bearer ${token}`);
 
-  // A fresh user per test, so tests don't share tokens or mail.
   const newUser = async () => {
     const username = `user_${++seq}`;
     const user = {
@@ -113,8 +110,7 @@ describe('Account (e2e)', () => {
         });
       });
 
-      // The mail goes through the queue: the request only adds the job, and
-      // BullMQ retries the failed send later.
+      // The request only adds the job; BullMQ retries the failed send later.
       it('still accepts the resend, and the mail job fails', async () => {
         const user = await newUser();
         const { accessToken } = await signIn(user.email, user.password);
@@ -158,7 +154,6 @@ describe('Account (e2e)', () => {
       await post('/auth/refresh', {
         refreshToken: before.refreshToken,
       }).expect(401);
-      // The link proved the address.
       const after = await signIn(user.email, 'new-secret-456');
       expect((await me(after.accessToken)).body.verified).toBe(true);
 
@@ -256,7 +251,6 @@ describe('Account (e2e)', () => {
       await post('/auth/refresh', {
         refreshToken: laptop.refreshToken,
       }).expect(401);
-      // Signing in again works.
       await me((await signIn(user.email, user.password)).accessToken).expect(
         200,
       );

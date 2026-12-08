@@ -36,10 +36,7 @@ export class UserPasswordResetHandler extends PasswordResetHandler {
       : null;
   }
 
-  /**
-   * Queues the email: a worker sends it, with retries. Runs after
-   * forgot-password answered (PasswordResetService), which logs a failure.
-   */
+  // Runs after forgot-password answered; PasswordResetService logs a failure.
   async send({ email, url }: PasswordResetLink) {
     await this.mails.send(
       ResetPasswordMail,

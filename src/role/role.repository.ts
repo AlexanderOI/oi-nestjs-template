@@ -18,10 +18,8 @@ export interface UserAccess {
 export class RoleRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  /**
-   * The user's roles and what they allow, in one query (it runs on every
-   * authenticated request). A system role allows everything.
-   */
+  // One query: it runs on every authenticated request.
+  // A system role allows everything.
   async accessOf(userId: string): Promise<UserAccess> {
     // One row per (role, permission); a role without permissions gives one
     // row with a null permission.

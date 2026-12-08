@@ -5,11 +5,6 @@ import type { JobHandler, QueueJob } from '#/queue/job-handler';
 import { MailTemplates } from '#/mail/mail-templates';
 import type { MailJobData } from '#/mail/mail.queue';
 
-/**
- * Sends a queued email. An unknown template fails the job for good
- * (UnrecoverableError: retrying cannot fix it); a transport error is
- * rethrown so BullMQ retries the job with its backoff.
- */
 @Injectable()
 export class MailJobs implements JobHandler<MailJobData> {
   private readonly logger = new Logger(MailJobs.name);
@@ -40,10 +35,7 @@ export class MailJobs implements JobHandler<MailJobData> {
     return { messageId };
   }
 
-  /**
-   * Called after BullMQ counted the attempt. Logs neither `to` nor `data`:
-   * the data holds links with live tokens.
-   */
+  // Never log `to` or `data`: the data holds links with live tokens.
   logFailure(
     job: QueueJob<MailJobData> & Pick<Job, 'attemptsMade' | 'opts'>,
     error: Error,

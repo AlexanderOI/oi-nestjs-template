@@ -21,32 +21,15 @@ import { FakeQueue } from './fake-queue.js';
 import { FakeRedis } from './fake-redis.js';
 
 export interface TestAppOptions {
-  /** Keep the request limits on. Off by default, so tests can repeat calls. */
   rateLimit?: boolean;
-  /** Extra controllers mounted next to the app's, e.g. routes for a test. */
   controllers?: Type[];
-  /** Providers replaced for this app, e.g. a shorter timeout. */
   overrides?: { provide: unknown; useValue: unknown }[];
-  /** Extra modules imported next to AppModule, e.g. a module for a test. */
   imports?: (Type | DynamicModule)[];
-  /**
-   * Queues replaced by a FakeQueue that runs `handler` (the queue's
-   * JobHandler provider) at once: no Redis. Returned in `queues` by name.
-   * The app's own queues (`mail`) are always faked; listing one here
-   * replaces its handler.
-   */
+  // The app's own queues (`mail`) are always faked; listing one here replaces
+  // its handler.
   queues?: { name: string; handler: Type<JobHandler<never>> }[];
 }
 
-/**
- * The real AppModule on an in-memory PostgreSQL (PGlite) with the migrations
- * applied: no Docker, and a fresh database for each call. Emails land in
- * `mailbox` instead of being sent. QUEUE_WORKERS is false (vitest config), so
- * no worker connects to Redis; the app's queues (`mail`, run by the real
- * MailJobs, so emails still reach `mailbox` before the request returns) and
- * those listed in `queues` are in-memory fakes, and REDIS_CLIENT (the /ready
- * check) is the `redis` FakeRedis.
- */
 export async function createTestApp({
   rateLimit = false,
   controllers = [],

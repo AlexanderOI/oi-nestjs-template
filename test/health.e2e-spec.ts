@@ -6,7 +6,6 @@ import { REDIS_PING_TIMEOUT_MS } from '#/health/redis.health';
 import type { FakeRedis } from './support/fake-redis.js';
 import { createTestApp } from './support/test-app.js';
 
-// A short ping timeout keeps the hung-database test fast.
 const PING_TIMEOUT_MS = 200;
 
 describe('Health (e2e)', () => {

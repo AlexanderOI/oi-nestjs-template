@@ -70,6 +70,8 @@ One folder per feature, `src/<feature>/`:
 
 New tables go in `src/database/schema.ts` (relations in `relations.ts`), then `bun run db:generate --name=<what_changed>`; review and commit the generated SQL. Cover the feature with an e2e test using `createTestApp()`.
 
+Comments: only for what the code can't say quickly — business rules, non-obvious decisions, library quirks. No comments that restate names or narrate steps.
+
 ### Migrations and seed data
 
 - Generated migrations (`bun run db:generate --name=<what_changed>`) are never edited by hand once committed: change the schema and generate another one.

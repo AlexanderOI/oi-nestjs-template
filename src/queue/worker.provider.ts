@@ -4,14 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import type { EnvironmentVariables } from '#/config/env.validation';
 
-/**
- * Registers a `@Processor()` class only when QUEUE_WORKERS is true. With
- * false the provider is `null`, so @nestjs/bullmq finds no processor and
- * starts no worker: an API-only instance that still adds jobs.
- *
- * Use it in the feature module's providers instead of the class itself:
- * `providers: [MailJobs, workerProvider(MailProcessor)]`.
- */
+// With QUEUE_WORKERS=false the provider is null: @nestjs/bullmq starts no worker.
 export function workerProvider(processor: Type<WorkerHost>): Provider {
   return {
     provide: processor,
