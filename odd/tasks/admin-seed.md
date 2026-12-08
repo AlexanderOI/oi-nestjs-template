@@ -17,7 +17,7 @@ Work on `main`, one commit, no push. The parent commits; workers never run git a
 
 ## Tasks
 
-- T1 S1-S9 — admin:create script, tests, docs — route: worker (context backstop) — commit: a7fd379, 8872ec7 (review fixes)
+- T1 S1-S9 — admin:create script, tests, docs — route: worker (context backstop) — commit: a7fd379, 8872ec7 (review fixes), 26b6f12 (node-postgres + normalization tests)
 
 ## Log
 
@@ -27,3 +27,4 @@ Work on `main`, one commit, no push. The parent commits; workers never run git a
 - L4 Risk: item 2 (security: credentials, creating a user holding every permission) → independent verify.
 - L5 Verify (gentle-ai-verify): S1-S9 pass. Findings fixed inline before commit: username/name now follow sign-up rules (`^[a-z0-9_]{3,30}$`, name ≤100) on creation; rollback test when the role insert fails; unexpected DB errors print the driver cause, not drizzle's message with query params (password hash). Mutation check: disabling the username rule fails 2 tests. Checks: tsc 0, lint 0 errors, unit 134/134, e2e 82/82.
 - L6 Native review approved (review-fa895cfdf900f7c5) with advisories R1-001 (promoting an existing unverified account), R3-001/R3-002 (error sanitization proven only on PGlite / no-cause path). User: "Implementa". Fix: S6 refuses unverified existing users; errorMessage handles DrizzleQueryError (driver-independent wrapper) with and without cause.
+- L7 Second native review (review-8d418405c1be3ed5) approved; advisory R3-1 (non-Error cause prints 'undefined') left as follow-up.
