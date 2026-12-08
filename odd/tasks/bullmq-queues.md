@@ -22,6 +22,8 @@ Work on `main`, one commit per task, no push. The parent commits; workers never 
 - T3 S3 S4 S7 — auth emails through the mail queue — route: worker — commit: a947a5b
 - T4 S8 — docs (AGENTS.md, README) — route: inline — commit: 5f378f8
 - T5 S3 S6 — verifier fix D1: bounded enqueue when Redis is down — route: worker — commit: 59119d7
+- T6 — review advisories R1-001, R1-002, R3-001..R3-003, R4-001, R4-002 + opt-in Redis smoke test (L8) — route: worker — commit: pending
+- T7 — trim comments to non-obvious logic and business rules, convention in AGENTS.md (L8) — route: worker — commit: pending
 
 ## Log
 
@@ -32,3 +34,4 @@ Work on `main`, one commit per task, no push. The parent commits; workers never 
 - L5 Verify (gentle-ai-verify): S1, S2, S4-S9 met; S3 partial — D1: with Redis unreachable `queue.add` never settles (sign-up/resend hang). Fixed with a bounded enqueue (`addJob`, `ENQUEUE_TIMEOUT_MS` 3000) plus a worker-discovery test; real-Redis behavior not verified (Docker not running).
 - L6 User: "Ya estan redis y la  base de datos en docker, aunque la db que estoy usando ya esta en local"
 - L7 Smoke test on real Redis (gentle-ai-verify, PGlite + in-memory mail, private prefix): /ready, sign-up mail processed, jobId dedupe, 5 retries then failed (nothing logged, R4-001), SIGTERM waits for the active job, QUEUE_WORKERS=false leaves jobs waiting, connections closed — all pass. Native review review-8054b003f7e11c4e approved; advisories R1-001, R1-002, R3-001..R3-003, R4-001, R4-002 open.
+- L8 User: "Has las sugerencias, pero estoy viendo algo que no me gusta en tu codigo, hay demasiados comentarios, la mayoria obvios, y otros muy facil de entender leyecdo el codigo o de pos su ya se sabe para que esta, quiero que solo mantengas solo lo que no se entienda rapido o que explique alguna logica de negocio importante, guarda esto en tu memoria"

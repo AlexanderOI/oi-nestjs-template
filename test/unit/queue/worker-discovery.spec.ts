@@ -1,3 +1,4 @@
+import { createServer } from 'node:net';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { DiscoveryModule, DiscoveryService } from '@nestjs/core';
@@ -10,9 +11,16 @@ import { MailProcessor } from '#/mail/mail.processor';
 import { MailTemplates } from '#/mail/mail-templates';
 import { workerProvider } from '#/queue/worker.provider';
 
-// Nothing listens here: Redis is "down", and nothing needs it to be up.
-const CLOSED_REDIS_URL = 'redis://127.0.0.1:6399';
 const CLOSE_TIMEOUT_MS = 3000;
+
+/** A port the OS just handed out and released: nothing listens on it. */
+async function closedPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
 
 /** @nestjs/bullmq's BullExplorer (not exported): it starts the workers. */
 interface Explorer {
@@ -24,10 +32,12 @@ interface Explorer {
  * workerProvider() give BullExplorer a worker for MailProcessor or not?
  */
 async function boot(queueWorkers: boolean) {
+  // Redis is "down", and nothing needs it to be up.
+  const redisUrl = `redis://127.0.0.1:${await closedPort()}`;
   const moduleRef = await Test.createTestingModule({
     imports: [
       DiscoveryModule,
-      BullModule.forRoot({ connection: { url: CLOSED_REDIS_URL } }),
+      BullModule.forRoot({ connection: { url: redisUrl } }),
       BullModule.registerQueue({ name: MAIL_QUEUE }),
     ],
     providers: [
@@ -102,6 +112,8 @@ describe('worker discovery (real @nestjs/bullmq, Redis down)', () => {
       const [worker] = app.explorer.workers;
       expect(worker.name).toBe(MAIL_QUEUE);
       expect(processor.worker).toBe(worker);
+      // @OnWorkerEvent('failed') is wired: failed attempts get logged.
+      expect(worker.listenerCount('failed')).toBe(1);
       // MailJobs was injected: an unknown template fails for good.
       await expect(
         processor.process({

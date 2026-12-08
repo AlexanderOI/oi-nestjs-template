@@ -58,7 +58,7 @@ Inject the database in any provider with `@InjectDrizzle() private readonly db: 
 
 ## Background jobs (BullMQ + Redis)
 
-Queues use Redis at `REDIS_URL` (`redis://localhost:6379` by default; `bun run db:up` starts it). Auth emails are sent from the `mail` queue with retries. Workers run in the API process while `QUEUE_WORKERS=true` (default); set it to `false` for API-only instances and run worker instances with it `true`. `/ready` checks Redis too. The e2e tests need no Redis: queues are in-memory fakes. See `AGENTS.md` (Queues) to add a queue.
+Queues use Redis at `REDIS_URL` (`redis://localhost:6379` by default; `bun run db:up` starts it). Auth emails are sent from the `mail` queue with retries. Workers run in the API process while `QUEUE_WORKERS=true` (default); set it to `false` for API-only instances and run worker instances with it `true`. `/ready` checks Redis too. The e2e tests need no Redis: queues are in-memory fakes; `bun run test:smoke` checks the queues against the real Redis. In production Redis must require a password (in `REDIS_URL`, `rediss://` for TLS) and not be publicly reachable: mail jobs hold links with live tokens. See `AGENTS.md` (Queues) to add a queue.
 
 ## Compile and run the project
 
@@ -81,6 +81,9 @@ $ bun run test
 
 # e2e tests
 $ bun run test:e2e
+
+# smoke tests on the real Redis (opt-in; bun run db:up first)
+$ bun run test:smoke
 
 # test coverage
 $ bun run test:cov

@@ -7,7 +7,7 @@ import {
   SmtpTransport,
 } from '@nestjs/mail';
 import type { EnvironmentVariables } from '#/config/env.validation';
-import { MAIL_QUEUE } from '#/mail/mail.constants';
+import { MAIL_JOB_OPTIONS, MAIL_QUEUE } from '#/mail/mail.constants';
 import { MailJobs } from '#/mail/mail.jobs';
 import { MailProcessor } from '#/mail/mail.processor';
 import { MailQueue } from '#/mail/mail.queue';
@@ -35,7 +35,10 @@ import { workerProvider } from '#/queue/worker.provider';
       },
     }),
     QueueModule, // ENQUEUE_TIMEOUT_MS
-    BullModule.registerQueue({ name: MAIL_QUEUE }),
+    BullModule.registerQueue({
+      name: MAIL_QUEUE,
+      defaultJobOptions: MAIL_JOB_OPTIONS,
+    }),
   ],
   providers: [
     MailTemplates,

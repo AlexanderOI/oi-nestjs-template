@@ -16,6 +16,8 @@ export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
 export interface RedisClient {
   readonly status: string;
   connect(): Promise<void>;
+  once(event: string, listener: (arg?: unknown) => void): unknown;
+  off(event: string, listener: (arg?: unknown) => void): unknown;
   ping(): Promise<string>;
   quit(): Promise<unknown>;
   disconnect(): void;
@@ -44,13 +46,39 @@ export function createRedisClient(url: string): Redis {
 
 /**
  * PING, connecting first when the client has never connected (`wait`) or a
- * failed first connection ended it (`end`).
+ * failed first connection ended it (`end`). With the offline queue off, a
+ * PING sent while a connection is being set up fails at once, so a probe
+ * arriving then (another probe started it, or ioredis is reconnecting) waits
+ * for it instead.
  */
 export async function pingRedis(client: RedisClient): Promise<string> {
   if (client.status === 'wait' || client.status === 'end') {
     await client.connect();
+  } else if (client.status === 'connecting' || client.status === 'connect') {
+    await untilReady(client);
   }
   return client.ping();
+}
+
+function untilReady(client: RedisClient): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const settle = (error?: unknown) => {
+      client.off('ready', onReady);
+      client.off('error', onError);
+      client.off('close', onClosed);
+      client.off('end', onClosed);
+      if (error === undefined) resolve();
+      else reject(error instanceof Error ? error : new Error(String(error)));
+    };
+    const onReady = () => settle();
+    const onError = (error?: unknown) =>
+      settle(error ?? new Error('Redis connection error'));
+    const onClosed = () => settle(new Error('Redis connection closed'));
+    client.once('ready', onReady);
+    client.once('error', onError);
+    client.once('close', onClosed);
+    client.once('end', onClosed);
+  });
 }
 
 /** Closes REDIS_CLIENT when the app shuts down. */

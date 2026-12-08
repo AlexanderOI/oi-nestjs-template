@@ -49,6 +49,47 @@ describe('pingRedis', () => {
     },
   );
 
+  it('waits for the connection in progress when the status is connecting', async () => {
+    const redis = new FakeRedis();
+    redis.status = 'connecting';
+    const connect = vi.spyOn(redis, 'connect');
+    const ping = vi.spyOn(redis, 'ping');
+
+    const pong = pingRedis(redis);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(ping).not.toHaveBeenCalled();
+    redis.status = 'ready';
+    redis.emit('ready');
+
+    await expect(pong).resolves.toBe('PONG');
+    expect(connect).not.toHaveBeenCalled();
+    expect(redis.eventNames()).toEqual([]);
+  });
+
+  it('rejects when the connection in progress fails', async () => {
+    const redis = new FakeRedis();
+    redis.status = 'connecting';
+    const ping = vi.spyOn(redis, 'ping');
+
+    const pong = pingRedis(redis);
+    redis.emit('error', new Error('ECONNREFUSED'));
+
+    await expect(pong).rejects.toThrow('ECONNREFUSED');
+    expect(ping).not.toHaveBeenCalled();
+    expect(redis.eventNames()).toEqual([]);
+  });
+
+  it('shares one connection between concurrent first pings', async () => {
+    const redis = new FakeRedis();
+    redis.status = 'wait';
+    const connect = vi.spyOn(redis, 'connect');
+
+    await expect(
+      Promise.all([pingRedis(redis), pingRedis(redis)]),
+    ).resolves.toEqual(['PONG', 'PONG']);
+    expect(connect).toHaveBeenCalledOnce();
+  });
+
   it('rejects when the connection fails', async () => {
     const redis = new FakeRedis();
     redis.status = 'wait';

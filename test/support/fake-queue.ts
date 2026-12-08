@@ -17,8 +17,9 @@ export interface FakeJob<T = unknown> {
  * the job's effects (an email in `mailbox`) when the request returns.
  *
  * Like BullMQ, a failing job never throws to the producer: it is kept with
- * `status: 'failed'`. A `jobId` already in the queue adds nothing. It
- * runs each job once: retries are BullMQ's, not the fake's.
+ * `status: 'failed'`. A `jobId` already in the queue adds nothing, and one
+ * with ':' is rejected. It runs each job once: retries are BullMQ's, not the
+ * fake's.
  */
 export class FakeQueue<T = unknown> {
   readonly jobs: FakeJob<T>[] = [];
@@ -34,6 +35,9 @@ export class FakeQueue<T = unknown> {
     data: T,
     opts: JobsOptions = {},
   ): Promise<FakeJob<T>> {
+    if (opts.jobId?.includes(':')) {
+      throw new Error('Custom Id cannot contain :');
+    }
     const existing = this.jobs.find(
       (job) => opts.jobId !== undefined && job.id === opts.jobId,
     );

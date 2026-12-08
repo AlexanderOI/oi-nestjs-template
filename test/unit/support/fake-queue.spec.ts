@@ -39,12 +39,23 @@ describe('FakeQueue', () => {
     const handle = vi.fn(() => Promise.resolve());
     const queue = new FakeQueue('mail', { handle });
 
-    const first = await queue.add('welcome', { n: 1 }, { jobId: 'welcome:1' });
-    const again = await queue.add('welcome', { n: 2 }, { jobId: 'welcome:1' });
+    const first = await queue.add('welcome', { n: 1 }, { jobId: 'welcome-1' });
+    const again = await queue.add('welcome', { n: 2 }, { jobId: 'welcome-1' });
 
     expect(again).toBe(first);
     expect(queue.jobs).toHaveLength(1);
     expect(handle).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a jobId with ':' like BullMQ, without recording or running it", async () => {
+    const handle = vi.fn(() => Promise.resolve());
+    const queue = new FakeQueue('mail', { handle });
+
+    await expect(
+      queue.add('welcome', { n: 1 }, { jobId: 'welcome:1' }),
+    ).rejects.toThrow('Custom Id cannot contain :');
+    expect(queue.jobs).toEqual([]);
+    expect(handle).not.toHaveBeenCalled();
   });
 
   it('adds jobs in bulk', async () => {
