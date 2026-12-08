@@ -1,8 +1,18 @@
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { CurrentUser, Public } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
+import {
+  ApiAcceptedResponse,
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from '#/modules/auth/auth.service';
+import { AuthUserResponseDto } from '#/modules/auth/dto/auth-user-response.dto';
 import { ChangePasswordDto } from '#/modules/auth/dto/change-password.dto';
 import { ForgotPasswordDto } from '#/modules/auth/dto/forgot-password.dto';
 import { RefreshTokenDto } from '#/modules/auth/dto/refresh-token.dto';
@@ -10,38 +20,87 @@ import { ResetPasswordDto } from '#/modules/auth/dto/reset-password.dto';
 import { SignInDto } from '#/modules/auth/dto/sign-in.dto';
 import { SignUpDto } from '#/modules/auth/dto/sign-up.dto';
 import { TokenDto } from '#/modules/auth/dto/token.dto';
+import { TokensResponseDto } from '#/modules/auth/dto/tokens-response.dto';
+import { UserResponseDto } from '#/modules/auth/dto/user-response.dto';
 import type { AuthUser } from '#/modules/authorization/auth-user';
+import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
 
 const HOUR = 60 * 60_000;
 
+const VALIDATION_FAILED = 'Invalid body: `message` lists the problems';
+const NO_TOKEN =
+  'Missing, invalid or expired access token (`code: missing_credentials` when there is none)';
+const GLOBAL_LIMIT =
+  'Too many requests: THROTTLE_LIMIT per minute (default 100)';
+
+@ApiTags('auth')
 @Can.Anyone()
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
+  @ApiOperation({
+    summary: 'Create an account',
+    description:
+      'Queues a verification email. With `REQUIRE_EMAIL_VERIFICATION=true` the account cannot sign in until its email is verified.',
+  })
+  @ApiCreatedResponse({ description: 'The new user', type: UserResponseDto })
+  @ApiErrorResponse(400, VALIDATION_FAILED)
+  @ApiErrorResponse(409, 'Email or username already registered')
+  @ApiErrorResponse(429, 'Too many requests: 10 per hour')
   @Public()
   @Throttle({ default: { limit: 10, ttl: HOUR } })
   @Post('sign-up')
-  signUp(@Body() body: SignUpDto) {
+  signUp(@Body() body: SignUpDto): Promise<UserResponseDto> {
     return this.auth.signUp(body);
   }
 
+  @ApiOperation({
+    summary: 'Sign in with email and password',
+    description:
+      'Returns an access token (15 minutes) and a refresh token (30 days). With `REQUIRE_EMAIL_VERIFICATION=true` an unverified account gets 403 `email_not_verified`.',
+  })
+  @ApiOkResponse({ description: 'Signed in', type: TokensResponseDto })
+  @ApiErrorResponse(400, VALIDATION_FAILED)
+  @ApiErrorResponse(401, 'Invalid email or password')
+  @ApiErrorResponse(
+    403,
+    'Email not verified (`code: email_not_verified`), only with `REQUIRE_EMAIL_VERIFICATION=true`',
+  )
+  @ApiErrorResponse(429, 'Too many requests: 5 per minute')
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('sign-in')
   @HttpCode(200)
-  signIn(@Body() body: SignInDto) {
+  signIn(@Body() body: SignInDto): Promise<TokensResponseDto> {
     return this.auth.signIn(body);
   }
 
+  @ApiOperation({
+    summary: 'Exchange a refresh token for a new pair',
+    description: 'Refresh tokens are single use: the one sent stops working.',
+  })
+  @ApiOkResponse({ description: 'A new token pair', type: TokensResponseDto })
+  @ApiErrorResponse(400, VALIDATION_FAILED)
+  @ApiErrorResponse(
+    401,
+    'Invalid, expired, revoked or already used refresh token',
+  )
+  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('refresh')
   @HttpCode(200)
-  refresh(@Body() body: RefreshTokenDto) {
+  refresh(@Body() body: RefreshTokenDto): Promise<TokensResponseDto> {
     return this.auth.refresh(body.refreshToken);
   }
 
+  @ApiOperation({ summary: 'Sign out: revoke a refresh token' })
+  @ApiNoContentResponse({
+    description: 'Revoked (also answered for an unknown token)',
+  })
+  @ApiErrorResponse(400, VALIDATION_FAILED)
+  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('sign-out')
@@ -50,17 +109,41 @@ export class AuthController {
     return this.auth.signOut(body.refreshToken);
   }
 
+  @ApiOperation({
+    summary: 'Sign out on every device',
+    description:
+      "Bumps the user's token version and revokes every refresh token: all access tokens issued before stop working.",
+  })
+  @ApiNoContentResponse({ description: 'Signed out everywhere' })
+  @ApiErrorResponse(401, NO_TOKEN)
+  @ApiErrorResponse(429, GLOBAL_LIMIT)
+  @ApiBearerAuth()
   @Post('sign-out-all')
   @HttpCode(204)
   signOutAll(@CurrentUser() user: AuthUser) {
     return this.auth.signOutEverywhere(user.id);
   }
 
+  @ApiOperation({ summary: 'The signed-in user, with roles and permissions' })
+  @ApiOkResponse({
+    description: 'The signed-in user',
+    type: AuthUserResponseDto,
+  })
+  @ApiErrorResponse(401, NO_TOKEN)
+  @ApiErrorResponse(429, GLOBAL_LIMIT)
+  @ApiBearerAuth()
   @Get('me')
-  me(@CurrentUser() user: AuthUser) {
+  me(@CurrentUser() user: AuthUser): AuthUserResponseDto {
     return user;
   }
 
+  @ApiOperation({ summary: 'Verify the email with the token from its link' })
+  @ApiNoContentResponse({ description: 'Email verified' })
+  @ApiErrorResponse(
+    400,
+    'Invalid body, or invalid or expired verification link',
+  )
+  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('verify-email')
@@ -69,6 +152,16 @@ export class AuthController {
     return this.auth.verifyEmail(body.token);
   }
 
+  @ApiOperation({
+    summary: 'Send the verification email again',
+    description:
+      '202 means accepted: the email is queued (nothing is sent when the email is already verified). 500 when it cannot be queued: retry later.',
+  })
+  @ApiAcceptedResponse({ description: 'Accepted, email queued' })
+  @ApiErrorResponse(401, NO_TOKEN)
+  @ApiErrorResponse(429, 'Too many requests: 3 per hour')
+  @ApiErrorResponse(500, 'The email could not be queued')
+  @ApiBearerAuth()
   @Throttle({ default: { limit: 3, ttl: HOUR } })
   @Post('verify-email/resend')
   @HttpCode(202)
@@ -76,6 +169,14 @@ export class AuthController {
     return this.auth.resendVerification(user);
   }
 
+  @ApiOperation({
+    summary: 'Request a password reset email',
+    description:
+      '202 means accepted, whether or not the email has an account, so it reveals nothing; for an account a reset email is queued.',
+  })
+  @ApiAcceptedResponse({ description: 'Accepted' })
+  @ApiErrorResponse(400, VALIDATION_FAILED)
+  @ApiErrorResponse(429, 'Too many requests: 3 per hour')
   @Public()
   @Throttle({ default: { limit: 3, ttl: HOUR } })
   @Post('forgot-password')
@@ -84,6 +185,14 @@ export class AuthController {
     this.auth.forgotPassword(body.email);
   }
 
+  @ApiOperation({
+    summary: 'Set a new password with the token from the reset link',
+    description:
+      'Signs the user out everywhere: access and refresh tokens issued before stop working.',
+  })
+  @ApiNoContentResponse({ description: 'Password changed' })
+  @ApiErrorResponse(400, 'Invalid body, or invalid or expired reset link')
+  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('reset-password')
@@ -92,13 +201,24 @@ export class AuthController {
     return this.auth.resetPassword(body.token, body.password);
   }
 
+  @ApiOperation({
+    summary: 'Change the password',
+    description:
+      "Bumps the user's token version and revokes every refresh token: tokens issued before stop working; use the returned pair.",
+  })
+  @ApiOkResponse({ description: 'A new token pair', type: TokensResponseDto })
+  @ApiErrorResponse(400, VALIDATION_FAILED)
+  @ApiErrorResponse(401, NO_TOKEN)
+  @ApiErrorResponse(403, 'Current password is incorrect')
+  @ApiErrorResponse(429, 'Too many requests: 5 per minute')
+  @ApiBearerAuth()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('change-password')
   @HttpCode(200)
   changePassword(
     @CurrentUser() user: AuthUser,
     @Body() body: ChangePasswordDto,
-  ) {
+  ): Promise<TokensResponseDto> {
     return this.auth.changePassword(
       user.id,
       body.currentPassword,

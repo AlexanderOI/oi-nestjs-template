@@ -1,0 +1,190 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import type { App } from 'supertest/types.js';
+import { createOpenApiDocument } from '#/platform/openapi/openapi';
+import { createTestApp } from './support/test-app.js';
+
+const METHODS = ['get', 'put', 'post', 'delete', 'patch', 'options', 'head'];
+
+interface Operation {
+  tags?: string[];
+  summary?: string;
+  security?: Record<string, string[]>[];
+  responses: Record<string, { content?: Record<string, { schema?: unknown }> }>;
+}
+type Paths = Record<string, Record<string, Operation>>;
+interface OutlinedOperation {
+  tags: string[];
+  summary?: string;
+  statuses: string[];
+  bearer: boolean;
+}
+
+// What the plugin does not change: Vitest doesn't run it, `nest build` does,
+// so DTO schemas differ between the live document and the committed one.
+function outline(
+  paths: Paths,
+): Record<string, Record<string, OutlinedOperation>> {
+  return Object.fromEntries(
+    Object.entries(paths)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([path, item]) => [
+        path,
+        Object.fromEntries(
+          Object.entries(item)
+            .filter(([method]) => METHODS.includes(method))
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([method, op]) => [
+              method,
+              {
+                tags: op.tags ?? [],
+                summary: op.summary,
+                statuses: Object.keys(op.responses).sort(),
+                bearer: (op.security ?? []).some((s) => 'bearer' in s),
+              },
+            ]),
+        ),
+      ]),
+  );
+}
+
+// The status codes each route really answers (tests/e2e in this folder).
+const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
+  'post /auth/sign-up': {
+    statuses: ['201', '400', '409', '429'],
+    bearer: false,
+  },
+  'post /auth/sign-in': {
+    statuses: ['200', '400', '401', '403', '429'],
+    bearer: false,
+  },
+  'post /auth/refresh': {
+    statuses: ['200', '400', '401', '429'],
+    bearer: false,
+  },
+  'post /auth/sign-out': { statuses: ['204', '400', '429'], bearer: false },
+  'post /auth/sign-out-all': { statuses: ['204', '401', '429'], bearer: true },
+  'get /auth/me': { statuses: ['200', '401', '429'], bearer: true },
+  'post /auth/verify-email': { statuses: ['204', '400', '429'], bearer: false },
+  'post /auth/verify-email/resend': {
+    statuses: ['202', '401', '429', '500'],
+    bearer: true,
+  },
+  'post /auth/forgot-password': {
+    statuses: ['202', '400', '429'],
+    bearer: false,
+  },
+  'post /auth/reset-password': {
+    statuses: ['204', '400', '429'],
+    bearer: false,
+  },
+  'post /auth/change-password': {
+    statuses: ['200', '400', '401', '403', '429'],
+    bearer: true,
+  },
+  'get /health': { statuses: ['200', '503'], bearer: false },
+  'get /ready': { statuses: ['200', '503'], bearer: false },
+};
+
+describe('OpenAPI document (e2e)', () => {
+  let app: INestApplication<App>;
+  let close: () => Promise<void>;
+  let live: {
+    info: { title: string };
+    paths: Paths;
+    components: {
+      schemas: Record<
+        string,
+        { properties: Record<string, unknown>; required: string[] }
+      >;
+    };
+  };
+
+  beforeAll(async () => {
+    ({ app, close } = await createTestApp());
+    live = (await request(app.getHttpServer()).get('/docs-json').expect(200))
+      .body;
+  });
+
+  afterAll(() => close());
+
+  it('is built by the same function the export uses', () => {
+    expect(createOpenApiDocument(app)).toEqual(live);
+  });
+
+  it('says what the API is', () => {
+    expect(live.info.title).not.toBe('API');
+    expect(live.info.title).toMatch(/\S/);
+  });
+
+  it('documents every route with a tag, a summary and its status codes', () => {
+    const operations = Object.entries(outline(live.paths)).flatMap(
+      ([path, item]) =>
+        Object.entries(item).map(
+          ([method, op]) => [`${method} ${path}`, op] as const,
+        ),
+    );
+    const documented = Object.fromEntries(
+      operations
+        .filter(([key]) => key !== 'get /docs-json')
+        .map(([key, { statuses, bearer }]) => [key, { statuses, bearer }]),
+    );
+    expect(documented).toEqual(EXPECTED);
+
+    for (const [key, { tags, summary }] of operations) {
+      const tag = key.includes(' /auth/')
+        ? 'auth'
+        : key === 'get /docs-json'
+          ? 'docs'
+          : 'health';
+      expect({ key, tags }).toEqual({ key, tags: [tag] });
+      expect(summary, key).toMatch(/\S/);
+    }
+  });
+
+  it('describes errors with the ErrorResponse body', () => {
+    const schema = live.components.schemas.ErrorResponse;
+    expect(Object.keys(schema.properties).sort()).toEqual([
+      'code',
+      'error',
+      'message',
+      'statusCode',
+    ]);
+    expect([...schema.required].sort()).toEqual([
+      'error',
+      'message',
+      'statusCode',
+    ]);
+
+    for (const [path, item] of Object.entries(live.paths)) {
+      if (!path.startsWith('/auth/')) continue;
+      for (const op of Object.values(item)) {
+        for (const [status, response] of Object.entries(op.responses)) {
+          if (Number(status) < 400) continue;
+          expect({
+            path,
+            status,
+            schema: response.content?.['application/json']?.schema,
+          }).toEqual({
+            path,
+            status,
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+          });
+        }
+      }
+    }
+  });
+
+  // Fails when docs/openapi.json is stale: run `bun run openapi:export`.
+  it('matches the committed docs/openapi.json', () => {
+    const committed = JSON.parse(
+      readFileSync(
+        resolve(import.meta.dirname, '../docs/openapi.json'),
+        'utf8',
+      ),
+    ) as { paths: Paths };
+    expect(outline(committed.paths)).toEqual(outline(live.paths));
+  });
+});

@@ -32,6 +32,8 @@
     "db:studio": "drizzle-kit studio",
     "user:role": "bun scripts/user-role.ts",
     "admin:create": "bun scripts/admin-create.ts",
+    "openapi:export": "nest build && node scripts/openapi-export.ts",
+    "openapi:check": "nest build && node scripts/openapi-export.ts --check",
     "release": "sh scripts/release.sh",
     "deploy": "sh scripts/deploy.sh"
   },

@@ -1,5 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import {
+  DocumentBuilder,
+  type OpenAPIObject,
+  SwaggerModule,
+} from '@nestjs/swagger';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 
 export function isOpenApiEnabled({
@@ -9,24 +13,50 @@ export function isOpenApiEnabled({
   return NODE_ENV !== 'production' || SWAGGER_ENABLED;
 }
 
-export function setupOpenApi(app: INestApplication) {
+// Served at /docs-json and written to docs/openapi.json by
+// scripts/openapi-export.ts: one builder, so they cannot diverge.
+export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
   const config = new DocumentBuilder()
-    .setTitle('API')
+    .setTitle('Nest template API')
+    .setDescription(
+      [
+        'Accounts and authentication (sign-up, sign-in, JWT access and refresh tokens, email verification, password reset) and health checks.',
+        '',
+        'Every route requires a bearer access token (`Authorization: Bearer <accessToken>`) unless it shows no lock. Errors share one body, `ErrorResponse`; `code`, when present, is stable for clients to branch on.',
+      ].join('\n'),
+    )
     .setVersion('1.0')
     .addBearerAuth()
     .build();
-  const documentFactory = () => {
-    const document = SwaggerModule.createDocument(app, config);
-    // setup() serves the document outside Nest's router: list its own route.
-    document.paths['/docs-json'] = {
-      get: {
-        summary: 'This OpenAPI document',
-        responses: { '200': { description: 'The OpenAPI document' } },
-      },
-    };
-    return document;
+  const document = SwaggerModule.createDocument(app, config);
+  // setup() serves the document outside Nest's router: list its own route.
+  document.paths['/docs-json'] = {
+    get: {
+      tags: ['docs'],
+      summary: 'This OpenAPI document',
+      responses: { '200': { description: 'The OpenAPI document' } },
+    },
   };
-  SwaggerModule.setup('docs', app, documentFactory, {
+  return document;
+}
+
+// Sorted keys, so regenerating gives reviewable diffs.
+export function serializeOpenApiDocument(document: OpenAPIObject): string {
+  return `${JSON.stringify(sortKeys(document), null, 2)}\n`;
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, sortKeys((value as Record<string, unknown>)[key])]),
+  );
+}
+
+export function setupOpenApi(app: INestApplication) {
+  SwaggerModule.setup('docs', app, () => createOpenApiDocument(app), {
     jsonDocumentUrl: 'docs-json',
   });
 }

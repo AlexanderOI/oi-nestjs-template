@@ -75,6 +75,23 @@ Inject the database in any provider with `@InjectDrizzle() private readonly db: 
 
 Queues use Redis at `REDIS_URL` (`redis://localhost:6379` by default; `bun run db:up` starts it). Auth emails are sent from the `mail` queue with retries. Workers run in the API process while `QUEUE_WORKERS=true` (default); set it to `false` for API-only instances and run worker instances with it `true`. `/ready` checks Redis too. The e2e tests need no Redis: queues are in-memory fakes; `bun run test:smoke` checks the queues against the real Redis. In production Redis must require a password (in `REDIS_URL`, `rediss://` for TLS) and not be publicly reachable: mail jobs hold links with live tokens. See `AGENTS.md` (Queues) to add a queue.
 
+## API docs (OpenAPI)
+
+- `/docs`: Swagger UI; `/docs-json`: the OpenAPI document. Served everywhere except `NODE_ENV=production`, where `SWAGGER_ENABLED=true` turns them on.
+- `docs/openapi.json`: the same document, committed, for clients and reviews. It is generated, never edited by hand.
+
+Regenerate it after changing a route, a DTO or a response, and commit it with the change:
+
+```bash
+# builds (nest build, so the Swagger plugin adds the DTO schemas), then writes docs/openapi.json
+$ bun run openapi:export
+
+# exits 1 when docs/openapi.json is out of date, 0 when it is current; writes nothing
+$ bun run openapi:check   # or: bun run openapi:export -- --check
+```
+
+The export needs no PostgreSQL, Redis, SMTP or `.env`: it builds the app's module graph without starting any provider, and uses placeholders for the required variables that are not set. The script never reads `.env`, but `bun run` loads it into the environment by default: `bun --no-env-file run openapi:export` keeps it out. `/docs-json` and the export use the same builder (`createOpenApiDocument()` in `src/platform/openapi/openapi.ts`). `bun run test:e2e` fails when `docs/openapi.json` no longer lists the same routes, tags, summaries, status codes and bearer auth as the app.
+
 ## Compile and run the project
 
 ```bash

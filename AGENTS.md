@@ -108,7 +108,16 @@ Every error answers the same body, built by the global `AllExceptionsFilter` (`s
 
 `@nestjs/swagger`, set up by `setupOpenApi()` (`src/platform/openapi/openapi.ts`) from `configureApp()`: Swagger UI at `/docs`, the document at `/docs-json`, with bearer auth. On everywhere except `NODE_ENV=production`, where `SWAGGER_ENABLED=true` turns it on. Both are served outside Nest's router, so they need no `@Public()` and no token.
 
-The Swagger CLI plugin (`nest-cli.json`) reads DTO types and class-validator rules at `nest build`, so DTOs need no `@ApiProperty()`. Vitest doesn't run the plugin: in tests the document lists the routes but not the DTO schemas. Add `@ApiBearerAuth()`, `@ApiOkResponse()` and the like only where the inferred document isn't enough.
+The Swagger CLI plugin (`nest-cli.json`) reads DTO types and class-validator rules at `nest build` in `*.dto.ts` files, so DTOs need no `@ApiProperty()` (add one only for what types can't say: a format, an enum, a union, a description). Vitest doesn't run the plugin: in tests the document lists the routes but not the DTO schemas. A `PickType()`/`OmitType()` DTO imports them from `@nestjs/swagger`, not `@nestjs/mapped-types`, or the document loses its fields.
+
+Every endpoint is documented; a new one gets:
+
+- its controller's tag (`@ApiTags('<feature>')`) and `@ApiOperation({ summary })`, plus a `description` only for what isn't obvious (rate limits, env flags, what a 202 means, which tokens stop working);
+- its success response with the status it really answers and a response class for the body (`@ApiOkResponse({ type: NoteResponseDto })`, a `*-response.dto.ts` in the module's `dto/`, mirroring what the service returns; annotate the handler's return type with it so the compiler checks it), or `@ApiNoContentResponse()` / `@ApiAcceptedResponse()`;
+- its error responses as the route really answers them, with `@ApiErrorResponse(status, description)` (`#/platform/openapi/api-error-response`, the `ErrorResponse` body): 400 when it validates a body, 401 when it needs a token, 403/404/409 from its rules, 429 (every route not under `@SkipThrottle()`);
+- `@ApiBearerAuth()` when it requires a token (not on `@Public()` routes).
+
+`createOpenApiDocument()` (`src/platform/openapi/openapi.ts`) builds the document for both `/docs-json` and `docs/openapi.json`. That file is committed and generated, never edited by hand: `bun run openapi:export` (it runs `nest build`, then `node scripts/openapi-export.ts`: bun doesn't resolve the `#/*` imports of `dist/`) regenerates it without a database, Redis or `.env`; commit it with the change. `bun run openapi:check` (or `openapi:export -- --check`) exits 1 when it is stale, and `test/openapi.e2e-spec.ts` fails when it no longer lists the app's routes, tags, summaries, status codes and bearer auth.
 
 ### Authentication
 
