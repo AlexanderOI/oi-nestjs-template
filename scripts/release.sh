@@ -2,6 +2,7 @@
 # Release step, run once per deploy before the new app starts (docker-compose.prod.yml).
 # Migrates, then creates the first admin when ADMIN_EMAIL is set. Any failure exits non-zero,
 # so the new app version does not start.
+# Every step must be idempotent: scripts/deploy.sh runs it twice per deploy (run --rm, then up).
 set -eu
 
 bun run db:migrate
