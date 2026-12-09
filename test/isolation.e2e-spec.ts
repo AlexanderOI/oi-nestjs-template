@@ -24,9 +24,9 @@ import { createTestApp } from './support/test-app.js';
 // companies S9: two companies, A and B, each with an Admin, a member with a
 // custom role and a pending invitation. Every endpoint that exists today is
 // probed across the boundary: none lists, reads or changes the other
-// company's data. There is no public route to invite yet (users-roles-crud),
-// so invitations go through InvitationService.invite(), the module's
-// exported entry point.
+// company's data. The setup invites through InvitationService.invite(), the
+// module's exported entry point; the HTTP route (POST /users) is probed in
+// the users block.
 describe('Company isolation (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
@@ -217,6 +217,20 @@ describe('Company isolation (e2e)', () => {
         ['PATCH /roles/:own', (u, c) =>
           auth(http().patch(`/roles/${a.role.id}`), u, c).send({ name: 'Probe' })],
         ['DELETE /roles/:own', (u, c) => auth(http().delete(`/roles/${a.role.id}`), u, c)],
+        ['GET /users', (u, c) => auth(http().get('/users'), u, c)],
+        ['GET /users/:other', (u, c) => auth(http().get(`/users/${b.member.id}`), u, c)],
+        ['POST /users', (u, c) =>
+          auth(http().post('/users'), u, c).send({ email: 'probe@example.com', roleIds: [] })],
+        ['POST /users/:other/invitation', (u, c) =>
+          auth(http().post(`/users/${b.member.id}/invitation`), u, c)],
+        ['PUT /users/:other/roles', (u, c) =>
+          auth(http().put(`/users/${b.member.id}/roles`), u, c).send({ roleIds: [] })],
+        ['POST /users/:other/deactivate', (u, c) =>
+          auth(http().post(`/users/${b.member.id}/deactivate`), u, c)],
+        ['POST /users/:other/reactivate', (u, c) =>
+          auth(http().post(`/users/${b.member.id}/reactivate`), u, c)],
+        ['POST /users/:other/password-reset', (u, c) =>
+          auth(http().post(`/users/${b.member.id}/password-reset`), u, c)],
       ];
       const before = await rows();
       const companyB = await company(b.company.id);
@@ -342,6 +356,97 @@ describe('Company isolation (e2e)', () => {
         permissions: ['roles.view'],
         holders: 2,
       });
+    });
+  });
+
+  // users-roles-crud S8: the members routes only ever see the header's company.
+  describe('users', () => {
+    const memberState = async (companyId: string, userId: string) => ({
+      status: await membership(companyId, userId),
+      roles: (
+        await db
+          .select({ roleId: membershipRoles.roleId })
+          .from(membershipRoles)
+          .where(
+            and(eq(membershipRoles.companyId, companyId), eq(membershipRoles.userId, userId)),
+          )
+      ).map((row) => row.roleId),
+    });
+
+    it("lists only the header company's members", async () => {
+      const ids = async (user: SignedUpUser, companyId: string) =>
+        ((await auth(http().get('/users?limit=100'), user, companyId).expect(200)).body.items as {
+          userId: string;
+        }[]).map((m) => m.userId);
+
+      const inA = await ids(a.admin, a.company.id);
+      expect(inA).toEqual(expect.arrayContaining([a.admin.id, a.member.id, both.id]));
+      expect(inA).not.toContain(b.member.id);
+      expect(inA).not.toContain(b.admin.id);
+      // role_a grants users.view in A; role_b does not in B.
+      expect(await ids(both, a.company.id)).not.toContain(b.member.id);
+      await auth(http().get('/users'), both, b.company.id).expect(403);
+    });
+
+    it("answers B's members under A's header like unknown ids, for A's Admin and the platform admin, changing nothing", async () => {
+      const root = await platformAdmin();
+      const before = await rows();
+      const memberB = await memberState(b.company.id, b.member.id);
+      const adminB = await memberState(b.company.id, b.admin.id);
+      const sent = mailbox.mails.length;
+      const routes = (id: string) => [
+        (u: SignedUpUser) => auth(http().get(`/users/${id}`), u, a.company.id),
+        (u: SignedUpUser) => auth(http().post(`/users/${id}/invitation`), u, a.company.id),
+        (u: SignedUpUser) =>
+          auth(http().put(`/users/${id}/roles`), u, a.company.id).send({ roleIds: [] }),
+        (u: SignedUpUser) => auth(http().post(`/users/${id}/deactivate`), u, a.company.id),
+        (u: SignedUpUser) => auth(http().post(`/users/${id}/reactivate`), u, a.company.id),
+        (u: SignedUpUser) => auth(http().post(`/users/${id}/password-reset`), u, a.company.id),
+      ];
+
+      for (const user of [a.admin, root]) {
+        const unknown = routes('00000000-0000-4000-8000-000000000001');
+        for (const id of [b.member.id, b.admin.id]) {
+          const probes = routes(id);
+          for (const [i, probe] of probes.entries()) {
+            const res = await probe(user).expect(404);
+            expect(res.text).toBe((await unknown[i](user)).text);
+          }
+        }
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(mailbox.mails).toHaveLength(sent);
+      expect(await rows()).toEqual(before);
+      expect(await memberState(b.company.id, b.member.id)).toEqual(memberB);
+      expect(await memberState(b.company.id, b.admin.id)).toEqual(adminB);
+      expect(memberB).toEqual({ status: 'active', roles: [b.role.id] });
+    });
+
+    it("refuses B's role ids when inviting to A or setting roles in A, changing nothing", async () => {
+      const before = await rows();
+      const memberA = await memberState(a.company.id, a.member.id);
+      const INVALID_ROLES = {
+        statusCode: 400,
+        error: 'Bad Request',
+        message: 'Every role must belong to the company',
+        code: 'invalid_roles',
+      };
+
+      for (const roleIds of [[b.role.id], [a.role.id, b.role.id]]) {
+        const invited = await auth(http().post('/users'), a.admin, a.company.id)
+          .send({ email: 'cross_http@example.com', roleIds })
+          .expect(400);
+        expect(invited.body).toEqual(INVALID_ROLES);
+        const put = await auth(http().put(`/users/${a.member.id}/roles`), a.admin, a.company.id)
+          .send({ roleIds })
+          .expect(400);
+        expect(put.body).toEqual(INVALID_ROLES);
+      }
+
+      expect(await rows()).toEqual(before);
+      expect(await memberState(a.company.id, a.member.id)).toEqual(memberA);
+      mailbox.assertNotSent({ to: 'cross_http@example.com' });
     });
   });
 

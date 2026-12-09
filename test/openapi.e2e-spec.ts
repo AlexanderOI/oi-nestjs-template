@@ -141,6 +141,38 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     statuses: ['204', '400', '401', '403', '404', '429'],
     bearer: true,
   },
+  'get /users': {
+    statuses: ['200', '400', '401', '403', '429'],
+    bearer: true,
+  },
+  'post /users': {
+    statuses: ['201', '400', '401', '403', '409', '429'],
+    bearer: true,
+  },
+  'get /users/{userId}': {
+    statuses: ['200', '400', '401', '403', '404', '429'],
+    bearer: true,
+  },
+  'post /users/{userId}/invitation': {
+    statuses: ['200', '400', '401', '403', '404', '409', '429'],
+    bearer: true,
+  },
+  'put /users/{userId}/roles': {
+    statuses: ['200', '400', '401', '403', '404', '409', '429'],
+    bearer: true,
+  },
+  'post /users/{userId}/deactivate': {
+    statuses: ['200', '400', '401', '403', '404', '409', '429'],
+    bearer: true,
+  },
+  'post /users/{userId}/reactivate': {
+    statuses: ['200', '400', '401', '403', '404', '409', '429'],
+    bearer: true,
+  },
+  'post /users/{userId}/password-reset': {
+    statuses: ['202', '400', '401', '403', '404', '409', '429'],
+    bearer: true,
+  },
   'get /health': { statuses: ['200', '503'], bearer: false },
   'get /ready': { statuses: ['200', '503'], bearer: false },
 };
@@ -203,7 +235,9 @@ describe('OpenAPI document (e2e)', () => {
                 ? 'roles'
                 : key.endsWith(' /permissions')
                   ? 'permissions'
-                  : 'health';
+                  : / \/users/.test(key)
+                    ? 'users'
+                    : 'health';
       expect({ key, tags }).toEqual({ key, tags: [tag] });
       expect(summary, key).toMatch(/\S/);
     }
@@ -224,7 +258,7 @@ describe('OpenAPI document (e2e)', () => {
     ]);
 
     for (const [path, item] of Object.entries(live.paths)) {
-      if (!/^\/(auth|companies|me|invitations|roles|permissions)\//.test(`${path}/`)) {
+      if (!/^\/(auth|companies|me|invitations|roles|permissions|users)\//.test(`${path}/`)) {
         continue;
       }
       for (const op of Object.values(item)) {
@@ -280,8 +314,8 @@ describe('OpenAPI document (e2e)', () => {
     );
   });
 
-  // users-roles-crud S1/S2: every roles route works in the active company.
-  it('documents the required X-Company-Id header on the roles and permissions routes', () => {
+  // users-roles-crud S1/S2/S4: every roles and users route works in the active company.
+  it('documents the required X-Company-Id header on the roles, permissions and users routes', () => {
     for (const [path, method] of [
       ['/permissions', 'get'],
       ['/roles', 'get'],
@@ -289,6 +323,14 @@ describe('OpenAPI document (e2e)', () => {
       ['/roles/{id}', 'get'],
       ['/roles/{id}', 'patch'],
       ['/roles/{id}', 'delete'],
+      ['/users', 'get'],
+      ['/users', 'post'],
+      ['/users/{userId}', 'get'],
+      ['/users/{userId}/invitation', 'post'],
+      ['/users/{userId}/roles', 'put'],
+      ['/users/{userId}/deactivate', 'post'],
+      ['/users/{userId}/reactivate', 'post'],
+      ['/users/{userId}/password-reset', 'post'],
     ] as const) {
       const op = live.paths[path][method] as Operation & {
         parameters?: { name: string; in: string; required?: boolean }[];
