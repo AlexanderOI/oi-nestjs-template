@@ -73,14 +73,15 @@ Inject the database in any provider with `@InjectDrizzle() private readonly db: 
 
 ## Companies and invitations
 
-One account per person, members of any number of companies with different roles in each. Company-scoped requests send the company id in the `X-Company-Id` header.
+One account per person, members of any number of companies with different roles in each. Company-scoped requests send the company id in the `X-Company-Id` header: without it they answer 400 `company_required` (`invalid_company_id` when it is not a UUID), and 403 `not_a_member` when the caller has no active membership there (the same for an unknown company) or `company_inactive` when the company is deactivated. `GET /auth/me` with the header returns the roles and permissions in that company. A company never sees another's data: `test/isolation.e2e-spec.ts` checks every route.
 
 - `POST /auth/sign-up` also creates the user's personal company, named after the username, with the user as its Admin. `SIGNUP_ENABLED=false` turns sign-up off (403 `signup_disabled`).
 - `GET /me/companies`: the caller's active memberships in active companies, with role names (no header needed).
 - `POST /companies` `{ name, slug? }`: any signed-in user creates a company and becomes its Admin, up to `MAX_COMPANIES_PER_USER` (default 10, the personal one included; 403 `company_limit_reached`). A slug is 3-50 lowercase letters, digits and inner hyphens, derived from the name when absent; a taken one is 409 `slug_taken`. The platform admin has no limit and may send `adminEmail` to invite that email as the Admin instead of joining.
 - `PATCH /companies/:id` renames it (`company.edit`, with `X-Company-Id` equal to `:id`).
 - Platform admin only: `GET /companies` (paginated with `after`), `GET /companies/:id`, `POST /companies/:id/deactivate` (members lose access at once) and `/reactivate`.
-- Invitations: the invited email gets a single-use link valid 72 h (`APP_URL/accept-invitation?token=...`); a newer invitation replaces it. The client posts the token to `POST /invitations/accept`: a new email also sends `password` (and optionally `username`) and gets a verified account and a token pair; an existing account must send its bearer token and only joins the company. An unknown, used, expired or replaced link is 400 `invalid_invitation`.
+- Invitations: there is no invite route yet; other modules call `InvitationService.invite(companyId, email, invitedBy, roleIds?)` (roles must belong to the company), and the platform admin's `adminEmail` uses it. The invited email gets a single-use link valid 72 h (`APP_URL/accept-invitation?token=...`); a newer invitation replaces it. The client posts the token to `POST /invitations/accept`: a new email also sends `password` (and optionally `username`) and gets a verified account and a token pair; an existing account must send its bearer token and only joins the company. An unknown, used, expired or replaced link, or one of a deactivated company, is 400 `invalid_invitation`. A link only ever joins the company that sent it.
+- Environment: `SIGNUP_ENABLED` (default `true`), `MAX_COMPANIES_PER_USER` (default `10`), `APP_URL` (base of the invitation link).
 
 ## Background jobs (BullMQ + Redis)
 

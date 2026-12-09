@@ -1,62 +1,38 @@
 import type { INestApplication } from '@nestjs/common';
 import type { InMemoryMailTransport } from '@nestjs/mail';
 import { and, count, eq } from 'drizzle-orm';
-import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { InvitationService } from '#/modules/company/invitation.service';
 import {
   companies,
   invitations,
-  membershipRoles,
   memberships,
   roles,
   users,
 } from '#/schema';
+import { e2eHelpers, type TestApp } from './support/e2e-helpers.js';
 import { createTestApp } from './support/test-app.js';
 
 // companies S8: invitations, and the first Admin of a company the platform
 // admin creates for someone (S6).
 describe('Invitations (e2e)', () => {
   let app: INestApplication<App>;
-  let db: Awaited<ReturnType<typeof createTestApp>>['db'];
+  let db: TestApp['db'];
   let mailbox: InMemoryMailTransport;
-  let queues: Awaited<ReturnType<typeof createTestApp>>['queues'];
+  let queues: TestApp['queues'];
   let close: () => Promise<void>;
+  // Numbers the emails and company names of this spec.
   let seq = 0;
+  const { http, signUp, platformAdmin, rows } = e2eHelpers(() => ({
+    app,
+    db,
+  }));
 
   beforeAll(async () => {
     ({ app, db, mailbox, queues, close } = await createTestApp());
   });
 
   afterAll(() => close());
-
-  const http = () => request(app.getHttpServer());
-
-  const signUp = async (username = `user_${++seq}`) => {
-    const email = `${username}@example.com`;
-    const created = await http()
-      .post('/auth/sign-up')
-      .send({ email, username, name: username, password: 'secret-123' })
-      .expect(201);
-    const { body } = await http()
-      .post('/auth/sign-in')
-      .send({ email, password: 'secret-123' })
-      .expect(200);
-    return {
-      id: created.body.id as string,
-      email,
-      token: body.accessToken as string,
-    };
-  };
-
-  const platformAdmin = async () => {
-    const admin = await signUp();
-    await db
-      .update(users)
-      .set({ isPlatformAdmin: true })
-      .where(eq(users.id, admin.id));
-    return admin;
-  };
 
   // The token from the latest invitation email to `to`.
   const invitationToken = (to: string) => {
@@ -81,15 +57,6 @@ describe('Invitations (e2e)', () => {
       .expect(201);
     return { admin, companyId: body.id as string };
   };
-
-  const rows = async () => ({
-    users: (await db.select({ n: count() }).from(users))[0].n,
-    companies: (await db.select({ n: count() }).from(companies))[0].n,
-    memberships: (await db.select({ n: count() }).from(memberships))[0].n,
-    membershipRoles: (await db.select({ n: count() }).from(membershipRoles))[0]
-      .n,
-    invitations: (await db.select({ n: count() }).from(invitations))[0].n,
-  });
 
   const INVALID = {
     statusCode: 400,

@@ -61,6 +61,8 @@ scripts/                   one-off CLI scripts (bun scripts/<name>.ts)
 test/
   *.e2e-spec.ts            e2e tests through HTTP (Supertest)
   support/test-app.ts      createTestApp(): real AppModule on in-memory PGlite, emails in `mailbox`, queues as in-memory fakes (no Redis)
+  support/e2e-helpers.ts   e2eHelpers(): signUp, platformAdmin, rows (table counts) shared by the e2e specs
+  isolation.e2e-spec.ts    two companies: no route lists, reads or changes the other's data
   unit/                    *.spec.ts, mirroring src/ (unit/platform/..., unit/modules/...)
 ```
 
@@ -164,6 +166,17 @@ Roles are rows in `roles` and belong to a company (`roles.company_id`, names uni
 Invitations: `InvitationService.invite(companyId, email, invitedBy, roleIds?)` is the entry point for other modules. It stores only the SHA-256 hash of a random token (72 h), replaces the pending invitation of the same company and email (its link stops working; a unique partial index on `(company_id, email) WHERE accepted_at IS NULL` keeps one per pair even under concurrent invites, and emails are stored lowercased), gives an existing account an `invited` membership, keeps the role ids on the invitation (granted on acceptance, those still in the company), and queues the `invitation` email with a `jobId` hashed from the link. `POST /invitations/accept` (optional bearer token, 10 per minute) checks the token first: unknown, used, expired, replaced, or of a deactivated company is the same 400 `invalid_invitation`. A new email needs `password` (400 `password_required`) and gets a verified account, no personal company, and a token pair; an existing account must be signed in as that email (401 `sign_in_required`, 403 `invitation_email_mismatch`) and only gets its membership activated. The claim is one conditional `UPDATE ... WHERE accepted_at IS NULL AND expires_at > now()` in the acceptance transaction, so a token is used once.
 
 The first admin is created by a script, never by a migration: `ADMIN_EMAIL=<email> [ADMIN_NAME=<name>] [ADMIN_USERNAME=<username>] bun run admin:create` (`scripts/admin-create.ts`, reads `DATABASE_URL`). `ADMIN_NAME` defaults to `Admin`, `ADMIN_USERNAME` to the part of the email before `@`; both follow the sign-up rules (username `^[a-z0-9_]{3,30}$`, name up to 100 characters), so an email like `ana.lopez@...` needs `ADMIN_USERNAME`. It creates a verified platform admin (`is_platform_admin`) and prints a generated password once, to change with `POST /auth/change-password`; for an existing email whose address is verified it only sets `is_platform_admin` (an unverified one is refused: anyone may sign up with that email first), leaving the password and the rest of the account as they are. It needs the migrated `users.is_platform_admin` column, so on deploy run `bun run db:migrate` first, then `ADMIN_EMAIL=... bun run admin:create`. These variables are read only by the script, not declared in `env.validation.ts`.
+
+### Scoping a module by company
+
+Almost every business table belongs to a company. To add one (say `invoices`):
+
+1. The table has `companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' })`. A table that points at another company-owned row carries `company_id` in that foreign key too (a composite key to a `unique(id, company_id)`), as `membership_roles` does with `roles` and `memberships`: the database then refuses a row that mixes two companies.
+2. Every repository method that reads or writes company-owned rows takes `companyId` as a required argument (never optional, never read from a request) and filters on it, writes and lookups by id included: `findById(companyId, id)`, not `findById(id)`. The exceptions are deliberate and few: `RoleRepository.memberCompanies(userId)` (the caller's own memberships), `InvitationRepository.findPending(tokenHash)` (the token tells which company), and the platform admin's cross-company listing.
+3. Routes use company permissions (`COMPANY_PERMISSIONS`, `@RequirePermission('invoices.view')`), so the client sends `X-Company-Id` and the service passes `user.companyId` (never a body or query field) to the repository. When the path names a company too, compare it with `user.companyId` (as `PATCH /companies/:id` does, 403 `company_mismatch`).
+4. Cover it in `test/isolation.e2e-spec.ts` (or a spec built the same way): two companies A and B, each with an Admin, a member with a custom role and data of its own; for every new route assert that A's users with `X-Company-Id` B get the same 403 `not_a_member` as for an unknown company, that A's ids in B's routes answer 404, and that row counts and B's rows are unchanged afterwards. The shared `e2eHelpers()` (`test/support/e2e-helpers.ts`) gives `signUp`, `platformAdmin` and `rows`.
+
+Companies come from sign-up (off with `SIGNUP_ENABLED=false`) and `POST /companies` (up to `MAX_COMPANIES_PER_USER`). Members join through `InvitationService.invite(companyId, email, invitedBy, roleIds?)`, which refuses roles of another company (400 `invalid_roles`); never insert memberships from another module.
 
 ### Sending email
 

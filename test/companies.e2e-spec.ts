@@ -1,56 +1,31 @@
 import type { INestApplication } from '@nestjs/common';
-import { count, eq } from 'drizzle-orm';
-import request from 'supertest';
+import { asc, count, eq } from 'drizzle-orm';
+import type request from 'supertest';
 import type { App } from 'supertest/types.js';
-import {
-  companies,
-  invitations,
-  membershipRoles,
-  memberships,
-  roles,
-  users,
-} from '#/schema';
+import { companies, membershipRoles, memberships, roles, users } from '#/schema';
 import { CompanyService } from '#/modules/company/company.service';
+import { EnvironmentVariables } from '#/platform/config/env.validation';
+import { e2eHelpers, type TestApp } from './support/e2e-helpers.js';
 import { createTestApp } from './support/test-app.js';
+
+// The default MAX_COMPANIES_PER_USER: the e2e environment does not set it.
+const MAX_COMPANIES = new EnvironmentVariables().MAX_COMPANIES_PER_USER;
 
 // companies S5 (sign-up company), S6 (create companies) and S7 (manage).
 describe('Companies (e2e)', () => {
   let app: INestApplication<App>;
-  let db: Awaited<ReturnType<typeof createTestApp>>['db'];
+  let db: TestApp['db'];
   let close: () => Promise<void>;
-  let seq = 0;
+  const { http, signUp, makePlatformAdmin, rows } = e2eHelpers(() => ({
+    app,
+    db,
+  }));
 
   beforeAll(async () => {
     ({ app, db, close } = await createTestApp());
   });
 
   afterAll(() => close());
-
-  const http = () => request(app.getHttpServer());
-
-  const signUp = async (username = `user_${++seq}`) => {
-    const email = `${username}@example.com`;
-    const created = await http()
-      .post('/auth/sign-up')
-      .send({ email, username, name: username, password: 'secret-123' })
-      .expect(201);
-    const { body } = await http()
-      .post('/auth/sign-in')
-      .send({ email, password: 'secret-123' })
-      .expect(200);
-    return {
-      id: created.body.id as string,
-      username,
-      email,
-      token: body.accessToken as string,
-    };
-  };
-
-  const makePlatformAdmin = (userId: string) =>
-    db
-      .update(users)
-      .set({ isPlatformAdmin: true })
-      .where(eq(users.id, userId));
 
   const myCompanies = (token: string) =>
     http().get('/me/companies').set('Authorization', `Bearer ${token}`);
@@ -60,16 +35,6 @@ describe('Companies (e2e)', () => {
       .post('/companies')
       .set('Authorization', `Bearer ${token}`)
       .send(body);
-
-  const rows = async () => ({
-    users: (await db.select({ n: count() }).from(users))[0].n,
-    companies: (await db.select({ n: count() }).from(companies))[0].n,
-    memberships: (await db.select({ n: count() }).from(memberships))[0].n,
-    roles: (await db.select({ n: count() }).from(roles))[0].n,
-    membershipRoles: (await db.select({ n: count() }).from(membershipRoles))[0]
-      .n,
-    invitations: (await db.select({ n: count() }).from(invitations))[0].n,
-  });
 
   describe('S5: sign-up creates a personal company', () => {
     it('creates the company, its system Admin role and an active Admin membership', async () => {
@@ -194,10 +159,18 @@ describe('Companies (e2e)', () => {
       expect(await rows()).toEqual(before);
     });
 
-    it('does not rename the company when nothing renames it (independent of the username)', async () => {
+    it('keeps the company name when the username changes afterwards', async () => {
       const dan = await signUp('dan_co');
+      // No route changes a username yet: change it in the database.
+      await db
+        .update(users)
+        .set({ username: 'dan_renamed' })
+        .where(eq(users.id, dan.id));
+
       const { body } = await myCompanies(dan.token).expect(200);
-      expect(body[0].name).toBe('dan_co');
+      expect(body).toEqual([
+        expect.objectContaining({ name: 'dan_co', slug: 'dan-co' }),
+      ]);
     });
   });
 
@@ -280,9 +253,10 @@ describe('Companies (e2e)', () => {
       await http().post('/companies').send({ name: 'x' }).expect(401);
     });
 
-    it('counts the personal company and refuses the 11th with 403 company_limit_reached', async () => {
+    it('counts the personal company and refuses one past MAX_COMPANIES_PER_USER with 403 company_limit_reached', async () => {
       const user = await signUp();
-      for (let i = 1; i <= 9; i++) {
+      // The personal company is the first.
+      for (let i = 1; i < MAX_COMPANIES; i++) {
         await createCompany(user.token, { name: `Limit ${user.username} ${i}` })
           .expect(201);
       }
@@ -303,7 +277,8 @@ describe('Companies (e2e)', () => {
 
     it('does not exceed the limit with concurrent creates', async () => {
       const user = await signUp();
-      for (let i = 1; i <= 8; i++) {
+      // The personal company plus these leave room for exactly one more.
+      for (let i = 1; i <= MAX_COMPANIES - 2; i++) {
         await createCompany(user.token, { name: `Race ${user.username} ${i}` })
           .expect(201);
       }
@@ -321,13 +296,13 @@ describe('Companies (e2e)', () => {
         .select({ n: count() })
         .from(companies)
         .where(eq(companies.createdBy, user.id));
-      expect(n).toBe(10);
+      expect(n).toBe(MAX_COMPANIES);
     });
 
     it('lets the platform admin create past the limit', async () => {
       const admin = await signUp();
       await makePlatformAdmin(admin.id);
-      for (let i = 1; i <= 11; i++) {
+      for (let i = 1; i <= MAX_COMPANIES + 1; i++) {
         await createCompany(admin.token, {
           name: `Platform ${admin.username} ${i}`,
         }).expect(201);
@@ -511,13 +486,25 @@ describe('Companies (e2e)', () => {
       const auth = (req: request.Test) =>
         req.set('Authorization', `Bearer ${admin.token}`);
 
+      // The documented contract: ordered by id, `nextCursor` is the id of the
+      // page's last item and `after` resumes right after it.
+      const byId = (
+        await db
+          .select({ id: companies.id })
+          .from(companies)
+          .orderBy(asc(companies.id))
+      ).map((c) => c.id);
       const page = await auth(http().get('/companies?limit=2')).expect(200);
-      expect(page.body.items).toHaveLength(2);
-      expect(page.body.nextCursor).toEqual(expect.any(String));
+      expect(page.body.items.map((c: { id: string }) => c.id)).toEqual(
+        byId.slice(0, 2),
+      );
+      expect(page.body.nextCursor).toBe(byId[1]);
       const next = await auth(
         http().get(`/companies?limit=2&after=${page.body.nextCursor}`),
       ).expect(200);
-      expect(next.body.items[0].id > page.body.items[1].id).toBe(true);
+      expect(next.body.items.map((c: { id: string }) => c.id)).toEqual(
+        byId.slice(2, 4),
+      );
 
       const all: string[] = [];
       let after: string | null = null;
@@ -532,6 +519,7 @@ describe('Companies (e2e)', () => {
         all.push(...body.items.map((c) => c.id));
         after = body.nextCursor;
       } while (after);
+      expect(all).toEqual(byId);
       expect(all).toContain(companyId);
 
       const one = await auth(http().get(`/companies/${companyId}`)).expect(200);

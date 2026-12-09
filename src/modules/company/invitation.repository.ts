@@ -56,7 +56,10 @@ export class InvitationRepository {
     return row;
   }
 
-  /** Pending, not expired, in an active company; null otherwise. */
+  /**
+   * Pending, not expired, in an active company; null otherwise. By token
+   * alone: the token is what tells the caller its company.
+   */
   async findPending(tokenHash: string): Promise<PendingInvitation | null> {
     const [row] = await this.db
       .select({
@@ -74,13 +77,18 @@ export class InvitationRepository {
   }
 
   // One conditional UPDATE: of concurrent claims, only one gets the row.
-  async claim(tokenHash: string, tx: Transaction): Promise<boolean> {
+  async claim(
+    companyId: string,
+    tokenHash: string,
+    tx: Transaction,
+  ): Promise<boolean> {
     const claimed = await tx
       .update(invitations)
       .set({ acceptedAt: sql`now()` })
       .where(
         and(
           pending(tokenHash),
+          eq(invitations.companyId, companyId),
           exists(
             tx
               .select({ id: companies.id })

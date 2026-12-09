@@ -214,7 +214,12 @@ export class InvitationService {
       });
     }
     await this.db.transaction(async (tx) => {
-      if (!(await this.invitations.claim(tokenHash, tx))) {
+      const claimed = await this.invitations.claim(
+        invitation.companyId,
+        tokenHash,
+        tx,
+      );
+      if (!claimed) {
         throw invalidInvitation();
       }
       await this.join(invitation, userId, tx);
@@ -247,7 +252,12 @@ export class InvitationService {
         : nextFreeUsername(base, await this.users.usernamesStartingWith(base));
       try {
         const created = await this.db.transaction(async (tx) => {
-          if (!(await this.invitations.claim(tokenHash, tx))) {
+          const claimed = await this.invitations.claim(
+            invitation.companyId,
+            tokenHash,
+            tx,
+          );
+          if (!claimed) {
             throw invalidInvitation();
           }
           const user = await this.users.createIfAbsent(

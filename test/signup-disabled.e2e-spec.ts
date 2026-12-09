@@ -6,6 +6,10 @@ import { companies, users } from '#/schema';
 import { createTestApp } from './support/test-app.js';
 
 // AppModule validates the environment on import: vi.hoisted sets it first.
+// createTestApp() can only replace providers, not this validated config, so
+// the variable is set here. It is safe: Vitest isolates every test file (its
+// own fork, the default `isolate: true`), so no other spec sees it, and
+// afterAll restores it anyway.
 const previous = vi.hoisted(() => {
   const value = process.env.SIGNUP_ENABLED;
   process.env.SIGNUP_ENABLED = 'false';

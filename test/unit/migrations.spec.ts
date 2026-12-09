@@ -13,7 +13,9 @@ const LAST_BEFORE_COMPANIES = '20261206000918_add_roles';
 // Upgrading a database that already ran the old migrations: the global admin
 // role becomes the platform admin flag, and the global roles, which belong to
 // no company, are removed before roles.company_id becomes required.
-describe('migrations: upgrade to companies', () => {
+// Each test replays every migration on a fresh PGlite, the first one cold:
+// under a full parallel run that takes longer than the default 5 s.
+describe('migrations: upgrade to companies', { timeout: 30_000 }, () => {
   let client: PGlite;
   let oldMigrations: string;
 

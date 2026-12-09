@@ -1,0 +1,397 @@
+import type { INestApplication } from '@nestjs/common';
+import type { InMemoryMailTransport } from '@nestjs/mail';
+import { and, eq } from 'drizzle-orm';
+import type request from 'supertest';
+import type { App } from 'supertest/types.js';
+import { InvitationService } from '#/modules/company/invitation.service';
+import {
+  companies,
+  invitations,
+  membershipRoles,
+  memberships,
+  rolePermissions,
+  roles,
+} from '#/schema';
+import {
+  e2eHelpers,
+  PASSWORD,
+  type SignedUpUser,
+  type TestApp,
+} from './support/e2e-helpers.js';
+import { createTestApp } from './support/test-app.js';
+
+// companies S9: two companies, A and B, each with an Admin, a member with a
+// custom role and a pending invitation. Every endpoint that exists today is
+// probed across the boundary: none lists, reads or changes the other
+// company's data. There is no public route to invite yet (users-roles-crud),
+// so invitations go through InvitationService.invite(), the module's
+// exported entry point.
+describe('Company isolation (e2e)', () => {
+  let app: INestApplication<App>;
+  let db: TestApp['db'];
+  let mailbox: InMemoryMailTransport;
+  let close: () => Promise<void>;
+  const { http, signUp, rows } = e2eHelpers(() => ({ app, db }));
+
+  const UNKNOWN_COMPANY = '00000000-0000-4000-8000-000000000000';
+  const NOT_A_MEMBER = {
+    statusCode: 403,
+    error: 'Forbidden',
+    message: 'You are not a member of this company',
+    code: 'not_a_member',
+  };
+
+  interface Side {
+    company: { id: string; name: string; slug: string };
+    admin: SignedUpUser;
+    member: SignedUpUser;
+    role: { id: string; name: string };
+    pendingEmail: string;
+  }
+  let a: Side;
+  let b: Side;
+  // Active in both companies, with a different role in each.
+  let both: SignedUpUser;
+
+  const auth = (req: request.Test, user: SignedUpUser, companyId?: string) => {
+    req.set('Authorization', `Bearer ${user.token}`);
+    return companyId ? req.set('X-Company-Id', companyId) : req;
+  };
+
+  const invitationToken = (to: string) => {
+    const mail = mailbox.filter({ to }).at(-1);
+    if (!mail) throw new Error(`No email to ${to}`);
+    return mail.link('/accept-invitation').searchParams.get('token')!;
+  };
+
+  const accept = (body: object, bearer?: SignedUpUser) => {
+    const req = http().post('/invitations/accept');
+    return (bearer ? auth(req, bearer) : req).send(body);
+  };
+
+  const invite = (companyId: string, email: string, by: string, ids: string[] = []) =>
+    app.get(InvitationService).invite(companyId, email, by, ids);
+
+  const company = async (id: string) =>
+    (
+      await db
+        .select({
+          name: companies.name,
+          slug: companies.slug,
+          active: companies.active,
+        })
+        .from(companies)
+        .where(eq(companies.id, id))
+    )[0];
+
+  const membership = async (companyId: string, userId: string) =>
+    (
+      await db
+        .select({ status: memberships.status })
+        .from(memberships)
+        .where(
+          and(
+            eq(memberships.companyId, companyId),
+            eq(memberships.userId, userId),
+          ),
+        )
+    )[0]?.status ?? null;
+
+  // A company created through POST /companies, a custom role in it (no roles
+  // route yet), a member who joined through an invitation with that role, and
+  // an invitation still pending.
+  const side = async (label: 'a' | 'b', permissions: string[]): Promise<Side> => {
+    const admin = await signUp(`admin_${label}`);
+    const { body } = await auth(http().post('/companies'), admin)
+      .send({ name: `Company ${label.toUpperCase()}`, slug: `company-${label}` })
+      .expect(201);
+    const [role] = await db
+      .insert(roles)
+      .values({ companyId: body.id, name: `role_${label}` })
+      .returning({ id: roles.id, name: roles.name });
+    if (permissions.length > 0) {
+      await db
+        .insert(rolePermissions)
+        .values(permissions.map((permission) => ({ roleId: role.id, permission })));
+    }
+    const member = await signUp(`member_${label}`);
+    await invite(body.id, member.email, admin.id, [role.id]);
+    await accept({ token: invitationToken(member.email) }, member).expect(200);
+    const pendingEmail = `pending_${label}@example.com`;
+    await invite(body.id, pendingEmail, admin.id, [role.id]);
+    return {
+      company: { id: body.id, name: body.name, slug: body.slug },
+      admin,
+      member,
+      role,
+      pendingEmail,
+    };
+  };
+
+  beforeAll(async () => {
+    ({ app, db, mailbox, close } = await createTestApp());
+    a = await side('a', ['users.view']);
+    b = await side('b', ['roles.view']);
+    both = await signUp('both_ab');
+    await invite(a.company.id, both.email, a.admin.id, [a.role.id]);
+    await accept({ token: invitationToken(both.email) }, both).expect(200);
+    await invite(b.company.id, both.email, b.admin.id, [b.role.id]);
+    await accept({ token: invitationToken(both.email) }, both).expect(200);
+  });
+
+  afterAll(() => close());
+
+  describe('GET /me/companies', () => {
+    it("lists only the caller's companies, with the roles it holds in each", async () => {
+      const ids = async (user: SignedUpUser) =>
+        ((await auth(http().get('/me/companies'), user).expect(200)).body as {
+          id: string;
+        }[]).map((c) => c.id);
+
+      // Admins also see their personal company, never the other side's.
+      expect(await ids(a.admin)).toContain(a.company.id);
+      expect(await ids(a.admin)).not.toContain(b.company.id);
+      expect(await ids(b.admin)).toContain(b.company.id);
+      expect(await ids(b.admin)).not.toContain(a.company.id);
+      expect(await ids(a.member)).not.toContain(b.company.id);
+      expect(await ids(b.member)).not.toContain(a.company.id);
+
+      const { body } = await auth(http().get('/me/companies'), both).expect(200);
+      const listed = body.filter((c: { id: string }) =>
+        [a.company.id, b.company.id].includes(c.id),
+      );
+      expect(listed).toEqual(
+        expect.arrayContaining([
+          { ...a.company, roles: ['role_a'], isAdmin: false },
+          { ...b.company, roles: ['role_b'], isAdmin: false },
+        ]),
+      );
+      expect(listed).toHaveLength(2);
+    });
+  });
+
+  describe('X-Company-Id', () => {
+    it("loads only that company's roles and permissions", async () => {
+      const me = async (companyId: string) =>
+        (await auth(http().get('/auth/me'), both, companyId).expect(200)).body;
+
+      expect(await me(a.company.id)).toMatchObject({
+        companyId: a.company.id,
+        roles: [a.role],
+        permissions: ['users.view'],
+      });
+      expect(await me(b.company.id)).toMatchObject({
+        companyId: b.company.id,
+        roles: [b.role],
+        permissions: ['roles.view'],
+      });
+    });
+
+    it("answers the other company exactly like an unknown one, on every authenticated route, changing nothing", async () => {
+      const probes: [string, (user: SignedUpUser, companyId: string) => request.Test][] = [
+        ['GET /auth/me', (u, c) => auth(http().get('/auth/me'), u, c)],
+        ['GET /me/companies', (u, c) => auth(http().get('/me/companies'), u, c)],
+        ['POST /companies', (u, c) => auth(http().post('/companies'), u, c).send({ name: 'Probe' })],
+        ['PATCH /companies/:own', (u, c) =>
+          auth(http().patch(`/companies/${a.company.id}`), u, c).send({ name: 'Probe' })],
+        ['PATCH /companies/:other', (u, c) =>
+          auth(http().patch(`/companies/${b.company.id}`), u, c).send({ name: 'Probe' })],
+        ['GET /companies', (u, c) => auth(http().get('/companies'), u, c)],
+        ['GET /companies/:other', (u, c) => auth(http().get(`/companies/${b.company.id}`), u, c)],
+        ['POST /companies/:other/deactivate', (u, c) =>
+          auth(http().post(`/companies/${b.company.id}/deactivate`), u, c)],
+        ['POST /companies/:other/reactivate', (u, c) =>
+          auth(http().post(`/companies/${b.company.id}/reactivate`), u, c)],
+        ['POST /auth/change-password', (u, c) =>
+          auth(http().post('/auth/change-password'), u, c).send({
+            currentPassword: PASSWORD,
+            newPassword: 'changed-123',
+          })],
+        ['POST /auth/sign-out-all', (u, c) => auth(http().post('/auth/sign-out-all'), u, c)],
+        ['POST /auth/verify-email/resend', (u, c) =>
+          auth(http().post('/auth/verify-email/resend'), u, c)],
+      ];
+      const before = await rows();
+      const companyB = await company(b.company.id);
+
+      for (const user of [a.admin, a.member]) {
+        for (const [name, probe] of probes) {
+          const other = await probe(user, b.company.id);
+          const unknown = await probe(user, UNKNOWN_COMPANY);
+          expect({ name, status: other.status, body: other.body }).toEqual({
+            name,
+            status: 403,
+            body: NOT_A_MEMBER,
+          });
+          // Byte-identical: a non-member cannot tell B exists.
+          expect(other.text).toBe(unknown.text);
+        }
+      }
+
+      expect(await rows()).toEqual(before);
+      expect(await company(b.company.id)).toEqual(companyB);
+      // The tokens still work: sign-out-all and change-password never ran.
+      await auth(http().get('/auth/me'), a.admin, a.company.id).expect(200);
+      await auth(http().get('/auth/me'), a.member, a.company.id).expect(200);
+    });
+  });
+
+  describe('PATCH /companies/:id', () => {
+    it("never renames the other company, whatever the header", async () => {
+      const companyB = await company(b.company.id);
+      const patch = (user: SignedUpUser, companyId: string | undefined) =>
+        auth(http().patch(`/companies/${b.company.id}`), user, companyId).send({
+          name: 'Hijacked',
+          slug: 'hijacked',
+        });
+
+      // A's Admin with its own company in the header.
+      expect((await patch(a.admin, a.company.id).expect(403)).body.code).toBe(
+        'company_mismatch',
+      );
+      // A's Admin naming B, where it is not a member.
+      expect((await patch(a.admin, b.company.id).expect(403)).body).toEqual(
+        NOT_A_MEMBER,
+      );
+      expect((await patch(a.admin, undefined).expect(400)).body.code).toBe(
+        'company_required',
+      );
+      // A member of both, without company.edit in B.
+      await patch(both, b.company.id).expect(403);
+      await patch(both, a.company.id).expect(403);
+
+      expect(await company(b.company.id)).toEqual(companyB);
+    });
+  });
+
+  describe('platform-only routes', () => {
+    it('are refused to company Admins and members, for either company and with either header', async () => {
+      const before = await rows();
+      const routes = (id: string) => [
+        () => http().get('/companies'),
+        () => http().get(`/companies/${id}`),
+        () => http().post(`/companies/${id}/deactivate`),
+        () => http().post(`/companies/${id}/reactivate`),
+      ];
+
+      for (const user of [a.admin, a.member, both]) {
+        for (const id of [a.company.id, b.company.id]) {
+          for (const route of routes(id)) {
+            for (const header of [undefined, a.company.id]) {
+              const res = await auth(route(), user, header);
+              expect(res.status).toBe(403);
+              expect(res.body.code).not.toBe('company_inactive');
+            }
+          }
+        }
+      }
+
+      expect((await company(a.company.id)).active).toBe(true);
+      expect((await company(b.company.id)).active).toBe(true);
+      expect(await rows()).toEqual(before);
+    });
+  });
+
+  describe('invitations', () => {
+    it("a token of A joins A only, even when the same email is invited to B", async () => {
+      const email = 'invited_twice@example.com';
+      await invite(a.company.id, email, a.admin.id, [a.role.id]);
+      const tokenA = invitationToken(email);
+      await invite(b.company.id, email, b.admin.id, [b.role.id]);
+      const tokenB = invitationToken(email);
+
+      const joined = await accept({ token: tokenA, password: PASSWORD }).expect(200);
+      expect(joined.body.companyId).toBe(a.company.id);
+      const user = { token: joined.body.accessToken } as SignedUpUser;
+      const me = await auth(http().get('/auth/me'), user, a.company.id).expect(200);
+      expect(me.body.roles).toEqual([a.role]);
+      expect(
+        (await auth(http().get('/auth/me'), user, b.company.id).expect(403)).body,
+      ).toEqual(NOT_A_MEMBER);
+      // The account did not exist when B invited it: no membership there.
+      expect(await membership(b.company.id, me.body.id)).toBeNull();
+      const [pendingB] = await db
+        .select({ acceptedAt: invitations.acceptedAt })
+        .from(invitations)
+        .where(
+          and(eq(invitations.companyId, b.company.id), eq(invitations.email, email)),
+        );
+      expect(pendingB.acceptedAt).toBeNull();
+
+      // A's token is spent; B's own token is what joins B.
+      await accept({ token: tokenA }, user).expect(400);
+      expect(await membership(b.company.id, me.body.id)).toBeNull();
+      await accept({ token: tokenB }, user).expect(200);
+      expect(await membership(b.company.id, me.body.id)).toBe('active');
+    });
+
+    it("an existing account accepting A's invitation stays invited in B", async () => {
+      const user = await signUp('existing_ab');
+      await invite(a.company.id, user.email, a.admin.id);
+      const tokenA = invitationToken(user.email);
+      await invite(b.company.id, user.email, b.admin.id);
+
+      const { body } = await accept({ token: tokenA }, user).expect(200);
+
+      expect(body.companyId).toBe(a.company.id);
+      expect(await membership(a.company.id, user.id)).toBe('active');
+      expect(await membership(b.company.id, user.id)).toBe('invited');
+    });
+
+    it("refuses B's role ids on an invitation to A, creating nothing (InvitationService.invite)", async () => {
+      const before = await rows();
+
+      for (const ids of [[b.role.id], [a.role.id, b.role.id]]) {
+        await expect(
+          invite(a.company.id, 'cross_role@example.com', a.admin.id, ids),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { code: 'invalid_roles' },
+        });
+      }
+
+      expect(await rows()).toEqual(before);
+    });
+
+    it("grants only A's roles even if B's role id reaches A's invitation row", async () => {
+      const email = 'tampered@example.com';
+      await invite(a.company.id, email, a.admin.id, [a.role.id]);
+      await db
+        .update(invitations)
+        .set({ roleIds: [a.role.id, b.role.id] })
+        .where(
+          and(eq(invitations.companyId, a.company.id), eq(invitations.email, email)),
+        );
+
+      const { body } = await accept({
+        token: invitationToken(email),
+        password: PASSWORD,
+      }).expect(200);
+
+      const me = await auth(
+        http().get('/auth/me'),
+        { token: body.accessToken } as SignedUpUser,
+        a.company.id,
+      ).expect(200);
+      expect(me.body.roles).toEqual([a.role]);
+      const granted = await db
+        .select({ companyId: membershipRoles.companyId, roleId: membershipRoles.roleId })
+        .from(membershipRoles)
+        .where(eq(membershipRoles.userId, me.body.id));
+      expect(granted).toEqual([{ companyId: a.company.id, roleId: a.role.id }]);
+    });
+
+    it('keeps each pending invitation in its own company', async () => {
+      const pending = await db
+        .select({ companyId: invitations.companyId, email: invitations.email })
+        .from(invitations)
+        .where(eq(invitations.email, a.pendingEmail));
+      expect(pending).toEqual([{ companyId: a.company.id, email: a.pendingEmail }]);
+      const other = await db
+        .select({ companyId: invitations.companyId })
+        .from(invitations)
+        .where(eq(invitations.email, b.pendingEmail));
+      expect(other).toEqual([{ companyId: b.company.id }]);
+    });
+  });
+});
