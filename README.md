@@ -71,6 +71,17 @@ It connects with `DATABASE_URL`, creates a verified platform admin, and prints a
 
 Inject the database in any provider with `@InjectDrizzle() private readonly db: Database` (`Database` from `src/database.ts`).
 
+## Companies and invitations
+
+One account per person, members of any number of companies with different roles in each. Company-scoped requests send the company id in the `X-Company-Id` header.
+
+- `POST /auth/sign-up` also creates the user's personal company, named after the username, with the user as its Admin. `SIGNUP_ENABLED=false` turns sign-up off (403 `signup_disabled`).
+- `GET /me/companies`: the caller's active memberships in active companies, with role names (no header needed).
+- `POST /companies` `{ name, slug? }`: any signed-in user creates a company and becomes its Admin, up to `MAX_COMPANIES_PER_USER` (default 10, the personal one included; 403 `company_limit_reached`). A slug is 3-50 lowercase letters, digits and inner hyphens, derived from the name when absent; a taken one is 409 `slug_taken`. The platform admin has no limit and may send `adminEmail` to invite that email as the Admin instead of joining.
+- `PATCH /companies/:id` renames it (`company.edit`, with `X-Company-Id` equal to `:id`).
+- Platform admin only: `GET /companies` (paginated with `after`), `GET /companies/:id`, `POST /companies/:id/deactivate` (members lose access at once) and `/reactivate`.
+- Invitations: the invited email gets a single-use link valid 72 h (`APP_URL/accept-invitation?token=...`); a newer invitation replaces it. The client posts the token to `POST /invitations/accept`: a new email also sends `password` (and optionally `username`) and gets a verified account and a token pair; an existing account must send its bearer token and only joins the company. An unknown, used, expired or replaced link is 400 `invalid_invitation`.
+
 ## Background jobs (BullMQ + Redis)
 
 Queues use Redis at `REDIS_URL` (`redis://localhost:6379` by default; `bun run db:up` starts it). Auth emails are sent from the `mail` queue with retries. Workers run in the API process while `QUEUE_WORKERS=true` (default); set it to `false` for API-only instances and run worker instances with it `true`. `/ready` checks Redis too. The e2e tests need no Redis: queues are in-memory fakes; `bun run test:smoke` checks the queues against the real Redis. In production Redis must require a password (in `REDIS_URL`, `rediss://` for TLS) and not be publicly reachable: mail jobs hold links with live tokens. See `AGENTS.md` (Queues) to add a queue.
@@ -151,6 +162,7 @@ Create it on the VPS next to `docker-compose.prod.yml`. It is git-ignored: never
 | `MAIL_FROM`, `SMTP_URL` | the sender, and `smtp://` / `smtps://` URL; without `SMTP_URL` emails are only logged |
 | `CORS_ORIGINS` | browser origins allowed, comma separated (empty disables CORS) |
 | `REQUIRE_EMAIL_VERIFICATION`, `THROTTLE_LIMIT`, `QUEUE_WORKERS`, `SWAGGER_ENABLED` | optional, see `src/platform/config/env.validation.ts` |
+| `SIGNUP_ENABLED`, `MAX_COMPANIES_PER_USER` | optional: `true` (`false` turns public sign-up off) and `10` (companies a user may create, the personal one included) |
 | `SHUTDOWN_DELAY_MS`, `STOP_GRACE_PERIOD` | optional: `0` and `60s` (see below) |
 | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_USERNAME` | optional: the first admin (see [First admin](#first-admin)) |
 
