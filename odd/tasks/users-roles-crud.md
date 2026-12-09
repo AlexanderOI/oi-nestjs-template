@@ -33,7 +33,7 @@ Status: in progress (T1 done). Work on `main`, one commit per task (keep each un
 ## Tasks
 
 - T1 S1 S2 S3 (roles part) S8 (roles routes) — permissions list, roles CRUD, escalation for roles — Risk: item 2 — commit: e337d61 (code+tests), 214f391 (docs)
-- T2 S3 (members part) S4 S5 S8 (members routes) — members list, invite, roles, deactivate/reactivate, password reset, last-admin and self rules — Risk: item 2 — commit:
+- T2 S3 (members part) S4 S5 S8 (members routes) — members list, invite, roles, deactivate/reactivate, password reset, last-admin and self rules — Risk: item 2 — commit: 2458ac4 (src), 610a3c6 (tests), 5bc35d3 (docs)
 - T3 S7 S8 — README/AGENTS pass, OpenAPI, audit-log pending note — commit:
 
 ## Log
