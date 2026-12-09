@@ -1,7 +1,7 @@
 # Feature: users-roles-crud
 
 Endpoints for permissions (read-only list), roles CRUD with permission assignment, and company members (users) with role assignment and invitation links. Built on the multi-company feature (`odd/tasks/companies.md`, done): everything below happens inside the active company (`X-Company-Id`) unless it says platform.
-Status: in progress. Work on `main`, one commit per task (keep each under ~1500 changed lines so the Gentle AI review fits), no push. Gentle AI review after each task commit (L4 of companies.md).
+Status: in progress (T1 done). Work on `main`, one commit per task (keep each under ~1500 changed lines so the Gentle AI review fits), no push. Gentle AI review after each task commit (L4 of companies.md).
 
 ## Specs
 
@@ -32,7 +32,7 @@ Status: in progress. Work on `main`, one commit per task (keep each under ~1500 
 
 ## Tasks
 
-- T1 S1 S2 S3 (roles part) S8 (roles routes) — permissions list, roles CRUD, escalation for roles — Risk: item 2 — commit:
+- T1 S1 S2 S3 (roles part) S8 (roles routes) — permissions list, roles CRUD, escalation for roles — Risk: item 2 — commit: e337d61 (code+tests), 214f391 (docs)
 - T2 S3 (members part) S4 S5 S8 (members routes) — members list, invite, roles, deactivate/reactivate, password reset, last-admin and self rules — Risk: item 2 — commit:
 - T3 S7 S8 — README/AGENTS pass, OpenAPI, audit-log pending note — commit:
 
