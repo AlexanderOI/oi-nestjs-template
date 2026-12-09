@@ -71,27 +71,108 @@ It connects with `DATABASE_URL`, creates a verified platform admin, and prints a
 
 Inject the database in any provider with `@InjectDrizzle() private readonly db: Database` (`Database` from `src/database.ts`).
 
-## Companies and invitations
+## Companies, roles and members
 
-One account per person, members of any number of companies with different roles in each. Company-scoped requests send the company id in the `X-Company-Id` header: without it they answer 400 `company_required` (`invalid_company_id` when it is not a UUID), and 403 `not_a_member` when the caller has no active membership there (the same for an unknown company) or `company_inactive` when the company is deactivated. `GET /auth/me` with the header returns the roles and permissions in that company. A company never sees another's data: `test/isolation.e2e-spec.ts` checks every route.
+One account per person (one email, one password), member of any number of companies with different roles in each. Every company has a system `Admin` role that holds every company permission; it cannot be edited or deleted. The platform admin (see [First admin](#first-admin)) holds every permission in every active company, member or not. A company never sees another's data: `test/isolation.e2e-spec.ts` checks every route with two companies.
 
-- `POST /auth/sign-up` also creates the user's personal company, named after the username, with the user as its Admin. `SIGNUP_ENABLED=false` turns sign-up off (403 `signup_disabled`).
-- `GET /me/companies`: the caller's active memberships in active companies, with role names (no header needed).
-- `POST /companies` `{ name, slug? }`: any signed-in user creates a company and becomes its Admin, up to `MAX_COMPANIES_PER_USER` (default 10, the personal one included; 403 `company_limit_reached`). A slug is 3-50 lowercase letters, digits and inner hyphens, derived from the name when absent; a taken one is 409 `slug_taken`. The platform admin has no limit and may send `adminEmail` to invite that email as the Admin instead of joining.
-- `PATCH /companies/:id` renames it (`company.edit`, with `X-Company-Id` equal to `:id`).
-- Platform admin only: `GET /companies` (paginated with `after`), `GET /companies/:id`, `POST /companies/:id/deactivate` (members lose access at once) and `/reactivate`.
-- Invitations: there is no invite route yet; other modules call `InvitationService.invite(companyId, email, invitedBy, roleIds?)` (roles must belong to the company), and the platform admin's `adminEmail` uses it. The invited email gets a single-use link valid 72 h (`APP_URL/accept-invitation?token=...`); a newer invitation replaces it. The client posts the token to `POST /invitations/accept`: a new email also sends `password` (and optionally `username`) and gets a verified account and a token pair; an existing account must send its bearer token and only joins the company. An unknown, used, expired or replaced link, or one of a deactivated company, is 400 `invalid_invitation`. A link only ever joins the company that sent it.
-- Environment: `SIGNUP_ENABLED` (default `true`), `MAX_COMPANIES_PER_USER` (default `10`), `APP_URL` (base of the invitation link).
+### The active company: `X-Company-Id`
 
-## Roles and permissions
+Routes that need a company permission (below: every one with a permission in the `users.*`, `roles.*` or `company.*` family) work in the company named by the `X-Company-Id` header, a single UUID. Without it they answer 400 `company_required`; with a value that is not a UUID, 400 `invalid_company_id`. The caller needs an active membership in an active company there: otherwise 403 `not_a_member` (the same answer for an unknown company, so a non-member learns nothing) or `company_inactive` (a member of a deactivated company). `GET /auth/me` with the header returns the caller's roles and permissions in that company. `/auth/*`, `GET /me/companies`, `POST /companies`, `POST /invitations/accept` and the platform admin's `companies.*` routes need no header.
 
-All in the active company (`X-Company-Id`); another company's role id is 404.
+### Endpoints
 
-- `GET /permissions` (`roles.view`): the company permission catalog grouped by module, with labels. Read-only: permissions are defined in code.
-- `GET /roles`, `GET /roles/:id` (`roles.view`): roles with their permissions and member count; the system `Admin` role first, with every company permission.
-- `POST /roles` (`roles.create`) `{ name, description?, permissions }`: names are 1-50 characters, unique in the company ignoring case (409 `role_name_taken`); a permission outside the catalog is 400.
-- `PATCH /roles/:id` (`roles.edit`): `name`, `description`, `permissions` (replaces the set). `DELETE /roles/:id` (`roles.delete`): its members lose it.
-- The `Admin` role cannot be edited or deleted (403 `system_role_readonly`). Nobody grants, changes or removes a permission they do not hold (403 `permission_escalation`); Admins and the platform admin hold them all.
+Companies:
+
+| Route | Needs | |
+| --- | --- | --- |
+| `POST /auth/sign-up` | public | also creates the user's personal company, named after the username, with the user as its Admin. `SIGNUP_ENABLED=false` turns it off |
+| `GET /me/companies` | signed in, no header | the caller's active memberships in active companies, with role names |
+| `POST /companies` `{ name, slug?, adminEmail? }` | signed in, no header | creates a company and makes the caller its Admin, up to `MAX_COMPANIES_PER_USER` created by them (default 10, the personal one included). A slug is 3-50 lowercase letters, digits and inner hyphens, derived from the name when absent. Only the platform admin, who has no limit, may send `adminEmail`: that email is invited as the Admin and the platform admin does not join |
+| `PATCH /companies/:id` | `company.edit`, with `X-Company-Id` equal to `:id` | renames it |
+| `GET /companies` (cursor `after`), `GET /companies/:id` | `companies.view` (platform admin) | every company |
+| `POST /companies/:id/deactivate`, `/reactivate` | `companies.deactivate` (platform admin) | members lose access at once (`company_inactive`), and get it back |
+| `POST /invitations/accept` | public, optional bearer token; 10 per minute | accepts an invitation (see below) |
+
+Roles and permissions (another company's role id is 404):
+
+| Route | Needs | |
+| --- | --- | --- |
+| `GET /permissions` | `roles.view` | the company permission catalog grouped by module, with an English label each. Read-only: permissions are defined in code |
+| `GET /roles`, `GET /roles/:id` | `roles.view` | roles with their permissions and member count; the `Admin` role first |
+| `POST /roles` `{ name, description?, permissions }` | `roles.create` | names are 1-50 characters, unique in the company ignoring case; a permission outside the catalog is 400 |
+| `PATCH /roles/:id` | `roles.edit` | `name`, `description`, `permissions` (replaces the set) |
+| `DELETE /roles/:id` | `roles.delete` | its members lose it |
+
+Members (another company's user id is 404):
+
+| Route | Needs | |
+| --- | --- | --- |
+| `GET /users` (`limit`, cursor `after`, `q`, `status`) | `users.view` | active, disabled and invited members, with roles and status; `q` searches name, email and username |
+| `GET /users/:userId` | `users.view` | one member |
+| `POST /users` `{ email, roleIds }` | `users.create` | invites the email with those roles. Nobody sets a password for someone else |
+| `POST /users/:userId/invitation` | `users.create` | sends an invited member a new link, with the roles of the pending invitation |
+| `PUT /users/:userId/roles` `{ roleIds }` | `users.edit` | replaces the member's roles; takes effect on their next request |
+| `POST /users/:userId/deactivate` | `users.delete` | turns the membership off in this company (see below) |
+| `POST /users/:userId/reactivate` | `users.edit` | turns it on again, with the roles it had |
+| `POST /users/:userId/password-reset` | `users.edit`; 3 per hour per caller | emails the member the forgot-password link (1 h); the caller never sees it |
+
+Company admins change only what belongs to the company (roles and membership status): no route here edits a member's name, username, email or password. Each user does that for themselves with `/auth/me` and `/auth/change-password`.
+
+### Invitations
+
+`POST /users` (and `adminEmail` on `POST /companies`) emails a link `APP_URL/accept-invitation?token=...`, valid 72 h and usable once. Only a hash of the token is stored. Inviting the same email to the same company again replaces the pending invitation: the previous link stops working. An email that already has an account shows up in `GET /users` as `invited` until it accepts, and `POST /users/:userId/invitation` resends to it; an email without an account is not a member yet, so invite it again with `POST /users`. If the email cannot be queued the request answers 500 and the invitation is kept: retry.
+
+The client posts the token to `POST /invitations/accept`:
+
+- New email: it also sends `password` (and optionally `username`, otherwise derived from the email). It gets a verified account, the membership with the invitation's roles, and a token pair. No personal company is created.
+- Existing account: it must be signed in as the invited email (bearer token); it only gets its membership activated, with the invitation's roles.
+- An unknown, used, expired or replaced link, or one of a deactivated company, is the same 400 `invalid_invitation`. A link only ever joins the company that sent it.
+
+### Rules
+
+- No escalation: nobody grants, changes or removes a permission they do not hold. Creating or editing a role, the caller must hold every permission it has now and every permission it will have; deleting one, every permission it has. Giving or taking a role from a member, or inviting with it, the caller must hold all its permissions; re-inviting an email also checks the roles the new invitation drops. The `Admin` role is given or taken only by one of its holders or the platform admin. Deactivating, reactivating or resetting the password of a member needs the same: the caller must be able to assign every role the member holds, so a manager cannot lock out an Admin. Admins and the platform admin hold everything, so this never stops them. Refusals are 403 `permission_escalation`.
+- Never without an Admin: the last active holder of the `Admin` role cannot lose it or be deactivated (409 `last_admin`). The `Admin` role itself cannot be deleted.
+- Not on yourself: the members routes refuse to change the caller's own roles, status or password (403 `self_action_forbidden`); use `/auth/me` and `/auth/change-password`.
+- Deactivation is per company: the member answers 403 `not_a_member` on their next request with that company's `X-Company-Id`, but their account, their sessions and their other companies keep working (tokens are not revoked). Roles and history stay; `reactivate` undoes it. A deactivated member cannot be re-invited: reactivate them instead.
+
+### Error codes
+
+Every error has the same body (`statusCode`, `error`, `message`, and for these a stable `code` to branch on):
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `company_required` | 400 | the route needs `X-Company-Id` |
+| `invalid_company_id` | 400 | `X-Company-Id` is not a single UUID |
+| `not_a_member` | 403 | no active membership in that company, or no such company |
+| `company_inactive` | 403 | the company is deactivated |
+| `signup_disabled` | 403 | `SIGNUP_ENABLED=false` |
+| `company_limit_reached` | 403 | the caller created `MAX_COMPANIES_PER_USER` companies already |
+| `platform_admin_required` | 403 | `adminEmail` sent by someone who is not the platform admin |
+| `slug_taken` | 409 | the company slug is taken |
+| `company_mismatch` | 403 | `PATCH /companies/:id` with `X-Company-Id` of another company |
+| `invalid_invitation` | 400 | unknown, used, expired or replaced invitation, or of a deactivated company |
+| `password_required` | 400 | accepting for a new email without `password` |
+| `sign_in_required` | 401 | the invited email has an account: sign in as it first |
+| `invitation_email_mismatch` | 403 | signed in as another email than the invited one |
+| `username_taken` | 409 | the `username` chosen when accepting is taken |
+| `already_member` | 409 | inviting an email that is already an active member |
+| `member_disabled` | 409 | inviting a deactivated member: reactivate them instead |
+| `invitation_pending` | 409 | the member has not accepted the invitation yet |
+| `not_invited` | 409 | resending to a member with no pending invitation |
+| `invalid_roles` | 400 | a role id that is not of the company |
+| `role_name_taken` | 409 | a role with that name (ignoring case) exists in the company |
+| `system_role_readonly` | 403 | editing or deleting the `Admin` role |
+| `permission_escalation` | 403 | granting, changing or removing what the caller does not hold (see Rules) |
+| `self_action_forbidden` | 403 | a members route acting on the caller |
+| `last_admin` | 409 | it would leave the company without an active Admin |
+
+### Environment
+
+`SIGNUP_ENABLED` (default `true`), `MAX_COMPANIES_PER_USER` (default `10`), `APP_URL` (base of the invitation and email links).
+
+### Pending
+
+- Audit log: not implemented yet (pending). Nothing records who invited, changed roles, deactivated or reset whom.
 
 ## Background jobs (BullMQ + Redis)
 
