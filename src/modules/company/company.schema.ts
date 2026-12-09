@@ -6,6 +6,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { users } from '../user/user.schema.js';
@@ -67,6 +68,9 @@ export const invitations = pgTable(
       .references(() => companies.id, { onDelete: 'cascade' }),
     email: text().notNull(),
     tokenHash: text('token_hash').notNull().unique(),
+    // Granted on acceptance, those still in the company: an array, not a join
+    // table, since the user (and so the membership) may not exist yet.
+    roleIds: uuid('role_ids').array().notNull().default(sql`'{}'::uuid[]`),
     invitedBy: uuid('invited_by').references(() => users.id, {
       onDelete: 'set null',
     }),
@@ -74,6 +78,12 @@ export const invitations = pgTable(
     acceptedAt: timestamptz('accepted_at'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
-  // Resending invalidates the pending invitations of (company, email).
-  (t) => [index('invitations_company_id_email_idx').on(t.companyId, t.email)],
+  // At most one pending invitation per (company, email): resending replaces
+  // it. Emails are stored lowercased by InvitationService.
+  (t) => [
+    index('invitations_company_id_email_idx').on(t.companyId, t.email),
+    uniqueIndex('invitations_pending_company_id_email_key')
+      .on(t.companyId, t.email)
+      .where(sql`${t.acceptedAt} is null`),
+  ],
 );

@@ -7,16 +7,19 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { InjectDrizzle } from '@nestjs/drizzle';
 import {
   EmailVerificationService,
   PasswordHasher,
   PasswordResetService,
   TokenService,
 } from '@nestjs/authentication';
+import type { Database } from '#/database';
 import type { SignInDto } from '#/modules/auth/dto/sign-in.dto';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import type { SignUpDto } from '#/modules/auth/dto/sign-up.dto';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
+import { CompanyService } from '#/modules/company/company.service';
 import { DuplicateUserError } from '#/modules/user/user.errors';
 import { UserRepository } from '#/modules/user/user.repository';
 
@@ -25,7 +28,9 @@ export class AuthService {
   private readonly logger = new Logger(AuthService.name);
 
   constructor(
+    @InjectDrizzle() private readonly db: Database,
     private readonly users: UserRepository,
+    private readonly companies: CompanyService,
     private readonly passwordHasher: PasswordHasher,
     private readonly tokens: TokenService,
     private readonly emailVerification: EmailVerificationService,
@@ -33,10 +38,26 @@ export class AuthService {
     private readonly config: ConfigService<EnvironmentVariables, true>,
   ) {}
 
+  // The user and their personal company (companies S5) commit together.
   async signUp({ email, name, password, username }: SignUpDto) {
+    if (!this.config.get('SIGNUP_ENABLED', { infer: true })) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'Sign-up is disabled',
+        code: 'signup_disabled',
+      });
+    }
     const passwordHash = await this.passwordHasher.hash(password);
-    const user = await this.users
-      .create({ email, name, password: passwordHash, username })
+    const user = await this.db
+      .transaction(async (tx) => {
+        const user = await this.users.create(
+          { email, name, password: passwordHash, username },
+          tx,
+        );
+        await this.companies.createPersonal(user, tx);
+        return user;
+      })
       .catch((error: unknown) => {
         if (error instanceof DuplicateUserError) {
           throw new ConflictException(error.message);

@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "invitations_pending_company_id_email_key" ON "invitations" ("company_id","email") WHERE "accepted_at" is null;

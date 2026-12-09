@@ -13,6 +13,7 @@ import { NoSessionStore } from '#/modules/auth/stores/no-session.store';
 import { UserPasswordResetHandler } from '#/modules/auth/handlers/password-reset.handler';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { MailModule } from '#/platform/mail/mail.module';
+import { CompanyModule } from '#/modules/company/company.module';
 import { RoleModule } from '#/modules/role/role.module';
 import { UserModule } from '#/modules/user/user.module';
 
@@ -38,6 +39,7 @@ import { UserModule } from '#/modules/user/user.module';
     MailModule,
     UserModule,
     RoleModule,
+    CompanyModule,
   ],
   controllers: [AuthController],
   providers: [

@@ -83,6 +83,19 @@ export class EnvironmentVariables {
   @IsBoolean()
   REQUIRE_EMAIL_VERIFICATION: boolean = false;
 
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  SIGNUP_ENABLED: boolean = true;
+
+  // Companies a user may create, the personal one from sign-up included; the
+  // platform admin has no limit.
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  MAX_COMPANIES_PER_USER: number = 10;
+
   @Matches(/^rediss?:\/\/.+/, {
     message: 'REDIS_URL must be a redis:// or rediss:// URL',
   })

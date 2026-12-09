@@ -1,0 +1,320 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import { InjectDrizzle } from '@nestjs/drizzle';
+import { createHash, randomBytes } from 'node:crypto';
+import type { Database, Transaction } from '#/database';
+import { linkMailJobId } from '#/modules/auth/mails/mail-job-id';
+import type { AuthUser } from '#/modules/authorization/auth-user';
+import { CompanyRepository } from '#/modules/company/company.repository';
+import type { AcceptInvitationDto } from '#/modules/company/dto/accept-invitation.dto';
+import {
+  InvitationRepository,
+  type PendingInvitation,
+} from '#/modules/company/invitation.repository';
+import { InvitationMail } from '#/modules/company/mails/invitation.mail';
+import { RoleRepository } from '#/modules/role/role.repository';
+import { UserRepository } from '#/modules/user/user.repository';
+import {
+  nextFreeUsername,
+  usernameFromEmail,
+} from '#/modules/user/username';
+import type { EnvironmentVariables } from '#/platform/config/env.validation';
+import { MailQueue } from '#/platform/mail/mail.queue';
+import { MailTemplates } from '#/platform/mail/mail-templates';
+
+export const INVITATION_TEMPLATE = 'invitation';
+const TTL_MS = 72 * 60 * 60_000;
+const USERNAME_ATTEMPTS = 5;
+
+const invalidInvitation = () =>
+  new BadRequestException({
+    statusCode: 400,
+    error: 'Bad Request',
+    message: 'Invalid or expired invitation',
+    code: 'invalid_invitation',
+  });
+
+const signInRequired = () =>
+  new UnauthorizedException({
+    statusCode: 401,
+    error: 'Unauthorized',
+    message: 'Sign in as the invited email to accept this invitation',
+    code: 'sign_in_required',
+  });
+
+const hashToken = (token: string) =>
+  createHash('sha256').update(token).digest('hex');
+
+class UsernameCollision extends Error {}
+
+export interface CreatedInvitation {
+  token: string;
+  email: string;
+  companyName: string;
+  expiresAt: Date;
+}
+
+@Injectable()
+export class InvitationService {
+  private readonly acceptUrl: string;
+
+  constructor(
+    @InjectDrizzle() private readonly db: Database,
+    private readonly invitations: InvitationRepository,
+    private readonly companies: CompanyRepository,
+    private readonly roles: RoleRepository,
+    private readonly users: UserRepository,
+    private readonly passwordHasher: PasswordHasher,
+    private readonly tokens: TokenService,
+    private readonly mails: MailQueue,
+    templates: MailTemplates,
+    config: ConfigService<EnvironmentVariables, true>,
+  ) {
+    templates.register(INVITATION_TEMPLATE, InvitationMail);
+    const appUrl = config.get('APP_URL', { infer: true }).replace(/\/$/, '');
+    this.acceptUrl = `${appUrl}/accept-invitation`;
+  }
+
+  /**
+   * Invites `email` to the company with `roleIds` (granted on acceptance),
+   * replacing a pending invitation of the same email, and queues the email.
+   * Throws 400 `invalid_roles` for roles outside the company, 404 for an
+   * unknown company, 409 `already_member` for an active or disabled member,
+   * and rejects when the email cannot be queued.
+   */
+  async invite(
+    companyId: string,
+    email: string,
+    invitedBy: string | null,
+    roleIds: string[] = [],
+  ) {
+    const company = await this.companies.findById(companyId);
+    if (!company) throw new NotFoundException('Company not found');
+    const unique = [...new Set(roleIds)];
+    const known = await this.roles.idsInCompany(companyId, unique);
+    if (known.length !== unique.length) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: 'Every role must belong to the company',
+        code: 'invalid_roles',
+      });
+    }
+    const created = await this.db.transaction((tx) =>
+      this.create(
+        { companyId, companyName: company.name, email, invitedBy, roleIds },
+        tx,
+      ),
+    );
+    await this.send(created);
+    return { email: created.email, expiresAt: created.expiresAt };
+  }
+
+  /**
+   * The invitation in the caller's transaction; queue its email with `send()`
+   * once that commits. An existing account gets an `invited` membership.
+   */
+  async create(
+    {
+      companyId,
+      companyName,
+      email,
+      invitedBy,
+      roleIds,
+    }: {
+      companyId: string;
+      companyName: string;
+      email: string;
+      invitedBy: string | null;
+      roleIds: string[];
+    },
+    tx: Transaction,
+  ): Promise<CreatedInvitation> {
+    const normalized = email.trim().toLowerCase();
+    const userId = await this.users.findIdByEmail(normalized, tx);
+    if (userId) {
+      const status = await this.companies.membershipStatus(
+        companyId,
+        userId,
+        tx,
+      );
+      if (status === 'active' || status === 'disabled') {
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          message: 'This email is already a member of the company',
+          code: 'already_member',
+        });
+      }
+      await this.companies.addMembership(
+        { companyId, userId, status: 'invited', invitedBy },
+        tx,
+      );
+    }
+    const token = randomBytes(32).toString('base64url');
+    const { expiresAt } = await this.invitations.replacePending(
+      {
+        companyId,
+        email: normalized,
+        tokenHash: hashToken(token),
+        roleIds: [...new Set(roleIds)],
+        invitedBy,
+        expiresAt: new Date(Date.now() + TTL_MS),
+      },
+      tx,
+    );
+    return { token, email: normalized, companyName, expiresAt };
+  }
+
+  // Rejects when the email cannot be queued (Redis down past the timeout).
+  async send({ token, email, companyName }: CreatedInvitation) {
+    const url = `${this.acceptUrl}?token=${encodeURIComponent(token)}`;
+    await this.mails.send(
+      InvitationMail,
+      { to: email, data: { url, companyName } },
+      { jobId: linkMailJobId(INVITATION_TEMPLATE, url) },
+    );
+  }
+
+  // The token is checked first, so a bad one answers the same 400 whoever
+  // asks and whatever else the body says.
+  async accept(body: AcceptInvitationDto, caller: AuthUser | null) {
+    const tokenHash = hashToken(body.token);
+    const invitation = await this.invitations.findPending(tokenHash);
+    if (!invitation) throw invalidInvitation();
+
+    const userId = await this.users.findIdByEmail(invitation.email);
+    if (userId) {
+      return this.acceptAsMember(invitation, tokenHash, userId, caller);
+    }
+    return this.acceptWithNewAccount(invitation, tokenHash, body);
+  }
+
+  private async acceptAsMember(
+    invitation: PendingInvitation,
+    tokenHash: string,
+    userId: string,
+    caller: AuthUser | null,
+  ) {
+    if (!caller) throw signInRequired();
+    if (caller.id !== userId) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'This invitation is for another email',
+        code: 'invitation_email_mismatch',
+      });
+    }
+    await this.db.transaction(async (tx) => {
+      if (!(await this.invitations.claim(tokenHash, tx))) {
+        throw invalidInvitation();
+      }
+      await this.join(invitation, userId, tx);
+    });
+    const owner = await this.users.findTokenOwner(userId);
+    return this.issue(invitation.companyId, userId, owner?.tokenVersion ?? 0);
+  }
+
+  private async acceptWithNewAccount(
+    invitation: PendingInvitation,
+    tokenHash: string,
+    { password, username }: AcceptInvitationDto,
+  ) {
+    if (!password) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: 'A password is required to create the account',
+        code: 'password_required',
+      });
+    }
+    const passwordHash = await this.passwordHasher.hash(password);
+    const base = username ?? usernameFromEmail(invitation.email);
+
+    // A derived username lost to a concurrent sign-up is retried with the
+    // next suffix; each attempt is its own transaction.
+    for (let attempt = 0; attempt < USERNAME_ATTEMPTS; attempt++) {
+      const candidate = username
+        ? username
+        : nextFreeUsername(base, await this.users.usernamesStartingWith(base));
+      try {
+        const created = await this.db.transaction(async (tx) => {
+          if (!(await this.invitations.claim(tokenHash, tx))) {
+            throw invalidInvitation();
+          }
+          const user = await this.users.createIfAbsent(
+            {
+              email: invitation.email,
+              name: candidate,
+              username: candidate,
+              password: passwordHash,
+              verified: true,
+            },
+            tx,
+          );
+          if (!user) {
+            if (await this.users.findIdByEmail(invitation.email, tx)) {
+              throw signInRequired();
+            }
+            throw new UsernameCollision();
+          }
+          await this.join(invitation, user.user.id, tx);
+          return user;
+        });
+        return this.issue(
+          invitation.companyId,
+          created.user.id,
+          created.tokenVersion,
+        );
+      } catch (error) {
+        if (!(error instanceof UsernameCollision)) throw error;
+        if (username) {
+          throw new ConflictException({
+            statusCode: 409,
+            error: 'Conflict',
+            message: 'Username already registered',
+            code: 'username_taken',
+          });
+        }
+      }
+    }
+    throw new Error('Could not find a free username');
+  }
+
+  private async join(
+    invitation: PendingInvitation,
+    userId: string,
+    tx: Transaction,
+  ) {
+    // A membership disabled since the invitation stays disabled.
+    const active = await this.companies.activateMembership(
+      invitation.companyId,
+      userId,
+      invitation.invitedBy,
+      tx,
+    );
+    if (!active) throw invalidInvitation();
+    await this.roles.grant(
+      invitation.companyId,
+      userId,
+      invitation.roleIds,
+      tx,
+    );
+  }
+
+  private async issue(companyId: string, userId: string, tokenVersion: number) {
+    const tokens = await this.tokens.issue(userId, {
+      method: 'invitation',
+      claims: { ver: tokenVersion },
+    });
+    return { companyId, ...tokens };
+  }
+}

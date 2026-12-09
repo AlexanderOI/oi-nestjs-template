@@ -1,0 +1,64 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "47fcd3e0-8de0-4c67-8b70-2f705fa927fe",
+  "prevIds": [
+    "005532b6-c063-4ff1-a79a-e8503c90c1ec"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "invitations",
+        "invitations_pending_company_id_email_key"
+      ],
+      "writes": [
+        "s|idx|public.invitations_pending_company_id_email_key",
+        "n|idx|public.invitations_pending_company_id_email_key",
+        "e|idx|public.invitations_pending_company_id_email_key",
+        "n|rel|public.invitations_pending_company_id_email_key"
+      ],
+      "reads": [
+        "n|tbl|public.invitations",
+        "n|sch|public",
+        "n|col|public.invitations.company_id",
+        "n|col|public.invitations.email"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "invitations",
+        "name": "invitations_pending_company_id_email_key",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "company_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "email",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"accepted_at\" is null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

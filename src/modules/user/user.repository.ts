@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, eq, sql } from 'drizzle-orm';
-import type { Database } from '#/database';
+import type { Database, Executor, Transaction } from '#/database';
 import { isUniqueViolation } from '#/platform/database/errors';
 import { users, type NewUser, type User } from '#/modules/user/user.schema';
 import { DuplicateUserError } from '#/modules/user/user.errors';
@@ -21,9 +21,9 @@ export class UserRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
   /** @throws DuplicateUserError when the email or username is taken. */
-  async create(data: NewUser): Promise<User> {
+  async create(data: NewUser, db: Executor = this.db): Promise<User> {
     try {
-      const [user] = await this.db
+      const [user] = await db
         .insert(users)
         .values(data)
         .returning(publicColumns);
@@ -34,6 +34,49 @@ export class UserRepository {
       }
       throw error;
     }
+  }
+
+  /** Null when the email or the username is taken; never aborts `tx`. */
+  async createIfAbsent(
+    data: NewUser,
+    tx: Transaction,
+  ): Promise<{ user: User; tokenVersion: number } | null> {
+    const [row] = await tx
+      .insert(users)
+      .values(data)
+      .onConflictDoNothing()
+      .returning({ ...publicColumns, tokenVersion: users.tokenVersion });
+    if (!row) return null;
+    const { tokenVersion, ...user } = row;
+    return { user, tokenVersion };
+  }
+
+  async findIdByEmail(
+    email: string,
+    db: Executor = this.db,
+  ): Promise<string | null> {
+    const [row] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, email));
+    return row?.id ?? null;
+  }
+
+  async usernamesStartingWith(prefix: string): Promise<Set<string>> {
+    const rows = await this.db
+      .select({ username: users.username })
+      .from(users)
+      .where(sql`starts_with(${users.username}, ${prefix})`);
+    return new Set(rows.map((row) => row.username));
+  }
+
+  // Serializes the transactions that lock the same user until they end.
+  async lockForUpdate(id: string, tx: Transaction): Promise<void> {
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, id))
+      .for('update');
   }
 
   async findById(id: string): Promise<User | null> {
