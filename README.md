@@ -83,6 +83,16 @@ One account per person, members of any number of companies with different roles 
 - Invitations: there is no invite route yet; other modules call `InvitationService.invite(companyId, email, invitedBy, roleIds?)` (roles must belong to the company), and the platform admin's `adminEmail` uses it. The invited email gets a single-use link valid 72 h (`APP_URL/accept-invitation?token=...`); a newer invitation replaces it. The client posts the token to `POST /invitations/accept`: a new email also sends `password` (and optionally `username`) and gets a verified account and a token pair; an existing account must send its bearer token and only joins the company. An unknown, used, expired or replaced link, or one of a deactivated company, is 400 `invalid_invitation`. A link only ever joins the company that sent it.
 - Environment: `SIGNUP_ENABLED` (default `true`), `MAX_COMPANIES_PER_USER` (default `10`), `APP_URL` (base of the invitation link).
 
+## Roles and permissions
+
+All in the active company (`X-Company-Id`); another company's role id is 404.
+
+- `GET /permissions` (`roles.view`): the company permission catalog grouped by module, with labels. Read-only: permissions are defined in code.
+- `GET /roles`, `GET /roles/:id` (`roles.view`): roles with their permissions and member count; the system `Admin` role first, with every company permission.
+- `POST /roles` (`roles.create`) `{ name, description?, permissions }`: names are 1-50 characters, unique in the company ignoring case (409 `role_name_taken`); a permission outside the catalog is 400.
+- `PATCH /roles/:id` (`roles.edit`): `name`, `description`, `permissions` (replaces the set). `DELETE /roles/:id` (`roles.delete`): its members lose it.
+- The `Admin` role cannot be edited or deleted (403 `system_role_readonly`). Nobody grants, changes or removes a permission they do not hold (403 `permission_escalation`); Admins and the platform admin hold them all.
+
 ## Background jobs (BullMQ + Redis)
 
 Queues use Redis at `REDIS_URL` (`redis://localhost:6379` by default; `bun run db:up` starts it). Auth emails are sent from the `mail` queue with retries. Workers run in the API process while `QUEUE_WORKERS=true` (default); set it to `false` for API-only instances and run worker instances with it `true`. `/ready` checks Redis too. The e2e tests need no Redis: queues are in-memory fakes; `bun run test:smoke` checks the queues against the real Redis. In production Redis must require a password (in `REDIS_URL`, `rediss://` for TLS) and not be publicly reachable: mail jobs hold links with live tokens. See `AGENTS.md` (Queues) to add a queue.

@@ -238,6 +238,45 @@
         ],
         "type": "object"
       },
+      "CreateRoleDto": {
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "name": {
+            "description": "Trimmed; unique in the company, ignoring case",
+            "maxLength": 50,
+            "minLength": 1,
+            "type": "string"
+          },
+          "permissions": {
+            "description": "Company permissions, without repeats; the caller must hold every one (403 `permission_escalation`)",
+            "items": {
+              "enum": [
+                "company.edit",
+                "users.view",
+                "users.create",
+                "users.edit",
+                "users.delete",
+                "roles.view",
+                "roles.create",
+                "roles.edit",
+                "roles.delete"
+              ],
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "type": "object"
+      },
       "ErrorResponse": {
         "properties": {
           "code": {
@@ -327,6 +366,63 @@
         ],
         "type": "object"
       },
+      "PermissionGroupResponseDto": {
+        "properties": {
+          "label": {
+            "example": "Users",
+            "type": "string"
+          },
+          "module": {
+            "enum": [
+              "company",
+              "users",
+              "roles"
+            ],
+            "example": "users",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/PermissionResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "module",
+          "label",
+          "permissions"
+        ],
+        "type": "object"
+      },
+      "PermissionResponseDto": {
+        "properties": {
+          "key": {
+            "enum": [
+              "company.edit",
+              "users.view",
+              "users.create",
+              "users.edit",
+              "users.delete",
+              "roles.view",
+              "roles.create",
+              "roles.edit",
+              "roles.delete"
+            ],
+            "example": "users.view",
+            "type": "string"
+          },
+          "label": {
+            "example": "View users",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "type": "object"
+      },
       "RefreshTokenDto": {
         "properties": {
           "refreshToken": {
@@ -354,6 +450,56 @@
         "required": [
           "token",
           "password"
+        ],
+        "type": "object"
+      },
+      "RoleResponseDto": {
+        "properties": {
+          "description": {
+            "description": "Empty when it has none",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isSystem": {
+            "description": "The company's Admin role: every company permission, read-only",
+            "type": "boolean"
+          },
+          "memberCount": {
+            "description": "Members holding it, whatever their membership status",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "description": "In catalog order; the whole catalog for the Admin role",
+            "items": {
+              "enum": [
+                "company.edit",
+                "users.view",
+                "users.create",
+                "users.edit",
+                "users.delete",
+                "roles.view",
+                "roles.create",
+                "roles.edit",
+                "roles.delete"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "description",
+          "isSystem",
+          "permissions",
+          "memberCount",
+          "name"
         ],
         "type": "object"
       },
@@ -565,6 +711,40 @@
             "description": "Unique. 3-50 characters: lowercase letters, numbers and inner hyphens.",
             "pattern": "^(?=.{3,50}$)[a-z0-9]+(?:-+[a-z0-9]+)*$",
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateRoleDto": {
+        "properties": {
+          "description": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "name": {
+            "description": "Trimmed; unique in the company, ignoring case",
+            "maxLength": 50,
+            "minLength": 1,
+            "type": "string"
+          },
+          "permissions": {
+            "description": "Replaces the whole set. The caller must hold every permission the role has now and every one sent (403 `permission_escalation`)",
+            "items": {
+              "enum": [
+                "company.edit",
+                "users.view",
+                "users.create",
+                "users.edit",
+                "users.delete",
+                "roles.view",
+                "roles.create",
+                "roles.edit",
+                "roles.delete"
+              ],
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
           }
         },
         "type": "object"
@@ -2060,6 +2240,88 @@
         ]
       }
     },
+    "/permissions": {
+      "get": {
+        "description": "The company catalog, grouped by module, with a label for each permission. Read-only: permissions are defined in code.",
+        "operationId": "PermissionController_list",
+        "parameters": [
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PermissionGroupResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `roles.view` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The permissions a role can hold",
+        "tags": [
+          "permissions"
+        ]
+      }
+    },
     "/ready": {
       "get": {
         "description": "Pings PostgreSQL and Redis, each with a 3 s timeout. 503 names the check that is down, or says `shutting_down` while the app shuts down.",
@@ -2149,6 +2411,484 @@
         "summary": "Readiness: the database and Redis answer",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/roles": {
+      "get": {
+        "description": "The system Admin role first, then the rest by name.",
+        "operationId": "RoleController_list",
+        "parameters": [
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoleResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `roles.view` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The company's roles",
+        "tags": [
+          "roles"
+        ]
+      },
+      "post": {
+        "description": "The caller must hold every permission it gives the role in this company.",
+        "operationId": "RoleController_create",
+        "parameters": [
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRoleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body: `message` lists the problems (a permission outside the company catalog included), or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `roles.create` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), or it would grant, change or remove a permission the caller does not hold (`code: permission_escalation`)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The company has a role with this name, ignoring case (`code: role_name_taken`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a role",
+        "tags": [
+          "roles"
+        ]
+      }
+    },
+    "/roles/{id}": {
+      "delete": {
+        "description": "Its members lose it at once. The caller must hold every permission it has; the Admin role cannot be deleted.",
+        "operationId": "RoleController_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The id is not a UUID, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `roles.delete` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), the Admin role (`code: system_role_readonly`), or it would grant, change or remove a permission the caller does not hold (`code: permission_escalation`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such role in the company"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a role",
+        "tags": [
+          "roles"
+        ]
+      },
+      "get": {
+        "operationId": "RoleController_findOne",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The id is not a UUID, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `roles.view` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such role in the company"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A role of the company",
+        "tags": [
+          "roles"
+        ]
+      },
+      "patch": {
+        "description": "`permissions` replaces the whole set. The caller must hold every permission the role has and every one sent; the Admin role is read-only.",
+        "operationId": "RoleController_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body or id, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `roles.edit` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), the Admin role (`code: system_role_readonly`), or it would grant, change or remove a permission the caller does not hold (`code: permission_escalation`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such role in the company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The company has a role with this name, ignoring case (`code: role_name_taken`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a role",
+        "tags": [
+          "roles"
         ]
       }
     }
