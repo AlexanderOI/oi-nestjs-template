@@ -12,6 +12,7 @@ import {
   rolePermissions,
   roles,
 } from '#/schema';
+import { ALL_COMPANY_PERMISSIONS } from '#/modules/authorization/permissions';
 import {
   e2eHelpers,
   PASSWORD,
@@ -31,7 +32,7 @@ describe('Company isolation (e2e)', () => {
   let db: TestApp['db'];
   let mailbox: InMemoryMailTransport;
   let close: () => Promise<void>;
-  const { http, signUp, rows } = e2eHelpers(() => ({ app, db }));
+  const { http, signUp, platformAdmin, rows } = e2eHelpers(() => ({ app, db }));
 
   const UNKNOWN_COMPANY = '00000000-0000-4000-8000-000000000000';
   const NOT_A_MEMBER = {
@@ -97,23 +98,18 @@ describe('Company isolation (e2e)', () => {
         )
     )[0]?.status ?? null;
 
-  // A company created through POST /companies, a custom role in it (no roles
-  // route yet), a member who joined through an invitation with that role, and
+  // A company created through POST /companies, a custom role in it (POST
+  // /roles), a member who joined through an invitation with that role, and
   // an invitation still pending.
   const side = async (label: 'a' | 'b', permissions: string[]): Promise<Side> => {
     const admin = await signUp(`admin_${label}`);
     const { body } = await auth(http().post('/companies'), admin)
       .send({ name: `Company ${label.toUpperCase()}`, slug: `company-${label}` })
       .expect(201);
-    const [role] = await db
-      .insert(roles)
-      .values({ companyId: body.id, name: `role_${label}` })
-      .returning({ id: roles.id, name: roles.name });
-    if (permissions.length > 0) {
-      await db
-        .insert(rolePermissions)
-        .values(permissions.map((permission) => ({ roleId: role.id, permission })));
-    }
+    const created = await auth(http().post('/roles'), admin, body.id)
+      .send({ name: `role_${label}`, permissions })
+      .expect(201);
+    const role = { id: created.body.id as string, name: created.body.name as string };
     const member = await signUp(`member_${label}`);
     await invite(body.id, member.email, admin.id, [role.id]);
     await accept({ token: invitationToken(member.email) }, member).expect(200);
@@ -210,6 +206,17 @@ describe('Company isolation (e2e)', () => {
         ['POST /auth/sign-out-all', (u, c) => auth(http().post('/auth/sign-out-all'), u, c)],
         ['POST /auth/verify-email/resend', (u, c) =>
           auth(http().post('/auth/verify-email/resend'), u, c)],
+        ['GET /permissions', (u, c) => auth(http().get('/permissions'), u, c)],
+        ['GET /roles', (u, c) => auth(http().get('/roles'), u, c)],
+        ['POST /roles', (u, c) =>
+          auth(http().post('/roles'), u, c).send({ name: 'Probe', permissions: [] })],
+        ['GET /roles/:other', (u, c) => auth(http().get(`/roles/${b.role.id}`), u, c)],
+        ['PATCH /roles/:other', (u, c) =>
+          auth(http().patch(`/roles/${b.role.id}`), u, c).send({ name: 'Probe' })],
+        ['DELETE /roles/:other', (u, c) => auth(http().delete(`/roles/${b.role.id}`), u, c)],
+        ['PATCH /roles/:own', (u, c) =>
+          auth(http().patch(`/roles/${a.role.id}`), u, c).send({ name: 'Probe' })],
+        ['DELETE /roles/:own', (u, c) => auth(http().delete(`/roles/${a.role.id}`), u, c)],
       ];
       const before = await rows();
       const companyB = await company(b.company.id);
@@ -261,6 +268,80 @@ describe('Company isolation (e2e)', () => {
       await patch(both, a.company.id).expect(403);
 
       expect(await company(b.company.id)).toEqual(companyB);
+    });
+  });
+
+  // users-roles-crud S8: the roles routes only ever see the header's company.
+  describe('roles', () => {
+    const roleState = async (roleId: string) => ({
+      role: (
+        await db
+          .select({ companyId: roles.companyId, name: roles.name, description: roles.description })
+          .from(roles)
+          .where(eq(roles.id, roleId))
+      )[0],
+      permissions: (
+        await db
+          .select({ permission: rolePermissions.permission })
+          .from(rolePermissions)
+          .where(eq(rolePermissions.roleId, roleId))
+      ).map((row) => row.permission),
+      holders: (
+        await db
+          .select({ userId: membershipRoles.userId })
+          .from(membershipRoles)
+          .where(eq(membershipRoles.roleId, roleId))
+      ).length,
+    });
+
+    it("lists only the header company's roles", async () => {
+      const ids = async (user: SignedUpUser, companyId: string) =>
+        ((await auth(http().get('/roles'), user, companyId).expect(200)).body as {
+          id: string;
+        }[]).map((r) => r.id);
+
+      const inA = await ids(a.admin, a.company.id);
+      expect(inA).toContain(a.role.id);
+      expect(inA).not.toContain(b.role.id);
+      expect(await ids(b.admin, b.company.id)).not.toContain(a.role.id);
+      // A member of both sees each company's roles with that company's header
+      // (role_b grants roles.view in B; role_a has no roles.view in A).
+      expect(await ids(both, b.company.id)).toContain(b.role.id);
+      await auth(http().get('/roles'), both, a.company.id).expect(403);
+    });
+
+    it("answers 404 for B's role ids under A's header, for an Admin of A and the platform admin in A, changing nothing", async () => {
+      const root = await platformAdmin();
+      const before = await rows();
+      const roleB = await roleState(b.role.id);
+      const notFound = { statusCode: 404, error: 'Not Found', message: 'Role not found' };
+
+      for (const user of [a.admin, root]) {
+        for (const req of [
+          () => auth(http().get(`/roles/${b.role.id}`), user, a.company.id),
+          () =>
+            auth(http().patch(`/roles/${b.role.id}`), user, a.company.id).send({
+              name: 'Hijacked',
+              permissions: ALL_COMPANY_PERMISSIONS,
+            }),
+          () => auth(http().delete(`/roles/${b.role.id}`), user, a.company.id),
+        ]) {
+          expect((await req().expect(404)).body).toEqual(notFound);
+        }
+      }
+      // A role created in A with B's role name stays in A.
+      const { body } = await auth(http().post('/roles'), a.admin, a.company.id)
+        .send({ name: 'role_b', permissions: [] })
+        .expect(201);
+      await auth(http().delete(`/roles/${body.id}`), a.admin, a.company.id).expect(204);
+
+      expect(await rows()).toEqual(before);
+      expect(await roleState(b.role.id)).toEqual(roleB);
+      expect(roleB).toEqual({
+        role: { companyId: b.company.id, name: 'role_b', description: '' },
+        permissions: ['roles.view'],
+        holders: 2,
+      });
     });
   });
 

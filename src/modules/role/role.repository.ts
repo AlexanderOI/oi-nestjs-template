@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
   ALL_COMPANY_PERMISSIONS,
   type CompanyPermission,
@@ -11,11 +11,13 @@ import {
   memberships,
   type MembershipStatus,
 } from '#/modules/company/company.schema';
+import { RoleNameTakenError } from '#/modules/role/role.errors';
 import {
   membershipRoles,
   rolePermissions,
   roles,
 } from '#/modules/role/role.schema';
+import { isUniqueViolation } from '#/platform/database/errors';
 
 export interface MemberCompany {
   id: string;
@@ -26,6 +28,33 @@ export interface MemberCompany {
 }
 
 export const ADMIN_ROLE_NAME = 'Admin';
+
+export interface Role {
+  id: string;
+  name: string;
+  description: string;
+  isSystem: boolean;
+  /** Catalog order; a system role holds the whole company catalog. */
+  permissions: CompanyPermission[];
+  /** Members holding it, whatever their membership status. */
+  memberCount: number;
+}
+
+export interface RoleChanges {
+  name?: string;
+  description?: string;
+  permissions?: CompanyPermission[];
+}
+
+// Stored permissions outside the company catalog are ignored.
+function effectivePermissions(
+  isSystem: boolean,
+  stored: Iterable<string | null>,
+): CompanyPermission[] {
+  if (isSystem) return ALL_COMPANY_PERMISSIONS;
+  const granted = new Set(stored);
+  return ALL_COMPANY_PERMISSIONS.filter((p) => granted.has(p));
+}
 
 export interface CompanyAccess {
   companyActive: boolean;
@@ -95,10 +124,177 @@ export class RoleRepository {
       companyActive: rows[0].companyActive,
       membershipStatus: rows[0].membershipStatus,
       roles: [...found].map(([id, name]) => ({ id, name })),
-      permissions: system
-        ? ALL_COMPANY_PERMISSIONS
-        : ALL_COMPANY_PERMISSIONS.filter((p) => granted.has(p)),
+      permissions: effectivePermissions(system, granted),
     };
+  }
+
+  // System role first, then by name.
+  async list(
+    companyId: string,
+    roleId?: string,
+    db: Executor = this.db,
+  ): Promise<Role[]> {
+    const rows = await db
+      .select({
+        id: roles.id,
+        name: roles.name,
+        description: roles.description,
+        isSystem: roles.isSystem,
+        memberCount: sql<number>`(select count(*) from ${membershipRoles} where ${membershipRoles.companyId} = ${roles.companyId} and ${membershipRoles.roleId} = ${roles.id})`.mapWith(
+          Number,
+        ),
+        permission: rolePermissions.permission,
+      })
+      .from(roles)
+      .leftJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
+      .where(
+        and(
+          eq(roles.companyId, companyId),
+          roleId === undefined ? undefined : eq(roles.id, roleId),
+        ),
+      )
+      .orderBy(desc(roles.isSystem), sql`lower(${roles.name})`, asc(roles.id));
+
+    const found = new Map<string, { role: Role; stored: string[] }>();
+    for (const { permission, ...role } of rows) {
+      let entry = found.get(role.id);
+      if (!entry) {
+        entry = { role: { ...role, permissions: [] }, stored: [] };
+        found.set(role.id, entry);
+      }
+      if (permission !== null) entry.stored.push(permission);
+    }
+    return [...found.values()].map(({ role, stored }) => ({
+      ...role,
+      permissions: effectivePermissions(role.isSystem, stored),
+    }));
+  }
+
+  async findById(
+    companyId: string,
+    roleId: string,
+    db: Executor = this.db,
+  ): Promise<Role | null> {
+    return (await this.list(companyId, roleId, db))[0] ?? null;
+  }
+
+  // Serializes role name changes in a company, so the case-insensitive name
+  // check below holds until the transaction commits. NO KEY UPDATE leaves
+  // inserts that reference the company free.
+  async lockNames(companyId: string, tx: Transaction) {
+    await tx
+      .select({ id: companies.id })
+      .from(companies)
+      .where(eq(companies.id, companyId))
+      .for('no key update');
+  }
+
+  async nameTaken(
+    companyId: string,
+    name: string,
+    exceptRoleId: string | null,
+    tx: Transaction,
+  ): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: roles.id })
+      .from(roles)
+      .where(
+        and(
+          eq(roles.companyId, companyId),
+          sql`lower(${roles.name}) = lower(${name})`,
+          exceptRoleId === null ? undefined : ne(roles.id, exceptRoleId),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
+  /** Locks the role until `tx` ends; null when it is not in the company. */
+  async lockForUpdate(
+    companyId: string,
+    roleId: string,
+    tx: Transaction,
+  ): Promise<{ isSystem: boolean; permissions: CompanyPermission[] } | null> {
+    const [role] = await tx
+      .select({ isSystem: roles.isSystem })
+      .from(roles)
+      .where(and(eq(roles.companyId, companyId), eq(roles.id, roleId)))
+      .for('update');
+    if (!role) return null;
+    const stored = await tx
+      .select({ permission: rolePermissions.permission })
+      .from(rolePermissions)
+      .where(eq(rolePermissions.roleId, roleId));
+    return {
+      isSystem: role.isSystem,
+      permissions: effectivePermissions(
+        role.isSystem,
+        stored.map((row) => row.permission),
+      ),
+    };
+  }
+
+  /** @throws RoleNameTakenError when the name is taken with the same case. */
+  async create(
+    companyId: string,
+    data: { name: string; description: string; permissions: CompanyPermission[] },
+    tx: Transaction,
+  ): Promise<string> {
+    const [role] = await tx
+      .insert(roles)
+      .values({ companyId, name: data.name, description: data.description })
+      .returning({ id: roles.id })
+      .catch(nameTaken);
+    await this.setPermissions(role.id, data.permissions, tx);
+    return role.id;
+  }
+
+  /** For a role locked with lockForUpdate() in `tx`. */
+  async update(
+    companyId: string,
+    roleId: string,
+    { permissions, ...fields }: RoleChanges,
+    tx: Transaction,
+  ) {
+    if (fields.name !== undefined || fields.description !== undefined) {
+      await tx
+        .update(roles)
+        .set(fields)
+        .where(and(eq(roles.companyId, companyId), eq(roles.id, roleId)))
+        .catch(nameTaken);
+    }
+    if (permissions !== undefined) {
+      await tx
+        .delete(rolePermissions)
+        .where(
+          inArray(
+            rolePermissions.roleId,
+            tx
+              .select({ id: roles.id })
+              .from(roles)
+              .where(and(eq(roles.companyId, companyId), eq(roles.id, roleId))),
+          ),
+        );
+      await this.setPermissions(roleId, permissions, tx);
+    }
+  }
+
+  // Its permissions and membership_roles rows go with it (cascade).
+  async delete(companyId: string, roleId: string, tx: Transaction) {
+    await tx
+      .delete(roles)
+      .where(and(eq(roles.companyId, companyId), eq(roles.id, roleId)));
+  }
+
+  private async setPermissions(
+    roleId: string,
+    permissions: CompanyPermission[],
+    tx: Transaction,
+  ) {
+    if (permissions.length === 0) return;
+    await tx
+      .insert(rolePermissions)
+      .values(permissions.map((permission) => ({ roleId, permission })));
   }
 
   async createSystemAdmin(companyId: string, tx: Transaction) {
@@ -206,4 +402,9 @@ export class RoleRepository {
     }
     return [...found.values()];
   }
+}
+
+function nameTaken(error: unknown): never {
+  if (isUniqueViolation(error)) throw new RoleNameTakenError({ cause: error });
+  throw error;
 }

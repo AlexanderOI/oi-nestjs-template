@@ -8,6 +8,7 @@ import { MailModule } from '#/platform/mail/mail.module';
 import { QueueModule } from '#/platform/queue/queue.module';
 import { AuthModule } from '#/modules/auth/auth.module';
 import { CompanyModule } from '#/modules/company/company.module';
+import { RoleModule } from '#/modules/role/role.module';
 import { AccessControlModule } from '#/modules/authorization/access-control.module';
 import { RateLimitModule } from '#/platform/rate-limit/rate-limit.module';
 import { HealthModule } from '#/platform/health/health.module';
@@ -21,6 +22,7 @@ import { AllExceptionsFilter } from '#/platform/errors/all-exceptions.filter';
     QueueModule,
     AuthModule,
     CompanyModule,
+    RoleModule,
     AccessControlModule, // after AuthModule: permissions need the user
     RateLimitModule, // after AuthModule, so limits can count per user
     HealthModule,

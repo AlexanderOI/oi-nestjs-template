@@ -5,6 +5,7 @@ import {
   invitations,
   membershipRoles,
   memberships,
+  rolePermissions,
   roles,
   users,
 } from '#/schema';
@@ -63,7 +64,7 @@ export function e2eHelpers(get: () => Pick<TestApp, 'app' | 'db'>) {
     return admin;
   };
 
-  // Row counts of every table a company or invitation write touches: a
+  // Row counts of every table a company, invitation or role write touches: a
   // refused request must leave them unchanged.
   const rows = async () => {
     const { db } = get();
@@ -73,6 +74,7 @@ export function e2eHelpers(get: () => Pick<TestApp, 'app' | 'db'>) {
         | typeof companies
         | typeof memberships
         | typeof roles
+        | typeof rolePermissions
         | typeof membershipRoles
         | typeof invitations,
     ) => (await db.select({ n: count() }).from(table))[0].n;
@@ -81,6 +83,7 @@ export function e2eHelpers(get: () => Pick<TestApp, 'app' | 'db'>) {
       companies: await n(companies),
       memberships: await n(memberships),
       roles: await n(roles),
+      rolePermissions: await n(rolePermissions),
       membershipRoles: await n(membershipRoles),
       invitations: await n(invitations),
     };

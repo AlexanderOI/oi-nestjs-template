@@ -117,6 +117,30 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     statuses: ['200', '400', '401', '403', '409', '429'],
     bearer: true,
   },
+  'get /permissions': {
+    statuses: ['200', '400', '401', '403', '429'],
+    bearer: true,
+  },
+  'get /roles': {
+    statuses: ['200', '400', '401', '403', '429'],
+    bearer: true,
+  },
+  'post /roles': {
+    statuses: ['201', '400', '401', '403', '409', '429'],
+    bearer: true,
+  },
+  'get /roles/{id}': {
+    statuses: ['200', '400', '401', '403', '404', '429'],
+    bearer: true,
+  },
+  'patch /roles/{id}': {
+    statuses: ['200', '400', '401', '403', '404', '409', '429'],
+    bearer: true,
+  },
+  'delete /roles/{id}': {
+    statuses: ['204', '400', '401', '403', '404', '429'],
+    bearer: true,
+  },
   'get /health': { statuses: ['200', '503'], bearer: false },
   'get /ready': { statuses: ['200', '503'], bearer: false },
 };
@@ -175,7 +199,11 @@ describe('OpenAPI document (e2e)', () => {
             ? 'companies'
             : key.includes(' /invitations/')
               ? 'invitations'
-              : 'health';
+              : / \/roles/.test(key)
+                ? 'roles'
+                : key.endsWith(' /permissions')
+                  ? 'permissions'
+                  : 'health';
       expect({ key, tags }).toEqual({ key, tags: [tag] });
       expect(summary, key).toMatch(/\S/);
     }
@@ -196,7 +224,9 @@ describe('OpenAPI document (e2e)', () => {
     ]);
 
     for (const [path, item] of Object.entries(live.paths)) {
-      if (!/^\/(auth|companies|me|invitations)\//.test(`${path}/`)) continue;
+      if (!/^\/(auth|companies|me|invitations|roles|permissions)\//.test(`${path}/`)) {
+        continue;
+      }
       for (const op of Object.values(item)) {
         for (const [status, response] of Object.entries(op.responses)) {
           if (Number(status) < 400) continue;
@@ -248,6 +278,29 @@ describe('OpenAPI document (e2e)', () => {
         required: true,
       }),
     );
+  });
+
+  // users-roles-crud S1/S2: every roles route works in the active company.
+  it('documents the required X-Company-Id header on the roles and permissions routes', () => {
+    for (const [path, method] of [
+      ['/permissions', 'get'],
+      ['/roles', 'get'],
+      ['/roles', 'post'],
+      ['/roles/{id}', 'get'],
+      ['/roles/{id}', 'patch'],
+      ['/roles/{id}', 'delete'],
+    ] as const) {
+      const op = live.paths[path][method] as Operation & {
+        parameters?: { name: string; in: string; required?: boolean }[];
+      };
+      expect(op.parameters, `${method} ${path}`).toContainEqual(
+        expect.objectContaining({
+          name: 'X-Company-Id',
+          in: 'header',
+          required: true,
+        }),
+      );
+    }
   });
 
   // Fails when docs/openapi.json is stale: run `bun run openapi:export`.
