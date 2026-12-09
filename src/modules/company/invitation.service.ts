@@ -20,6 +20,11 @@ import {
   type PendingInvitation,
 } from '#/modules/company/invitation.repository';
 import { InvitationMail } from '#/modules/company/mails/invitation.mail';
+import {
+  assertMayAssign,
+  type Grantor,
+  invalidRoles,
+} from '#/modules/role/escalation';
 import { RoleRepository } from '#/modules/role/role.repository';
 import { UserRepository } from '#/modules/user/user.repository';
 import {
@@ -87,33 +92,50 @@ export class InvitationService {
    * Invites `email` to the company with `roleIds` (granted on acceptance),
    * replacing a pending invitation of the same email, and queues the email.
    * Throws 400 `invalid_roles` for roles outside the company, 404 for an
-   * unknown company, 409 `already_member` for an active or disabled member,
-   * and rejects when the email cannot be queued.
+   * unknown company, 409 `already_member` for an active member or
+   * `member_disabled` for a disabled one, and rejects when the email cannot
+   * be queued. With `grantor`, it must be able to assign every role given and
+   * every role the replaced invitation had and this one drops (403
+   * `permission_escalation`).
    */
   async invite(
     companyId: string,
     email: string,
     invitedBy: string | null,
     roleIds: string[] = [],
+    grantor?: Grantor,
   ) {
     const company = await this.companies.findById(companyId);
     if (!company) throw new NotFoundException('Company not found');
-    const unique = [...new Set(roleIds)];
-    const known = await this.roles.idsInCompany(companyId, unique);
-    if (known.length !== unique.length) {
-      throw new BadRequestException({
-        statusCode: 400,
-        error: 'Bad Request',
-        message: 'Every role must belong to the company',
-        code: 'invalid_roles',
-      });
-    }
-    const created = await this.db.transaction((tx) =>
-      this.create(
-        { companyId, companyName: company.name, email, invitedBy, roleIds },
+    const wanted = [...new Set(roleIds.map((id) => id.toLowerCase()))];
+    const normalized = email.trim().toLowerCase();
+    const created = await this.db.transaction(async (tx) => {
+      // Invitations of the company queue here, so the pending roles read
+      // below are the ones this invitation replaces.
+      await this.roles.lockCompany(companyId, tx);
+      const pending =
+        (await this.invitations.pendingRoleIds(companyId, normalized, tx)) ??
+        [];
+      const found = await this.roles.lockForGrant(
+        companyId,
+        [...new Set([...wanted, ...pending])],
         tx,
-      ),
-    );
+      );
+      if (!wanted.every((id) => found.some((role) => role.id === id))) {
+        throw invalidRoles();
+      }
+      if (grantor) assertMayAssign(grantor, found);
+      return this.create(
+        {
+          companyId,
+          companyName: company.name,
+          email: normalized,
+          invitedBy,
+          roleIds: wanted,
+        },
+        tx,
+      );
+    });
     await this.send(created);
     return { email: created.email, expiresAt: created.expiresAt };
   }
@@ -146,7 +168,15 @@ export class InvitationService {
         userId,
         tx,
       );
-      if (status === 'active' || status === 'disabled') {
+      if (status === 'disabled') {
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          message: 'This member is deactivated: reactivate them instead',
+          code: 'member_disabled',
+        });
+      }
+      if (status === 'active') {
         throw new ConflictException({
           statusCode: 409,
           error: 'Conflict',
@@ -172,6 +202,11 @@ export class InvitationService {
       tx,
     );
     return { token, email: normalized, companyName, expiresAt };
+  }
+
+  /** The roles of the pending invitation of `email`, expired or not; null without one. */
+  pendingRoleIds(companyId: string, email: string): Promise<string[] | null> {
+    return this.invitations.pendingRoleIds(companyId, email.toLowerCase());
   }
 
   // Rejects when the email cannot be queued (Redis down past the timeout).

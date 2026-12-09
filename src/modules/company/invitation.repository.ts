@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, eq, exists, gt, isNull, sql } from 'drizzle-orm';
-import type { Database, Transaction } from '#/database';
+import type { Database, Executor, Transaction } from '#/database';
 import { companies, invitations } from '#/modules/company/company.schema';
 
 export interface PendingInvitation {
@@ -54,6 +54,25 @@ export class InvitationRepository {
       })
       .returning({ id: invitations.id, expiresAt: invitations.expiresAt });
     return row;
+  }
+
+  /** Null when the email has no pending invitation in the company. */
+  async pendingRoleIds(
+    companyId: string,
+    email: string,
+    db: Executor = this.db,
+  ): Promise<string[] | null> {
+    const [row] = await db
+      .select({ roleIds: invitations.roleIds })
+      .from(invitations)
+      .where(
+        and(
+          eq(invitations.companyId, companyId),
+          eq(invitations.email, email),
+          isNull(invitations.acceptedAt),
+        ),
+      );
+    return row?.roleIds ?? null;
   }
 
   /**

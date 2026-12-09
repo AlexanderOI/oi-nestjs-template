@@ -53,5 +53,6 @@ import { UserModule } from '#/modules/user/user.module';
     VerifyEmailMail,
     ResetPasswordMail,
   ],
+  exports: [AuthService],
 })
 export class AuthModule {}

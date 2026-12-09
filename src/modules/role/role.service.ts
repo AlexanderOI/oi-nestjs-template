@@ -7,6 +7,7 @@ import {
 import { InjectDrizzle } from '@nestjs/drizzle';
 import type { Database } from '#/database';
 import type { CompanyPermission } from '#/modules/authorization/permissions';
+import { assertHolds } from '#/modules/role/escalation';
 import { RoleNameTakenError } from '#/modules/role/role.errors';
 import {
   type Role,
@@ -38,19 +39,6 @@ const readonly = () =>
     code: 'system_role_readonly',
   });
 
-// Nobody grants, changes or removes a permission they do not hold. Admin
-// holders and the platform admin hold the whole catalog, so this never
-// stops them.
-function assertHolds(caller: RoleCaller, permissions: CompanyPermission[]) {
-  if (permissions.every((p) => caller.permissions.includes(p))) return;
-  throw new ForbiddenException({
-    statusCode: 403,
-    error: 'Forbidden',
-    message: 'You can only grant, change or remove permissions you hold',
-    code: 'permission_escalation',
-  });
-}
-
 function mapNameTaken(error: unknown): never {
   if (error instanceof RoleNameTakenError) throw nameTaken();
   throw error;
@@ -81,7 +69,7 @@ export class RoleService {
     const { companyId } = caller;
     return this.db
       .transaction(async (tx) => {
-        await this.roles.lockNames(companyId, tx);
+        await this.roles.lockCompany(companyId, tx);
         if (await this.roles.nameTaken(companyId, data.name, null, tx)) {
           throw nameTaken();
         }
@@ -106,7 +94,7 @@ export class RoleService {
     return this.db
       .transaction(async (tx) => {
         if (changes.name !== undefined) {
-          await this.roles.lockNames(companyId, tx);
+          await this.roles.lockCompany(companyId, tx);
         }
         const role = await this.roles.lockForUpdate(companyId, roleId, tx);
         if (!role) throw notFound();

@@ -1,6 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  ne,
+  notInArray,
+  sql,
+} from 'drizzle-orm';
 import {
   ALL_COMPANY_PERMISSIONS,
   type CompanyPermission,
@@ -54,6 +63,12 @@ function effectivePermissions(
   if (isSystem) return ALL_COMPANY_PERMISSIONS;
   const granted = new Set(stored);
   return ALL_COMPANY_PERMISSIONS.filter((p) => granted.has(p));
+}
+
+export interface GrantableRole {
+  id: string;
+  isSystem: boolean;
+  permissions: CompanyPermission[];
 }
 
 export interface CompanyAccess {
@@ -178,10 +193,11 @@ export class RoleRepository {
     return (await this.list(companyId, roleId, db))[0] ?? null;
   }
 
-  // Serializes role name changes in a company, so the case-insensitive name
-  // check below holds until the transaction commits. NO KEY UPDATE leaves
-  // inserts that reference the company free.
-  async lockNames(companyId: string, tx: Transaction) {
+  // Serializes role name changes and member changes that could leave the
+  // company without an active Admin, so the checks that follow hold until
+  // the transaction commits. NO KEY UPDATE leaves inserts that reference the
+  // company free. Take it before any role or membership lock.
+  async lockCompany(companyId: string, tx: Transaction) {
     await tx
       .select({ id: companies.id })
       .from(companies)
@@ -308,6 +324,83 @@ export class RoleRepository {
       })
       .returning({ id: roles.id });
     return role.id;
+  }
+
+  /**
+   * The roles among `roleIds` that belong to the company, with their
+   * permissions, share-locked until `tx` ends so no edit or deletion of them
+   * runs in between. Ordered by id.
+   */
+  async lockForGrant(
+    companyId: string,
+    roleIds: string[],
+    db: Executor = this.db,
+  ): Promise<GrantableRole[]> {
+    if (roleIds.length === 0) return [];
+    const found = await db
+      .select({ id: roles.id, isSystem: roles.isSystem })
+      .from(roles)
+      .where(and(eq(roles.companyId, companyId), inArray(roles.id, roleIds)))
+      .orderBy(asc(roles.id))
+      .for('share');
+    if (found.length === 0) return [];
+    const stored = await db
+      .select({
+        roleId: rolePermissions.roleId,
+        permission: rolePermissions.permission,
+      })
+      .from(rolePermissions)
+      .where(
+        inArray(
+          rolePermissions.roleId,
+          found.map((role) => role.id),
+        ),
+      );
+    return found.map((role) => ({
+      ...role,
+      permissions: effectivePermissions(
+        role.isSystem,
+        stored.filter((row) => row.roleId === role.id).map((row) => row.permission),
+      ),
+    }));
+  }
+
+  async memberRoleIds(
+    companyId: string,
+    userId: string,
+    db: Executor = this.db,
+  ): Promise<string[]> {
+    const rows = await db
+      .select({ roleId: membershipRoles.roleId })
+      .from(membershipRoles)
+      .where(
+        and(
+          eq(membershipRoles.companyId, companyId),
+          eq(membershipRoles.userId, userId),
+        ),
+      );
+    return rows.map((row) => row.roleId);
+  }
+
+  /** The member ends up holding exactly `roleIds` (those still in the company). */
+  async replaceMemberRoles(
+    companyId: string,
+    userId: string,
+    roleIds: string[],
+    tx: Transaction,
+  ) {
+    await tx
+      .delete(membershipRoles)
+      .where(
+        and(
+          eq(membershipRoles.companyId, companyId),
+          eq(membershipRoles.userId, userId),
+          roleIds.length > 0
+            ? notInArray(membershipRoles.roleId, roleIds)
+            : undefined,
+        ),
+      );
+    await this.grant(companyId, userId, roleIds, tx);
   }
 
   /** The ids among `roleIds` that are roles of the company. */
