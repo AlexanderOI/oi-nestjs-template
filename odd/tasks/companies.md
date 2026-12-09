@@ -1,7 +1,7 @@
 # Feature: companies
 
 Multi-company core: companies, memberships, company-scoped roles, active company per request, invitations, self-service companies. Goes before `odd/tasks/users-roles-crud.md`, which builds on it.
-Status: approved, in progress. Work on `main`, one commit per task, no push.
+Status: done. Work on `main`, one commit per task, no push.
 
 ## Specs
 
@@ -21,7 +21,7 @@ Status: approved, in progress. Work on `main`, one commit per task, no push.
 - T1 S1 S2 — schema, generated migration + data migration — Risk: item 1 — commit: d891945
 - T2 S3 S4 — active company in validate() and permissions — Risk: item 2 — commit: 7ed5fda
 - T3 S5 S6 S7 S8 — sign-up company, companies endpoints, invitations — Risk: item 2 — commit: 0796dee (src), fea3c29 (tests), 2071892 (docs)
-- T4 S9 S10 — isolation tests, docs, OpenAPI export — commit:
+- T4 S9 S10 — isolation tests, docs, OpenAPI export — commit: 0cc270e
 
 ## Log
 
