@@ -40,6 +40,13 @@ class ProbeController {
     return 'ok';
   }
 
+  // A platform and a company permission together: both are required.
+  @RequirePermission('companies.view', 'users.view')
+  @Get('mixed')
+  mixed() {
+    return 'ok';
+  }
+
   // Public: providers never run, so X-Company-Id is not looked at.
   @Public()
   @Get('pub')
@@ -101,8 +108,8 @@ describe('Authorization (e2e)', () => {
       .set({ isPlatformAdmin: true })
       .where(eq(users.id, userId));
 
-  // Companies, memberships and roles are written straight to the database:
-  // their endpoints come with companies T3.
+  // Companies, memberships and roles are written straight to the database,
+  // to set up exact states without going through their endpoints.
   const newCompany = async (active = true) => {
     const slug = `company-${++seq}`;
     const [company] = await db
@@ -478,6 +485,29 @@ describe('Authorization (e2e)', () => {
       message: 'This route needs the X-Company-Id header',
       code: 'company_required',
     });
+  });
+
+  // T2 review R3-001: a route declaring a platform and a company permission.
+  it('requires both permissions on a route mixing a platform and a company permission', async () => {
+    const { id, token } = await newUser();
+    const companyId = await newCompany();
+    const role = await newRole(companyId, ['users.view']);
+    await join(companyId, id, [role.id]);
+
+    // The company permission alone is not enough.
+    await get('/probe/mixed', token, companyId).expect(403);
+    // Without the header the missing header wins, even for a caller without
+    // the platform permission: 400 company_required, not 403.
+    const noHeader = await get('/probe/mixed', token).expect(400);
+    expect(noHeader.body.code).toBe('company_required');
+
+    const admin = await newUser();
+    await makePlatformAdmin(admin.id);
+    // The platform permission alone needs no header, but the company one does.
+    const missing = await get('/probe/mixed', admin.token).expect(400);
+    expect(missing.body.code).toBe('company_required');
+    await get('/probe/mixed', admin.token, companyId).expect(200);
+    await get('/probe/mixed', undefined, companyId).expect(401);
   });
 
   it('checks a platform permission without X-Company-Id', async () => {

@@ -53,7 +53,7 @@ function outline(
 // The status codes each route really answers (tests/e2e in this folder).
 const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
   'post /auth/sign-up': {
-    statuses: ['201', '400', '409', '429'],
+    statuses: ['201', '400', '403', '409', '429'],
     bearer: false,
   },
   'post /auth/sign-in': {
@@ -85,6 +85,36 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
   },
   'post /auth/change-password': {
     statuses: ['200', '400', '401', '403', '429'],
+    bearer: true,
+  },
+  'post /companies': {
+    statuses: ['201', '400', '401', '403', '409', '429'],
+    bearer: true,
+  },
+  'get /companies': {
+    statuses: ['200', '400', '401', '403', '429'],
+    bearer: true,
+  },
+  'get /companies/{id}': {
+    statuses: ['200', '400', '401', '403', '404', '429'],
+    bearer: true,
+  },
+  'patch /companies/{id}': {
+    statuses: ['200', '400', '401', '403', '404', '409', '429'],
+    bearer: true,
+  },
+  'post /companies/{id}/deactivate': {
+    statuses: ['200', '400', '401', '403', '404', '429'],
+    bearer: true,
+  },
+  'post /companies/{id}/reactivate': {
+    statuses: ['200', '400', '401', '403', '404', '429'],
+    bearer: true,
+  },
+  'get /me/companies': { statuses: ['200', '401', '429'], bearer: true },
+  // The bearer token is optional there (an existing account must send it).
+  'post /invitations/accept': {
+    statuses: ['200', '400', '401', '403', '409', '429'],
     bearer: true,
   },
   'get /health': { statuses: ['200', '503'], bearer: false },
@@ -141,7 +171,11 @@ describe('OpenAPI document (e2e)', () => {
         ? 'auth'
         : key === 'get /docs-json'
           ? 'docs'
-          : 'health';
+          : / \/(me\/)?companies/.test(key)
+            ? 'companies'
+            : key.includes(' /invitations/')
+              ? 'invitations'
+              : 'health';
       expect({ key, tags }).toEqual({ key, tags: [tag] });
       expect(summary, key).toMatch(/\S/);
     }
@@ -162,7 +196,7 @@ describe('OpenAPI document (e2e)', () => {
     ]);
 
     for (const [path, item] of Object.entries(live.paths)) {
-      if (!path.startsWith('/auth/')) continue;
+      if (!/^\/(auth|companies|me|invitations)\//.test(`${path}/`)) continue;
       for (const op of Object.values(item)) {
         for (const [status, response] of Object.entries(op.responses)) {
           if (Number(status) < 400) continue;
@@ -200,6 +234,20 @@ describe('OpenAPI document (e2e)', () => {
         }),
       );
     }
+  });
+
+  // companies S7: renaming happens in the active company.
+  it('documents the required X-Company-Id header on PATCH /companies/{id}', () => {
+    const op = live.paths['/companies/{id}'].patch as Operation & {
+      parameters?: { name: string; in: string; required?: boolean }[];
+    };
+    expect(op.parameters).toContainEqual(
+      expect.objectContaining({
+        name: 'X-Company-Id',
+        in: 'header',
+        required: true,
+      }),
+    );
   });
 
   // Fails when docs/openapi.json is stale: run `bun run openapi:export`.

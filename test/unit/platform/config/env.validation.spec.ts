@@ -98,6 +98,21 @@ describe('validateEnv', () => {
     );
   });
 
+  it('reads SIGNUP_ENABLED as a boolean, true by default', () => {
+    expect(validateEnv(valid).SIGNUP_ENABLED).toBe(true);
+    expect(
+      validateEnv({ ...valid, SIGNUP_ENABLED: 'false' }).SIGNUP_ENABLED,
+    ).toBe(false);
+  });
+
+  it('reads MAX_COMPANIES_PER_USER as a number, 10 by default', () => {
+    expect(validateEnv(valid).MAX_COMPANIES_PER_USER).toBe(10);
+    expect(
+      validateEnv({ ...valid, MAX_COMPANIES_PER_USER: '3' })
+        .MAX_COMPANIES_PER_USER,
+    ).toBe(3);
+  });
+
   it('keeps TRUST_PROXY as text', () => {
     expect(validateEnv({ ...valid, TRUST_PROXY: '1' }).TRUST_PROXY).toBe('1');
   });
@@ -138,6 +153,21 @@ describe('validateEnv', () => {
       'a SWAGGER_ENABLED that is not a boolean',
       { SWAGGER_ENABLED: 'yes' },
       /SWAGGER_ENABLED/,
+    ],
+    [
+      'a SIGNUP_ENABLED that is not a boolean',
+      { SIGNUP_ENABLED: 'yes' },
+      /SIGNUP_ENABLED/,
+    ],
+    [
+      'a negative MAX_COMPANIES_PER_USER',
+      { MAX_COMPANIES_PER_USER: '-1' },
+      /MAX_COMPANIES_PER_USER/,
+    ],
+    [
+      'a MAX_COMPANIES_PER_USER that is not a number',
+      { MAX_COMPANIES_PER_USER: 'many' },
+      /MAX_COMPANIES_PER_USER/,
     ],
     [
       'a REQUIRE_EMAIL_VERIFICATION that is not a boolean',
