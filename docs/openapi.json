@@ -329,6 +329,150 @@
         ],
         "type": "object"
       },
+      "InvitationResponseDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the link stops working (72 h)",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "InviteMemberDto": {
+        "properties": {
+          "email": {
+            "description": "Stored lowercased",
+            "format": "email",
+            "type": "string"
+          },
+          "roleIds": {
+            "description": "Roles of the company (400 `invalid_roles` otherwise), without repeats in any case. The caller must hold every permission of each role given or taken, and the Admin role moves only at the hands of an Admin or the platform admin (403 `permission_escalation`)",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "roleIds",
+          "email"
+        ],
+        "type": "object"
+      },
+      "MemberPageResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemberResponseDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `after` for the next page; null on the last one",
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "nextCursor",
+          "items"
+        ],
+        "type": "object"
+      },
+      "MemberResponseDto": {
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "isAdmin": {
+            "description": "Whether the member holds the company's Admin role",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roles": {
+            "description": "The Admin role first, then by name",
+            "items": {
+              "$ref": "#/components/schemas/MemberRoleResponseDto"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "`invited`: an existing account that has not accepted yet; `disabled`: deactivated in this company",
+            "enum": [
+              "invited",
+              "active",
+              "disabled"
+            ],
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "status",
+          "roles",
+          "isAdmin",
+          "email",
+          "name",
+          "username"
+        ],
+        "type": "object"
+      },
+      "MemberRoleResponseDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "MemberRolesDto": {
+        "properties": {
+          "roleIds": {
+            "description": "Roles of the company (400 `invalid_roles` otherwise), without repeats in any case. The caller must hold every permission of each role given or taken, and the Admin role moves only at the hands of an Admin or the platform admin (403 `permission_escalation`)",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "roleIds"
+        ],
+        "type": "object"
+      },
       "MyCompanyResponseDto": {
         "properties": {
           "id": {
@@ -2889,6 +3033,860 @@
         "summary": "Edit a role",
         "tags": [
           "roles"
+        ]
+      }
+    },
+    "/users": {
+      "get": {
+        "description": "Active, disabled and invited members (existing accounts invited to the company), ordered by user id; pass `nextCursor` as `after` for the next page. An invitation to an email without an account is not a member until accepted.",
+        "operationId": "MemberController_list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "description": "The `nextCursor` of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Part of the name, email or username, ignoring case",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "invited",
+                "active",
+                "disabled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberPageResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid query, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `users.view` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The company's members",
+        "tags": [
+          "users"
+        ]
+      },
+      "post": {
+        "description": "Emails a 72 h single-use link; the roles are granted on acceptance. No password is ever set here: a new account chooses it when accepting. Inviting the same email again replaces the pending invitation (the previous link stops working). The invitation is kept when the email cannot be queued (500): retry.",
+        "operationId": "MemberController_invite",
+        "parameters": [
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteMemberDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body, a role outside the company (`code: invalid_roles`), or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `users.create` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), or a role the caller could not assign, given or dropped from the pending invitation it replaces (`code: permission_escalation`)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Already an active member (`code: already_member`), or deactivated: reactivate them instead (`code: member_disabled`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Invite someone to the company",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{userId}": {
+      "get": {
+        "operationId": "MemberController_findOne",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The id is not a UUID, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `users.view` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a member of the company"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A member of the company",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{userId}/deactivate": {
+      "post": {
+        "description": "In this company only: requests with its X-Company-Id answer 403 `not_a_member` at once, while the account, its sessions and its other companies keep working. Roles and history stay; reactivate to undo. Already disabled: no change.",
+        "operationId": "MemberController_deactivate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The id is not a UUID, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `users.delete` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), or the member is the caller (`code: self_action_forbidden`), or the member holds a role the caller could not assign: a permission the caller lacks, or the Admin role to a non-Admin (`code: permission_escalation`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a member of the company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The member has not accepted the invitation yet (`code: invitation_pending`), or it would leave the company without an active Admin (`code: last_admin`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Deactivate a member",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{userId}/invitation": {
+      "post": {
+        "description": "For an invited member: a new 72 h link with the roles of the pending invitation; the previous link stops working.",
+        "operationId": "MemberController_resend",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The id is not a UUID, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `users.create` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), or a role of the invitation the caller could not assign (`code: permission_escalation`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a member of the company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not invited, or no pending invitation left (`code: not_invited`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send a new invitation link",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{userId}/password-reset": {
+      "post": {
+        "description": "The forgot-password link (1 h), sent to the member's own email in the background; the caller never sees or sets a password. Limited like forgot-password: 3 per hour per caller.",
+        "operationId": "MemberController_passwordReset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The link is on its way"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The id is not a UUID, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `users.edit` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), or the member is the caller (`code: self_action_forbidden`), or the member holds a role the caller could not assign: a permission the caller lacks, or the Admin role to a non-Admin (`code: permission_escalation`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a member of the company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The member has not accepted the invitation yet (`code: invitation_pending`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: 3 per hour"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Email a member a password reset link",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{userId}/reactivate": {
+      "post": {
+        "description": "With the roles they had. Already active: no change.",
+        "operationId": "MemberController_reactivate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The id is not a UUID, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `users.edit` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), or the member is the caller (`code: self_action_forbidden`), or the member holds a role the caller could not assign: a permission the caller lacks, or the Admin role to a non-Admin (`code: permission_escalation`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a member of the company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The member has not accepted the invitation yet (`code: invitation_pending`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reactivate a member",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{userId}/roles": {
+      "put": {
+        "description": "Takes effect on the next request. The caller must be able to assign every role added or removed; roles kept are not checked.",
+        "operationId": "MemberController_setRoles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRolesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body or id, a role outside the company (`code: invalid_roles`), or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `users.edit` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), or the member is the caller (`code: self_action_forbidden`), or a role the caller could not assign (`code: permission_escalation`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a member of the company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The member has not accepted the invitation yet (`code: invitation_pending`), or it would leave the company without an active Admin (`code: last_admin`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace a member's roles",
+        "tags": [
+          "users"
         ]
       }
     }
