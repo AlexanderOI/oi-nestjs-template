@@ -19,7 +19,7 @@ Status: in progress. Work on `main`, one commit per task (keep each under ~1500 
 
 ## Tasks
 
-- T1 S2 S4 — email change (request + confirm), notification, sessions — Risk: item 2 — commit:
+- T1 S2 S4 — email change (request + confirm), notification, sessions — Risk: item 2 — commit: c1741f6 (code+tests), e2802c7 (docs)
 - T2 S3 S4 — list/cancel pending invitations, hide invited members' profile — Risk: item 2 — commit:
 
 ## Log
