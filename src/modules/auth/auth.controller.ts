@@ -13,6 +13,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from '#/modules/auth/auth.service';
 import { AuthUserResponseDto } from '#/modules/auth/dto/auth-user-response.dto';
+import { ChangeEmailDto } from '#/modules/auth/dto/change-email.dto';
 import { ChangePasswordDto } from '#/modules/auth/dto/change-password.dto';
 import { ForgotPasswordDto } from '#/modules/auth/dto/forgot-password.dto';
 import { RefreshTokenDto } from '#/modules/auth/dto/refresh-token.dto';
@@ -221,7 +222,10 @@ export class AuthController {
   @ApiOkResponse({ description: 'A new token pair', type: TokensResponseDto })
   @ApiErrorResponse(400, VALIDATION_FAILED)
   @ApiErrorResponse(401, NO_TOKEN)
-  @ApiErrorResponse(403, 'Current password is incorrect')
+  @ApiErrorResponse(
+    403,
+    'Current password is incorrect (`code: invalid_current_password`)',
+  )
   @ApiErrorResponse(429, 'Too many requests: 5 per minute')
   @ApiBearerAuth()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -236,5 +240,64 @@ export class AuthController {
       body.currentPassword,
       body.newPassword,
     );
+  }
+
+  @ApiOperation({
+    summary: 'Ask to change the email: a link goes to the new address',
+    description:
+      'Emails `APP_URL/change-email?token=...` (24 h, single use) to `newEmail`; a new request, a password change or sign-out-all cancels the pending one. An address that belongs to another account gets the same 202 and no email, so the answer reveals no account. 500 when the email cannot be queued: retry later.',
+  })
+  @ApiAcceptedResponse({ description: 'Accepted' })
+  @ApiErrorResponse(
+    400,
+    'Invalid body, or `newEmail` is the current email (`code: same_email`)',
+  )
+  @ApiErrorResponse(401, NO_TOKEN)
+  @ApiErrorResponse(
+    403,
+    'Current password is incorrect (`code: invalid_current_password`)',
+  )
+  @ApiErrorResponse(429, 'Too many requests: 3 per hour')
+  @ApiErrorResponse(500, 'The email could not be queued')
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 3, ttl: HOUR } })
+  @Post('change-email')
+  @HttpCode(202)
+  async changeEmail(
+    @CurrentUser() user: AuthUser,
+    @Body() body: ChangeEmailDto,
+  ): Promise<void> {
+    await this.auth.requestEmailChange(
+      user,
+      body.newEmail,
+      body.currentPassword,
+    );
+  }
+
+  @ApiOperation({
+    summary: 'Confirm the new email with the token from its link',
+    description:
+      'Signed in as the account that asked: the link alone grants no session. Sets the email and marks it verified, emails a notice (no link) to the old address, bumps the token version and revokes every refresh token: every session ends but this one, which continues with the returned pair.',
+  })
+  @ApiOkResponse({ description: 'A new token pair', type: TokensResponseDto })
+  @ApiErrorResponse(
+    400,
+    'Invalid body, or an unknown, used, expired or replaced link, or one of another account (`code: invalid_email_change`)',
+  )
+  @ApiErrorResponse(401, NO_TOKEN)
+  @ApiErrorResponse(
+    409,
+    'The address was registered since the request (`code: email_taken`); nothing changed',
+  )
+  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('change-email/confirm')
+  @HttpCode(200)
+  confirmEmailChange(
+    @CurrentUser() user: AuthUser,
+    @Body() body: TokenDto,
+  ): Promise<TokensResponseDto> {
+    return this.auth.confirmEmailChange(user, body.token);
   }
 }

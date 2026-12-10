@@ -39,6 +39,17 @@ describe('Auth (e2e)', () => {
       expect(res.body).not.toHaveProperty('password');
     });
 
+    // The email transform moved to NormalizeEmail() (shared with change-email).
+    it('stores the email trimmed and lowercased', async () => {
+      const res = await signUp({
+        ...ana,
+        email: ' Zed.Mixed@Example.COM ',
+        username: 'zed',
+      }).expect(201);
+
+      expect(res.body.email).toBe('zed.mixed@example.com');
+    });
+
     it('refuses a taken email or username with 409', async () => {
       await signUp({ ...ana, username: 'other' }).expect(409);
       await signUp({

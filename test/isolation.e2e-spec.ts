@@ -203,6 +203,13 @@ describe('Company isolation (e2e)', () => {
             currentPassword: PASSWORD,
             newPassword: 'changed-123',
           })],
+        ['POST /auth/change-email', (u, c) =>
+          auth(http().post('/auth/change-email'), u, c).send({
+            newEmail: 'probe-new@example.com',
+            currentPassword: PASSWORD,
+          })],
+        ['POST /auth/change-email/confirm', (u, c) =>
+          auth(http().post('/auth/change-email/confirm'), u, c).send({ token: 'a'.repeat(43) })],
         ['POST /auth/sign-out-all', (u, c) => auth(http().post('/auth/sign-out-all'), u, c)],
         ['POST /auth/verify-email/resend', (u, c) =>
           auth(http().post('/auth/verify-email/resend'), u, c)],

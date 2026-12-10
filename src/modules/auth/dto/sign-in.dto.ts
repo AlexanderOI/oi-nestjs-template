@@ -1,10 +1,14 @@
 import { Transform } from 'class-transformer';
 import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
 
-export class SignInDto {
-  @Transform(({ value }: { value: unknown }) =>
+// Emails are stored and compared trimmed and lowercased.
+export const NormalizeEmail = () =>
+  Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
-  )
+  );
+
+export class SignInDto {
+  @NormalizeEmail()
   @IsEmail()
   email: string;
 

@@ -144,6 +144,41 @@ export class UserRepository {
     return row.tokenVersion;
   }
 
+  /**
+   * Sets a new, verified email and bumps the token version. Null for an
+   * unknown user.
+   * @throws DuplicateUserError when the email is taken.
+   */
+  async changeEmail(
+    id: string,
+    email: string,
+    tx: Transaction,
+  ): Promise<{ previousEmail: string; tokenVersion: number } | null> {
+    const [current] = await tx
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, id))
+      .for('update');
+    if (!current) return null;
+    try {
+      const [row] = await tx
+        .update(users)
+        .set({
+          email,
+          verified: true,
+          tokenVersion: sql`${users.tokenVersion} + 1`,
+        })
+        .where(eq(users.id, id))
+        .returning({ tokenVersion: users.tokenVersion });
+      return { previousEmail: current.email, tokenVersion: row.tokenVersion };
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new DuplicateUserError({ cause: error });
+      }
+      throw error;
+    }
+  }
+
   async bumpTokenVersion(id: string): Promise<number> {
     const [row] = await this.db
       .update(users)

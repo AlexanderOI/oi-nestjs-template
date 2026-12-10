@@ -210,11 +210,18 @@ describe('Account (e2e)', () => {
       const user = await newUser();
       const { accessToken } = await signIn(user.email, user.password);
 
-      await post(
+      const res = await post(
         '/auth/change-password',
         { currentPassword: 'wrong-password', newPassword: 'new-secret-456' },
         accessToken,
       ).expect(403);
+      // Same answer as POST /auth/change-email (email-change-invitations S2).
+      expect(res.body).toEqual({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'Current password is incorrect',
+        code: 'invalid_current_password',
+      });
       await me(accessToken).expect(200);
     });
 

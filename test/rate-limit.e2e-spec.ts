@@ -56,6 +56,23 @@ describe('Rate limiting (e2e)', { timeout: 20_000 }, () => {
     expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
   });
 
+  it('allows 3 email change requests per hour, like the other email-sending routes', async () => {
+    ({ app, close } = await createTestApp({ rateLimit: true }));
+    await signUp('cleo');
+    const token = await tokenFor('cleo');
+    const ask = (n: number) =>
+      request(app.getHttpServer())
+        .post('/auth/change-email')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          newEmail: `cleo-${n}@example.com`,
+          currentPassword: 'secret-123',
+        });
+
+    for (let i = 0; i < 3; i++) await ask(i).expect(202);
+    await ask(3).expect(429);
+  });
+
   it('counts signed-in users separately', async () => {
     ({ app, close } = await createTestApp({ rateLimit: true }));
     await signUp('ana');

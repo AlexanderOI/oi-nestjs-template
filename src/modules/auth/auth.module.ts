@@ -7,6 +7,8 @@ import { DrizzleEmailTokenStore } from '#/modules/auth/stores/drizzle-email-toke
 import { DrizzleRefreshTokenStore } from '#/modules/auth/stores/drizzle-refresh-token.store';
 import { UserEmailVerificationHandler } from '#/modules/auth/handlers/email-verification.handler';
 import { JwtAuth } from '#/modules/auth/jwt-auth.provider';
+import { ChangeEmailMail } from '#/modules/auth/mails/change-email.mail';
+import { EmailChangedMail } from '#/modules/auth/mails/email-changed.mail';
 import { ResetPasswordMail } from '#/modules/auth/mails/reset-password.mail';
 import { VerifyEmailMail } from '#/modules/auth/mails/verify-email.mail';
 import { NoSessionStore } from '#/modules/auth/stores/no-session.store';
@@ -52,6 +54,8 @@ import { UserModule } from '#/modules/user/user.module';
     UserPasswordResetHandler,
     VerifyEmailMail,
     ResetPasswordMail,
+    ChangeEmailMail,
+    EmailChangedMail,
   ],
   exports: [AuthService],
 })

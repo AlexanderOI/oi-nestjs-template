@@ -34,7 +34,9 @@ export const emailTokens = pgTable(
   'email_tokens',
   {
     id: text().primaryKey(),
-    purpose: text().$type<'password-reset' | 'email-verification'>().notNull(),
+    purpose: text()
+      .$type<'password-reset' | 'email-verification' | 'email-change'>()
+      .notNull(),
     userId: text('user_id').notNull(),
     email: text().notNull(),
     fingerprint: text(),
