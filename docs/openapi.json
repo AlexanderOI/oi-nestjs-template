@@ -145,6 +145,23 @@
         ],
         "type": "object"
       },
+      "ChangeEmailDto": {
+        "properties": {
+          "currentPassword": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "newEmail": {
+            "format": "email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "newEmail",
+          "currentPassword"
+        ],
+        "type": "object"
+      },
       "ChangePasswordDto": {
         "properties": {
           "currentPassword": {
@@ -950,6 +967,165 @@
   },
   "openapi": "3.0.0",
   "paths": {
+    "/auth/change-email": {
+      "post": {
+        "description": "Emails `APP_URL/change-email?token=...` (24 h, single use) to `newEmail`; a new request, a password change or sign-out-all cancels the pending one. An address that belongs to another account gets the same 202 and no email, so the answer reveals no account. 500 when the email cannot be queued: retry later.",
+        "operationId": "AuthController_changeEmail",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeEmailDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body, or `newEmail` is the current email (`code: same_email`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Current password is incorrect (`code: invalid_current_password`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: 3 per hour"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The email could not be queued"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ask to change the email: a link goes to the new address",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/change-email/confirm": {
+      "post": {
+        "description": "Signed in as the account that asked: the link alone grants no session. Sets the email and marks it verified, emails a notice (no link) to the old address, bumps the token version and revokes every refresh token: every session ends but this one, which continues with the returned pair.",
+        "operationId": "AuthController_confirmEmailChange",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokensResponseDto"
+                }
+              }
+            },
+            "description": "A new token pair"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body, or an unknown, used, expired or replaced link, or one of another account (`code: invalid_email_change`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The address was registered since the request (`code: email_taken`); nothing changed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: 10 per minute"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm the new email with the token from its link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/auth/change-password": {
       "post": {
         "description": "Bumps the user's token version and revokes every refresh token: tokens issued before stop working; use the returned pair.",
@@ -1004,7 +1180,7 @@
                 }
               }
             },
-            "description": "Current password is incorrect"
+            "description": "Current password is incorrect (`code: invalid_current_password`)"
           },
           "429": {
             "content": {

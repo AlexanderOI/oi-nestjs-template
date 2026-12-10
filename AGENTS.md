@@ -127,7 +127,8 @@ Every endpoint is documented; a new one gets:
 
 `@nestjs/authentication` with a global guard: **every route requires a bearer access token** unless it is marked `@Public()`.
 
-- Endpoints live in `src/modules/auth/auth.controller.ts` under `/auth`: `sign-up`, `sign-in`, `refresh`, `sign-out`, `sign-out-all`, `me`, `verify-email`, `verify-email/resend`, `forgot-password`, `reset-password`, `change-password`.
+- Endpoints live in `src/modules/auth/auth.controller.ts` under `/auth`: `sign-up`, `sign-in`, `refresh`, `sign-out`, `sign-out-all`, `me`, `verify-email`, `verify-email/resend`, `forgot-password`, `reset-password`, `change-password`, `change-email`, `change-email/confirm`.
+- `POST /auth/change-email` (password + a 24 h link to the new address, one `email-change` row in `email_tokens` per user, replaced under a user row lock and deleted by `change-password` and `sign-out-all`; a taken address answers the same 202 without sending) and `POST /auth/change-email/confirm` (signed in as the requester: sets the email verified, notifies the old address with no link, bumps `tokenVersion`, revokes refresh tokens and returns a new pair to the confirming request; pending invitations to the new email are not auto-accepted).
 - Access token: JWT signed with `JWT_SECRET`, 15 minutes. Refresh token: 30 days, stored in the database (`DrizzleRefreshTokenStore`).
 - Get the signed-in user with `@CurrentUser() user: AuthUser` (`#/modules/authorization/auth-user`); it carries `isPlatformAdmin`, `platformPermissions`, and for the request's company (`X-Company-Id`, see Authorization) `companyId`, `roles` and `permissions` (null and empty without the header).
 - Changing the password or signing out everywhere bumps `users.tokenVersion`, which invalidates older access tokens.

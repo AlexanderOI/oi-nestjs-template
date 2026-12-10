@@ -116,7 +116,16 @@ Members (another company's user id is 404):
 | `POST /users/:userId/reactivate` | `users.edit` | turns it on again, with the roles it had |
 | `POST /users/:userId/password-reset` | `users.edit`; 3 per hour per caller | emails the member the forgot-password link (1 h); the caller never sees it |
 
-Company admins change only what belongs to the company (roles and membership status): no route here edits a member's name, username, email or password. Each user does that for themselves with `/auth/me` and `/auth/change-password`.
+Company admins change only what belongs to the company (roles and membership status): no route here edits a member's name, username, email or password. Each user does that for themselves with `/auth/me`, `/auth/change-password` and `/auth/change-email`.
+
+### Changing your own email
+
+| Route | Needs | |
+| --- | --- | --- |
+| `POST /auth/change-email` `{ newEmail, currentPassword }` | signed in; 3 per hour | 202: emails `APP_URL/change-email?token=...` (24 h, single use, only its hash stored) to the new address; a new request replaces the pending one, and a password change or `sign-out-all` cancels it. A wrong password is 403 `invalid_current_password`, the current email 400 `same_email`. An address of another account gets the same 202 and no email, so the route reveals no account. 500 when the email cannot be queued: retry |
+| `POST /auth/change-email/confirm` `{ token }` | signed in as the account that asked; 10 per minute | sets the email and marks it verified, emails a notice without any link to the old address, and ends every session (token version bumped, refresh tokens revoked) except this request's, which gets the returned token pair |
+
+The link alone grants nothing: the page at `APP_URL/change-email` posts the token with the signed-in user's access token, so another account, or someone who only reads the new inbox, gets 400 `invalid_email_change`. An address registered since the request is 409 `email_taken` and changes nothing (the link keeps working until it expires). A notice that cannot be queued is only logged: the change stands. Pending invitations to the new email are not accepted by the change; they still go through `POST /invitations/accept`.
 
 ### Invitations
 
@@ -165,6 +174,10 @@ Every error has the same body (`statusCode`, `error`, `message`, and for these a
 | `permission_escalation` | 403 | granting, changing or removing what the caller does not hold (see Rules) |
 | `self_action_forbidden` | 403 | a members route acting on the caller |
 | `last_admin` | 409 | it would leave the company without an active Admin |
+| `invalid_current_password` | 403 | `change-password` or `change-email` with a wrong current password |
+| `same_email` | 400 | `change-email` to the current email |
+| `invalid_email_change` | 400 | unknown, used, expired or replaced email change link, or one of another account |
+| `email_taken` | 409 | confirming an email change to an address registered since the request |
 
 ### Environment
 
