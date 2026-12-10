@@ -388,6 +388,22 @@
         ],
         "type": "object"
       },
+      "InviterResponseDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "MemberPageResponseDto": {
         "properties": {
           "items": {
@@ -429,9 +445,8 @@
             "type": "array"
           },
           "status": {
-            "description": "`invited`: an existing account that has not accepted yet; `disabled`: deactivated in this company",
+            "description": "`disabled`: deactivated in this company",
             "enum": [
-              "invited",
               "active",
               "disabled"
             ],
@@ -524,6 +539,75 @@
           "isAdmin",
           "name",
           "slug"
+        ],
+        "type": "object"
+      },
+      "PendingInvitationPageResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PendingInvitationResponseDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `after` for the next page; null on the last one",
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "nextCursor",
+          "items"
+        ],
+        "type": "object"
+      },
+      "PendingInvitationResponseDto": {
+        "properties": {
+          "createdAt": {
+            "description": "When the current link was sent",
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "format": "email",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the link stops working",
+            "format": "date-time",
+            "type": "string"
+          },
+          "invitationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "invitedBy": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InviterResponseDto"
+              }
+            ],
+            "description": "Null once that account is deleted",
+            "nullable": true,
+            "type": "object"
+          },
+          "roles": {
+            "description": "Granted on acceptance; only roles still in the company, the Admin role first, then by name",
+            "items": {
+              "$ref": "#/components/schemas/MemberRoleResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "invitationId",
+          "email",
+          "roles",
+          "expiresAt",
+          "invitedBy",
+          "createdAt"
         ],
         "type": "object"
       },
@@ -3214,7 +3298,7 @@
     },
     "/users": {
       "get": {
-        "description": "Active, disabled and invited members (existing accounts invited to the company), ordered by user id; pass `nextCursor` as `after` for the next page. An invitation to an email without an account is not a member until accepted.",
+        "description": "Active and disabled members, ordered by user id; pass `nextCursor` as `after` for the next page. Someone invited is not a member until they accept, whether or not their email has an account: see GET /users/invitations.",
         "operationId": "MemberController_list",
         "parameters": [
           {
@@ -3254,7 +3338,6 @@
             "required": false,
             "schema": {
               "enum": [
-                "invited",
                 "active",
                 "disabled"
               ],
@@ -3432,6 +3515,303 @@
         ]
       }
     },
+    "/users/invitations": {
+      "get": {
+        "description": "Not accepted and not expired, to emails with or without an account (the same fields either way), ordered by invitation id; pass `nextCursor` as `after` for the next page.",
+        "operationId": "MemberController_invitations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "description": "The `nextCursor` of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingInvitationPageResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid query, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `users.view` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The company's pending invitations",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/invitations/{invitationId}": {
+      "delete": {
+        "description": "Its link stops working (400 `invalid_invitation`) and an `invited` membership of its email is removed; an active or disabled one stays. Cancelling drops the roles it would grant, so the caller must be able to assign each one still in the company.",
+        "operationId": "MemberController_cancelInvitation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Cancelled"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The id is not a UUID, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `users.create` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), or a role of the invitation the caller could not assign: a permission the caller lacks, or the Admin role by a non-Admin (`code: permission_escalation`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No pending invitation with this id in the company: unknown, accepted, expired or of another company"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel a pending invitation",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/invitations/{invitationId}/resend": {
+      "post": {
+        "description": "Also for an expired one: a new 72 h link with the roles of the invitation still in the company; the previous link stops working. 500 when the email cannot be queued: retry.",
+        "operationId": "MemberController_resendInvitation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The id is not a UUID, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `users.create` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), or a role of the invitation the caller could not assign: a permission the caller lacks, or the Admin role by a non-Admin (`code: permission_escalation`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No pending invitation with this id in the company: unknown, accepted or of another company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The email now belongs to an active member (`code: already_member`) or a deactivated one (`code: member_disabled`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send a pending invitation a new link",
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/users/{userId}": {
       "get": {
         "operationId": "MemberController_findOne",
@@ -3504,7 +3884,7 @@
                 }
               }
             },
-            "description": "Not a member of the company"
+            "description": "Not a member of the company (someone invited is not one yet)"
           },
           "429": {
             "content": {
@@ -3601,7 +3981,7 @@
                 }
               }
             },
-            "description": "Not a member of the company"
+            "description": "Not a member of the company (someone invited is not one yet)"
           },
           "409": {
             "content": {
@@ -3611,7 +3991,7 @@
                 }
               }
             },
-            "description": "The member has not accepted the invitation yet (`code: invitation_pending`), or it would leave the company without an active Admin (`code: last_admin`)"
+            "description": "It would leave the company without an active Admin (`code: last_admin`)"
           },
           "429": {
             "content": {
@@ -3630,113 +4010,6 @@
           }
         ],
         "summary": "Deactivate a member",
-        "tags": [
-          "users"
-        ]
-      }
-    },
-    "/users/{userId}/invitation": {
-      "post": {
-        "description": "For an invited member: a new 72 h link with the roles of the pending invitation; the previous link stops working.",
-        "operationId": "MemberController_resend",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "userId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
-            "in": "header",
-            "name": "X-Company-Id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvitationResponseDto"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The id is not a UUID, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No `users.create` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`), or a role of the invitation the caller could not assign (`code: permission_escalation`)"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not a member of the company"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not invited, or no pending invitation left (`code: not_invited`)"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Send a new invitation link",
         "tags": [
           "users"
         ]
@@ -3808,17 +4081,7 @@
                 }
               }
             },
-            "description": "Not a member of the company"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The member has not accepted the invitation yet (`code: invitation_pending`)"
+            "description": "Not a member of the company (someone invited is not one yet)"
           },
           "429": {
             "content": {
@@ -3915,17 +4178,7 @@
                 }
               }
             },
-            "description": "Not a member of the company"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The member has not accepted the invitation yet (`code: invitation_pending`)"
+            "description": "Not a member of the company (someone invited is not one yet)"
           },
           "429": {
             "content": {
@@ -4032,7 +4285,7 @@
                 }
               }
             },
-            "description": "Not a member of the company"
+            "description": "Not a member of the company (someone invited is not one yet)"
           },
           "409": {
             "content": {
@@ -4042,7 +4295,7 @@
                 }
               }
             },
-            "description": "The member has not accepted the invitation yet (`code: invitation_pending`), or it would leave the company without an active Admin (`code: last_admin`)"
+            "description": "It would leave the company without an active Admin (`code: last_admin`)"
           },
           "429": {
             "content": {

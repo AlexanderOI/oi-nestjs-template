@@ -107,10 +107,12 @@ Members (another company's user id is 404):
 
 | Route | Needs | |
 | --- | --- | --- |
-| `GET /users` (`limit`, cursor `after`, `q`, `status`) | `users.view` | active, disabled and invited members, with roles and status; `q` searches name, email and username |
-| `GET /users/:userId` | `users.view` | one member |
+| `GET /users` (`limit`, cursor `after`, `q`, `status`: `active` or `disabled`) | `users.view` | active and disabled members, with roles and status; `q` searches name, email and username. Someone invited is not a member until they accept, account or not: they appear only in `GET /users/invitations` |
+| `GET /users/:userId` | `users.view` | one member; an invited account is 404, like a non-member (as are the routes below) |
+| `GET /users/invitations` (`limit`, cursor `after`) | `users.view` | pending (not accepted, not expired) invitations, to emails with or without an account, in the same shape: `invitationId`, `email`, `roles` (those still in the company), `expiresAt`, `invitedBy` (`{ id, name }`, null once that account is deleted), `createdAt` |
+| `DELETE /users/invitations/:invitationId` | `users.create` | 204: cancels a pending invitation; its link answers `invalid_invitation` and an `invited` membership of its email is removed (an active or disabled one stays). The caller must be able to assign each of its roles still in the company (403 `permission_escalation`). Unknown, accepted, expired or another company's id: the same 404 |
+| `POST /users/invitations/:invitationId/resend` | `users.create` | a new 72 h link for a pending invitation, expired ones included (resending is how an expired invitation gets a fresh link), with its roles still in the company; the previous link stops working. Same escalation rule as cancelling; unknown, accepted or another company's id: the same 404; 409 `already_member`/`member_disabled` when the email now belongs to a member |
 | `POST /users` `{ email, roleIds }` | `users.create` | invites the email with those roles. Nobody sets a password for someone else |
-| `POST /users/:userId/invitation` | `users.create` | sends an invited member a new link, with the roles of the pending invitation |
 | `PUT /users/:userId/roles` `{ roleIds }` | `users.edit` | replaces the member's roles; takes effect on their next request |
 | `POST /users/:userId/deactivate` | `users.delete` | turns the membership off in this company (see below) |
 | `POST /users/:userId/reactivate` | `users.edit` | turns it on again, with the roles it had |
@@ -129,7 +131,7 @@ The link alone grants nothing: the page at `APP_URL/change-email` posts the toke
 
 ### Invitations
 
-`POST /users` (and `adminEmail` on `POST /companies`) emails a link `APP_URL/accept-invitation?token=...`, valid 72 h and usable once. Only a hash of the token is stored. Inviting the same email to the same company again replaces the pending invitation: the previous link stops working. An email that already has an account shows up in `GET /users` as `invited` until it accepts, and `POST /users/:userId/invitation` resends to it; an email without an account is not a member yet, so invite it again with `POST /users`. If the email cannot be queued the request answers 500 and the invitation is kept: retry.
+`POST /users` (and `adminEmail` on `POST /companies`) emails a link `APP_URL/accept-invitation?token=...`, valid 72 h and usable once. Only a hash of the token is stored. Inviting the same email to the same company again replaces the pending invitation: the previous link stops working. Whether or not the email has an account, the invitation is managed only under `/users/invitations` (list, resend, cancel) and the invitee is not in `GET /users` until they accept, so the routes do not tell who has an account. An invited account that changes its email (`/auth/change-email`) stops being invited by those companies; the invitations stay pending to the address they were sent to. If the email cannot be queued the request answers 500 and the invitation is kept: retry.
 
 The client posts the token to `POST /invitations/accept`:
 
@@ -159,15 +161,13 @@ Every error has the same body (`statusCode`, `error`, `message`, and for these a
 | `platform_admin_required` | 403 | `adminEmail` sent by someone who is not the platform admin |
 | `slug_taken` | 409 | the company slug is taken |
 | `company_mismatch` | 403 | `PATCH /companies/:id` with `X-Company-Id` of another company |
-| `invalid_invitation` | 400 | unknown, used, expired or replaced invitation, or of a deactivated company |
+| `invalid_invitation` | 400 | unknown, used, expired, replaced or cancelled invitation, or of a deactivated company |
 | `password_required` | 400 | accepting for a new email without `password` |
 | `sign_in_required` | 401 | the invited email has an account: sign in as it first |
 | `invitation_email_mismatch` | 403 | signed in as another email than the invited one |
 | `username_taken` | 409 | the `username` chosen when accepting is taken |
-| `already_member` | 409 | inviting an email that is already an active member |
-| `member_disabled` | 409 | inviting a deactivated member: reactivate them instead |
-| `invitation_pending` | 409 | the member has not accepted the invitation yet |
-| `not_invited` | 409 | resending to a member with no pending invitation |
+| `already_member` | 409 | inviting (or resending to) an email that is already an active member |
+| `member_disabled` | 409 | inviting (or resending to) a deactivated member: reactivate them instead |
 | `invalid_roles` | 400 | a role id that is not of the company |
 | `role_name_taken` | 409 | a role with that name (ignoring case) exists in the company |
 | `system_role_readonly` | 403 | editing or deleting the `Admin` role |
