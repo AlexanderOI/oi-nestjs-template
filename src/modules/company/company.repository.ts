@@ -143,6 +143,33 @@ export class CompanyRepository {
     await tx.insert(memberships).values(data).onConflictDoNothing();
   }
 
+  // Only an invited membership: an active or disabled one stays.
+  async removeInvitedMembership(
+    companyId: string,
+    userId: string,
+    tx: Transaction,
+  ) {
+    await tx
+      .delete(memberships)
+      .where(
+        and(
+          eq(memberships.companyId, companyId),
+          eq(memberships.userId, userId),
+          eq(memberships.status, 'invited'),
+        ),
+      );
+  }
+
+  // Every company: an account whose email changed is no longer the one its
+  // invitations were sent to.
+  async removeInvitedMemberships(userId: string, tx: Transaction) {
+    await tx
+      .delete(memberships)
+      .where(
+        and(eq(memberships.userId, userId), eq(memberships.status, 'invited')),
+      );
+  }
+
   // An invited membership becomes active; an active one stays; a disabled
   // one is not reactivated by an invitation. True when it ends up active.
   async activateMembership(

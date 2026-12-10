@@ -14,10 +14,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
-import {
-  memberships,
-  type MembershipStatus,
-} from '#/modules/company/company.schema';
+import { memberships } from '#/modules/company/company.schema';
 import { membershipRoles, roles } from '#/modules/role/role.schema';
 import { users } from '#/modules/user/user.schema';
 
@@ -26,17 +23,22 @@ export interface Member {
   email: string;
   name: string;
   username: string;
-  status: MembershipStatus;
+  status: MemberStatus;
   /** The system Admin role first, then by name. */
   roles: { id: string; name: string }[];
   isAdmin: boolean;
 }
 
+// An invited membership is not a member yet: it lives under /users/invitations,
+// the same as an invitation to an email without an account.
+export const MEMBER_STATUSES = ['active', 'disabled'] as const;
+export type MemberStatus = (typeof MEMBER_STATUSES)[number];
+
 export interface MemberFilter {
   limit: number;
   after?: string;
   q?: string;
-  status?: MembershipStatus;
+  status?: MemberStatus;
 }
 
 const columns = {
@@ -44,8 +46,10 @@ const columns = {
   email: users.email,
   name: users.name,
   username: users.username,
-  status: memberships.status,
+  status: sql<MemberStatus>`${memberships.status}`,
 };
+
+const isMember = ne(memberships.status, 'invited');
 
 type MemberRow = Omit<Member, 'roles' | 'isAdmin'>;
 
@@ -65,6 +69,7 @@ export class MemberRepository {
       .where(
         and(
           eq(memberships.companyId, companyId),
+          isMember,
           status ? eq(memberships.status, status) : undefined,
           after ? gt(memberships.userId, after) : undefined,
           pattern
@@ -98,24 +103,26 @@ export class MemberRepository {
         and(
           eq(memberships.companyId, companyId),
           eq(memberships.userId, userId),
+          isMember,
         ),
       );
     return (await this.withRoles(companyId, rows, db))[0] ?? null;
   }
 
-  /** Locks the membership until `tx` ends; null when there is none. */
+  /** Locks the membership until `tx` ends; null when there is none or it is invited. */
   async lockStatus(
     companyId: string,
     userId: string,
     tx: Transaction,
-  ): Promise<MembershipStatus | null> {
+  ): Promise<MemberStatus | null> {
     const [row] = await tx
-      .select({ status: memberships.status })
+      .select({ status: columns.status })
       .from(memberships)
       .where(
         and(
           eq(memberships.companyId, companyId),
           eq(memberships.userId, userId),
+          isMember,
         ),
       )
       .for('no key update');
@@ -125,7 +132,7 @@ export class MemberRepository {
   async setStatus(
     companyId: string,
     userId: string,
-    status: MembershipStatus,
+    status: MemberStatus,
     tx: Transaction,
   ) {
     await tx

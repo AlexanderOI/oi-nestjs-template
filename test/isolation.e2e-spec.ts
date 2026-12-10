@@ -53,6 +53,8 @@ describe('Company isolation (e2e)', () => {
   let b: Side;
   // Active in both companies, with a different role in each.
   let both: SignedUpUser;
+  // B's pending invitation (to b.pendingEmail).
+  let invitationB: string;
 
   const auth = (req: request.Test, user: SignedUpUser, companyId?: string) => {
     req.set('Authorization', `Bearer ${user.token}`);
@@ -133,6 +135,12 @@ describe('Company isolation (e2e)', () => {
     await accept({ token: invitationToken(both.email) }, both).expect(200);
     await invite(b.company.id, both.email, b.admin.id, [b.role.id]);
     await accept({ token: invitationToken(both.email) }, both).expect(200);
+    [{ id: invitationB }] = await db
+      .select({ id: invitations.id })
+      .from(invitations)
+      .where(
+        and(eq(invitations.companyId, b.company.id), eq(invitations.email, b.pendingEmail)),
+      );
   });
 
   afterAll(() => close());
@@ -225,11 +233,14 @@ describe('Company isolation (e2e)', () => {
           auth(http().patch(`/roles/${a.role.id}`), u, c).send({ name: 'Probe' })],
         ['DELETE /roles/:own', (u, c) => auth(http().delete(`/roles/${a.role.id}`), u, c)],
         ['GET /users', (u, c) => auth(http().get('/users'), u, c)],
+        ['GET /users/invitations', (u, c) => auth(http().get('/users/invitations'), u, c)],
+        ['DELETE /users/invitations/:other', (u, c) =>
+          auth(http().delete(`/users/invitations/${invitationB}`), u, c)],
         ['GET /users/:other', (u, c) => auth(http().get(`/users/${b.member.id}`), u, c)],
         ['POST /users', (u, c) =>
           auth(http().post('/users'), u, c).send({ email: 'probe@example.com', roleIds: [] })],
-        ['POST /users/:other/invitation', (u, c) =>
-          auth(http().post(`/users/${b.member.id}/invitation`), u, c)],
+        ['POST /users/invitations/:other/resend', (u, c) =>
+          auth(http().post(`/users/invitations/${invitationB}/resend`), u, c)],
         ['PUT /users/:other/roles', (u, c) =>
           auth(http().put(`/users/${b.member.id}/roles`), u, c).send({ roleIds: [] })],
         ['POST /users/:other/deactivate', (u, c) =>
@@ -403,7 +414,6 @@ describe('Company isolation (e2e)', () => {
       const sent = mailbox.mails.length;
       const routes = (id: string) => [
         (u: SignedUpUser) => auth(http().get(`/users/${id}`), u, a.company.id),
-        (u: SignedUpUser) => auth(http().post(`/users/${id}/invitation`), u, a.company.id),
         (u: SignedUpUser) =>
           auth(http().put(`/users/${id}/roles`), u, a.company.id).send({ roleIds: [] }),
         (u: SignedUpUser) => auth(http().post(`/users/${id}/deactivate`), u, a.company.id),
@@ -428,6 +438,49 @@ describe('Company isolation (e2e)', () => {
       expect(await memberState(b.company.id, b.member.id)).toEqual(memberB);
       expect(await memberState(b.company.id, b.admin.id)).toEqual(adminB);
       expect(memberB).toEqual({ status: 'active', roles: [b.role.id] });
+    });
+
+    // email-change-invitations S3/S4: pending invitations stay in their company.
+    it("lists only the header company's pending invitations", async () => {
+      const emails = async (companyId: string, user: SignedUpUser) =>
+        ((await auth(http().get('/users/invitations?limit=100'), user, companyId).expect(200)).body
+          .items as { email: string }[]).map((i) => i.email);
+
+      expect(await emails(a.company.id, a.admin)).toContain(a.pendingEmail);
+      expect(await emails(a.company.id, a.admin)).not.toContain(b.pendingEmail);
+      expect(await emails(b.company.id, b.admin)).toContain(b.pendingEmail);
+      expect(await emails(b.company.id, b.admin)).not.toContain(a.pendingEmail);
+    });
+
+    it("answers B's invitation id under A's header like an unknown id, for A's Admin and the platform admin, changing nothing", async () => {
+      const root = await platformAdmin();
+      const before = await rows();
+      const pendingB = async () =>
+        db.select().from(invitations).where(eq(invitations.id, invitationB));
+      const rowB = await pendingB();
+
+      const sent = mailbox.mails.length;
+      const routes = [
+        (id: string) => http().delete(`/users/invitations/${id}`),
+        (id: string) => http().post(`/users/invitations/${id}/resend`),
+      ];
+      for (const user of [a.admin, root]) {
+        for (const route of routes) {
+          const unknown = await auth(
+            route('00000000-0000-4000-8000-000000000001'),
+            user,
+            a.company.id,
+          ).expect(404);
+          const other = await auth(route(invitationB), user, a.company.id).expect(404);
+          expect(other.text).toBe(unknown.text);
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(mailbox.mails).toHaveLength(sent);
+
+      expect(await rows()).toEqual(before);
+      expect(await pendingB()).toEqual(rowB);
+      expect(rowB).toHaveLength(1);
     });
 
     it("refuses B's role ids when inviting to A or setting roles in A, changing nothing", async () => {

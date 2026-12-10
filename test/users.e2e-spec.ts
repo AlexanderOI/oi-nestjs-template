@@ -46,12 +46,6 @@ describe('Company members (e2e)', () => {
     message: 'The company must keep at least one active Admin',
     code: 'last_admin',
   };
-  const PENDING = {
-    statusCode: 409,
-    error: 'Conflict',
-    message: 'This member has not accepted the invitation yet',
-    code: 'invitation_pending',
-  };
 
   // owner holds Admin (signed up: personal company). manager holds Managers
   // (users.*, roles.view), deputy holds Full (every company permission, but
@@ -156,7 +150,8 @@ describe('Company members (e2e)', () => {
         roles: [{ id: managersId, name: 'Managers' }],
         isAdmin: false,
       });
-      expect(byId[invited.id]).toMatchObject({ status: 'invited', roles: [] });
+      // email-change-invitations L6: invitations live under /users/invitations.
+      expect(byId[invited.id]).toBeUndefined();
       // The platform admin is not a member.
       expect(byId[root.id]).toBeUndefined();
       const ids = body.items.map((m: { userId: string }) => m.userId);
@@ -173,9 +168,10 @@ describe('Company members (e2e)', () => {
     });
 
     it('filters by status and searches name, email and username ignoring case', async () => {
-      const invited = await as(http().get('/users?status=invited'), editor).expect(200);
-      expect(invited.body.items.length).toBeGreaterThan(0);
-      expect(invited.body.items.every((m: { status: string }) => m.status === 'invited')).toBe(true);
+      await as(http().get('/users?status=invited'), editor).expect(400);
+      const disabled = await as(http().get('/users?status=active'), editor).expect(200);
+      expect(disabled.body.items.length).toBeGreaterThan(0);
+      expect(disabled.body.items.every((m: { status: string }) => m.status === 'active')).toBe(true);
 
       const search = async (q: string) =>
         (await as(http().get('/users').query({ q }), editor).expect(200)).body.items.map(
@@ -210,7 +206,10 @@ describe('Company members (e2e)', () => {
         isAdmin: false,
       });
       const outsider = await signUp('outsider');
-      for (const id of [UNKNOWN_USER, outsider.id, root.id]) {
+      // An invited account is not a member until it accepts.
+      const invited = await signUp('invited_read');
+      await invite(owner, invited.email).expect(201);
+      for (const id of [UNKNOWN_USER, outsider.id, root.id, invited.id]) {
         expect((await as(http().get(`/users/${id}`), editor).expect(404)).body).toEqual(
           MEMBER_NOT_FOUND,
         );
@@ -340,62 +339,6 @@ describe('Company members (e2e)', () => {
     });
   });
 
-  describe('POST /users/:userId/invitation', () => {
-    it('sends a new link to an invited member; the previous one stops working', async () => {
-      const invited = await signUp('resend_me');
-      await invite(owner, invited.email, [editorsId]).expect(201);
-      const first = invitationToken(invited.email);
-
-      const res = await as(http().post(`/users/${invited.id}/invitation`), manager).expect(200);
-      expect(res.body).toEqual({ email: invited.email, expiresAt: expect.any(String) });
-      const second = invitationToken(invited.email);
-      expect(second).not.toBe(first);
-
-      expect((await accept(invited, first).expect(400)).body.code).toBe('invalid_invitation');
-      await accept(invited, second).expect(200);
-      expect((await member(invited)).roles).toEqual([{ id: editorsId, name: 'Editors' }]);
-    });
-
-    it('answers 409 not_invited when the invited member has no pending invitation left', async () => {
-      const invited = await signUp('resend_no_row');
-      await invite(owner, invited.email, [editorsId]).expect(201);
-      await db
-        .delete(invitations)
-        .where(and(eq(invitations.companyId, companyId), eq(invitations.email, invited.email)));
-      const before = await rows();
-      const sent = mailbox.filter({ to: invited.email }).length;
-
-      expect(
-        (await as(http().post(`/users/${invited.id}/invitation`), owner).expect(409)).body.code,
-      ).toBe('not_invited');
-      expect(await rows()).toEqual(before);
-      expect(mailbox.filter({ to: invited.email })).toHaveLength(sent);
-    });
-
-    it('refuses a member who is not invited, an unknown id, and roles the caller cannot grant', async () => {
-      const before = await rows();
-      expect((await as(http().post(`/users/${editor.id}/invitation`), owner).expect(409)).body).toEqual({
-        statusCode: 409,
-        error: 'Conflict',
-        message: 'This member has no pending invitation',
-        code: 'not_invited',
-      });
-      expect(
-        (await as(http().post(`/users/${UNKNOWN_USER}/invitation`), owner).expect(404)).body,
-      ).toEqual(MEMBER_NOT_FOUND);
-      const invited = await signUp('resend_admin');
-      await invite(owner, invited.email, [adminRoleId]).expect(201);
-      const sent = mailbox.filter({ to: invited.email }).length;
-      const middle = await rows();
-      expect(
-        (await as(http().post(`/users/${invited.id}/invitation`), manager).expect(403)).body,
-      ).toEqual(ESCALATION);
-      expect(await rows()).toEqual(middle);
-      expect(mailbox.filter({ to: invited.email })).toHaveLength(sent);
-      expect(before.users).toBe(middle.users - 1);
-    });
-  });
-
   describe('PUT /users/:userId/roles', () => {
     const put = (by: SignedUpUser, target: { id: string }, roleIds: string[]) =>
       as(http().put(`/users/${target.id}/roles`), by).send({ roleIds });
@@ -456,7 +399,7 @@ describe('Company members (e2e)', () => {
       expect((await put(owner, editor, [UNKNOWN_USER]).expect(400)).body.code).toBe('invalid_roles');
       await put(owner, editor, ['nope']).expect(400);
       await as(http().put(`/users/${editor.id}/roles`), owner).send({}).expect(400);
-      expect((await put(owner, invited, [editorsId]).expect(409)).body).toEqual(PENDING);
+      expect((await put(owner, invited, [editorsId]).expect(404)).body).toEqual(MEMBER_NOT_FOUND);
       expect((await put(owner, { id: UNKNOWN_USER }, []).expect(404)).body).toEqual(MEMBER_NOT_FOUND);
 
       expect(await rows()).toEqual(before);
@@ -515,8 +458,8 @@ describe('Company members (e2e)', () => {
       expect((await deactivate(owner, owner).expect(403)).body).toEqual(SELF);
       expect((await reactivate(manager, manager).expect(403)).body).toEqual(SELF);
       expect((await deactivate(root, owner).expect(409)).body).toEqual(LAST_ADMIN);
-      expect((await deactivate(owner, invited).expect(409)).body).toEqual(PENDING);
-      expect((await reactivate(owner, invited).expect(409)).body).toEqual(PENDING);
+      expect((await deactivate(owner, invited).expect(404)).body).toEqual(MEMBER_NOT_FOUND);
+      expect((await reactivate(owner, invited).expect(404)).body).toEqual(MEMBER_NOT_FOUND);
       expect((await deactivate(owner, { id: UNKNOWN_USER }).expect(404)).body).toEqual(MEMBER_NOT_FOUND);
       // A member holding what the caller cannot grant, or the Admin role.
       expect((await deactivate(manager, holder).expect(403)).body).toEqual(ESCALATION);
@@ -562,7 +505,9 @@ describe('Company members (e2e)', () => {
       const sent = mailbox.filter({ to: invited.email }).length;
 
       expect((await as(http().post(`/users/${owner.id}/password-reset`), owner).expect(403)).body).toEqual(SELF);
-      expect((await as(http().post(`/users/${invited.id}/password-reset`), owner).expect(409)).body).toEqual(PENDING);
+      expect((await as(http().post(`/users/${invited.id}/password-reset`), owner).expect(404)).body).toEqual(
+        MEMBER_NOT_FOUND,
+      );
       expect(
         (await as(http().post(`/users/${UNKNOWN_USER}/password-reset`), owner).expect(404)).body,
       ).toEqual(MEMBER_NOT_FOUND);

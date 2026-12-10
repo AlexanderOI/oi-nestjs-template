@@ -31,9 +31,6 @@ const notFound = () => new NotFoundException('Member not found');
 const conflict = (message: string, code: string) =>
   new ConflictException({ statusCode: 409, error: 'Conflict', message, code });
 
-const invitationPending = () =>
-  conflict('This member has not accepted the invitation yet', 'invitation_pending');
-
 function assertNotSelf(caller: MemberCaller, userId: string) {
   if (caller.id !== userId) return;
   throw new ForbiddenException({
@@ -65,6 +62,23 @@ export class MemberService {
     return member;
   }
 
+  pendingInvitations(companyId: string, limit: number, after?: string) {
+    return this.invitations.page(companyId, limit, after?.toLowerCase());
+  }
+
+  cancelInvitation(caller: MemberCaller, invitationId: string) {
+    return this.invitations.cancel(caller.companyId, invitationId, caller);
+  }
+
+  resendInvitation(caller: MemberCaller, invitationId: string) {
+    return this.invitations.resend(
+      caller.companyId,
+      invitationId,
+      caller.id,
+      caller,
+    );
+  }
+
   // Queueing the email happens after the invitation commits; when it fails
   // the request answers 500 and a retry replaces the invitation.
   invite(caller: MemberCaller, email: string, roleIds: string[]) {
@@ -73,26 +87,6 @@ export class MemberService {
       email,
       caller.id,
       roleIds,
-      caller,
-    );
-  }
-
-  // A new link with the roles of the pending invitation (those still in the
-  // company); the previous link stops working.
-  async resend(caller: MemberCaller, userId: string) {
-    const member = await this.findOne(caller.companyId, userId);
-    const pending =
-      member.status === 'invited'
-        ? await this.invitations.pendingRoleIds(caller.companyId, member.email)
-        : null;
-    if (pending === null) {
-      throw conflict('This member has no pending invitation', 'not_invited');
-    }
-    return this.invitations.invite(
-      caller.companyId,
-      member.email,
-      caller.id,
-      await this.roles.idsInCompany(caller.companyId, pending),
       caller,
     );
   }
@@ -110,7 +104,6 @@ export class MemberService {
       await this.roles.lockCompany(companyId, tx);
       const status = await this.members.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
-      if (status === 'invited') throw invitationPending();
       const current = await this.roles.memberRoleIds(companyId, userId, tx);
       const wanted = [...new Set(roleIds.map((id) => id.toLowerCase()))];
       const found = await this.roles.lockForGrant(
@@ -149,7 +142,6 @@ export class MemberService {
       await this.roles.lockCompany(companyId, tx);
       const status = await this.members.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
-      if (status === 'invited') throw invitationPending();
       if (status === 'active') {
         const held = await this.heldRoles(caller, userId, tx);
         if (held.some((role) => role.isSystem)) {
@@ -167,7 +159,6 @@ export class MemberService {
     return this.db.transaction(async (tx) => {
       const status = await this.members.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
-      if (status === 'invited') throw invitationPending();
       if (status === 'disabled') {
         await this.heldRoles(caller, userId, tx);
         await this.members.setStatus(companyId, userId, 'active', tx);
@@ -180,7 +171,6 @@ export class MemberService {
   async passwordReset(caller: MemberCaller, userId: string) {
     assertNotSelf(caller, userId);
     const member = await this.findOne(caller.companyId, userId);
-    if (member.status === 'invited') throw invitationPending();
     await this.heldRoles(caller, userId);
     this.auth.forgotPassword(member.email);
   }

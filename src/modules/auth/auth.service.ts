@@ -27,6 +27,7 @@ import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { MailQueue } from '#/platform/mail/mail.queue';
 import { MailTemplates } from '#/platform/mail/mail-templates';
 import { CompanyService } from '#/modules/company/company.service';
+import { InvitationService } from '#/modules/company/invitation.service';
 import { DuplicateUserError } from '#/modules/user/user.errors';
 import { UserRepository } from '#/modules/user/user.repository';
 
@@ -61,6 +62,7 @@ export class AuthService {
     @InjectDrizzle() private readonly db: Database,
     private readonly users: UserRepository,
     private readonly companies: CompanyService,
+    private readonly invitations: InvitationService,
     private readonly passwordHasher: PasswordHasher,
     private readonly tokens: TokenService,
     private readonly emailVerification: EmailVerificationService,
@@ -262,6 +264,9 @@ export class AuthService {
         }
         const result = await this.users.changeEmail(user.id, record.email, tx);
         if (!result) throw new BadRequestException(INVALID_EMAIL_CHANGE);
+        // Invited memberships were addressed to the old email: drop them so no
+        // company sees the new address; their invitations stay pending.
+        await this.invitations.dropInvitedMemberships(user.id, tx);
         return { ...result, email: record.email };
       })
       .catch((error: unknown) => {

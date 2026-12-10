@@ -11,9 +11,9 @@ import {
   Min,
 } from 'class-validator';
 import {
-  MEMBERSHIP_STATUSES,
-  type MembershipStatus,
-} from '#/modules/company/company.schema';
+  MEMBER_STATUSES,
+  type MemberStatus,
+} from '#/modules/member/member.repository';
 
 export class ListMembersQueryDto {
   @ApiProperty({ required: false, minimum: 1, maximum: 100, default: 20 })
@@ -46,8 +46,8 @@ export class ListMembersQueryDto {
   @MaxLength(100)
   q?: string;
 
-  @ApiProperty({ required: false, enum: MEMBERSHIP_STATUSES })
+  @ApiProperty({ required: false, enum: MEMBER_STATUSES })
   @IsOptional()
-  @IsIn(MEMBERSHIP_STATUSES)
-  status?: MembershipStatus;
+  @IsIn(MEMBER_STATUSES)
+  status?: MemberStatus;
 }

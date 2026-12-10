@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, eq, exists, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, gt, isNull, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { companies, invitations } from '#/modules/company/company.schema';
+import { users } from '#/modules/user/user.schema';
 
 export interface PendingInvitation {
   id: string;
@@ -13,12 +14,21 @@ export interface PendingInvitation {
   invitedBy: string | null;
 }
 
+export interface ListedInvitation {
+  id: string;
+  email: string;
+  roleIds: string[];
+  expiresAt: Date;
+  createdAt: Date;
+  invitedById: string | null;
+  invitedByName: string | null;
+}
+
+const live = () =>
+  and(isNull(invitations.acceptedAt), gt(invitations.expiresAt, sql`now()`));
+
 const pending = (tokenHash: string) =>
-  and(
-    eq(invitations.tokenHash, tokenHash),
-    isNull(invitations.acceptedAt),
-    gt(invitations.expiresAt, sql`now()`),
-  );
+  and(eq(invitations.tokenHash, tokenHash), live());
 
 @Injectable()
 export class InvitationRepository {
@@ -54,6 +64,66 @@ export class InvitationRepository {
       })
       .returning({ id: invitations.id, expiresAt: invitations.expiresAt });
     return row;
+  }
+
+  // Pending and not expired, ordered by id: `after` is the last id of the
+  // previous page.
+  async page(companyId: string, limit: number, after?: string) {
+    const rows: ListedInvitation[] = await this.db
+      .select({
+        id: invitations.id,
+        email: invitations.email,
+        roleIds: invitations.roleIds,
+        expiresAt: invitations.expiresAt,
+        createdAt: invitations.createdAt,
+        invitedById: users.id,
+        invitedByName: users.name,
+      })
+      .from(invitations)
+      .leftJoin(users, eq(users.id, invitations.invitedBy))
+      .where(
+        and(
+          eq(invitations.companyId, companyId),
+          live(),
+          after ? gt(invitations.id, after) : undefined,
+        ),
+      )
+      .orderBy(asc(invitations.id))
+      .limit(limit + 1);
+    return {
+      items: rows.slice(0, limit),
+      nextCursor: rows.length > limit ? rows[limit - 1].id : null,
+    };
+  }
+
+  /**
+   * Locks the pending invitation until `tx` ends; null when there is none, or
+   * when it has expired unless `expired` is true.
+   */
+  async lockPending(
+    companyId: string,
+    id: string,
+    tx: Transaction,
+    { expired = false } = {},
+  ): Promise<{ email: string; roleIds: string[] } | null> {
+    const [row] = await tx
+      .select({ email: invitations.email, roleIds: invitations.roleIds })
+      .from(invitations)
+      .where(
+        and(
+          eq(invitations.companyId, companyId),
+          eq(invitations.id, id),
+          expired ? isNull(invitations.acceptedAt) : live(),
+        ),
+      )
+      .for('update');
+    return row ?? null;
+  }
+
+  async delete(companyId: string, id: string, tx: Transaction) {
+    await tx
+      .delete(invitations)
+      .where(and(eq(invitations.companyId, companyId), eq(invitations.id, id)));
   }
 
   /** Null when the email has no pending invitation in the company. */

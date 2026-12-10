@@ -403,18 +403,18 @@ export class RoleRepository {
     await this.grant(companyId, userId, roleIds, tx);
   }
 
-  /** The ids among `roleIds` that are roles of the company. */
-  async idsInCompany(
+  /** The roles among `roleIds` still in the company: the Admin role first, then by name. */
+  async names(
     companyId: string,
     roleIds: string[],
     db: Executor = this.db,
-  ): Promise<string[]> {
+  ): Promise<{ id: string; name: string }[]> {
     if (roleIds.length === 0) return [];
-    const rows = await db
-      .select({ id: roles.id })
+    return db
+      .select({ id: roles.id, name: roles.name })
       .from(roles)
-      .where(and(eq(roles.companyId, companyId), inArray(roles.id, roleIds)));
-    return rows.map((row) => row.id);
+      .where(and(eq(roles.companyId, companyId), inArray(roles.id, roleIds)))
+      .orderBy(desc(roles.isSystem), sql`lower(${roles.name})`, asc(roles.id));
   }
 
   // Roles deleted since, or of another company, are skipped.

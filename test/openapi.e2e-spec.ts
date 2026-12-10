@@ -157,12 +157,20 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     statuses: ['201', '400', '401', '403', '409', '429'],
     bearer: true,
   },
-  'get /users/{userId}': {
-    statuses: ['200', '400', '401', '403', '404', '429'],
+  'get /users/invitations': {
+    statuses: ['200', '400', '401', '403', '429'],
     bearer: true,
   },
-  'post /users/{userId}/invitation': {
+  'delete /users/invitations/{invitationId}': {
+    statuses: ['204', '400', '401', '403', '404', '429'],
+    bearer: true,
+  },
+  'post /users/invitations/{invitationId}/resend': {
     statuses: ['200', '400', '401', '403', '404', '409', '429'],
+    bearer: true,
+  },
+  'get /users/{userId}': {
+    statuses: ['200', '400', '401', '403', '404', '429'],
     bearer: true,
   },
   'put /users/{userId}/roles': {
@@ -174,11 +182,11 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     bearer: true,
   },
   'post /users/{userId}/reactivate': {
-    statuses: ['200', '400', '401', '403', '404', '409', '429'],
+    statuses: ['200', '400', '401', '403', '404', '429'],
     bearer: true,
   },
   'post /users/{userId}/password-reset': {
-    statuses: ['202', '400', '401', '403', '404', '409', '429'],
+    statuses: ['202', '400', '401', '403', '404', '429'],
     bearer: true,
   },
   'get /health': { statuses: ['200', '503'], bearer: false },
@@ -333,8 +341,10 @@ describe('OpenAPI document (e2e)', () => {
       ['/roles/{id}', 'delete'],
       ['/users', 'get'],
       ['/users', 'post'],
+      ['/users/invitations', 'get'],
+      ['/users/invitations/{invitationId}', 'delete'],
+      ['/users/invitations/{invitationId}/resend', 'post'],
       ['/users/{userId}', 'get'],
-      ['/users/{userId}/invitation', 'post'],
       ['/users/{userId}/roles', 'put'],
       ['/users/{userId}/deactivate', 'post'],
       ['/users/{userId}/reactivate', 'post'],

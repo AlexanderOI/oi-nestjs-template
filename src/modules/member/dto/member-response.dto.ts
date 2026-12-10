@@ -1,8 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
-  MEMBERSHIP_STATUSES,
-  type MembershipStatus,
-} from '#/modules/company/company.schema';
+  MEMBER_STATUSES,
+  type MemberStatus,
+} from '#/modules/member/member.repository';
 
 export class MemberRoleResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -22,11 +22,10 @@ export class MemberResponseDto {
   username: string;
 
   @ApiProperty({
-    enum: MEMBERSHIP_STATUSES,
-    description:
-      '`invited`: an existing account that has not accepted yet; `disabled`: deactivated in this company',
+    enum: MEMBER_STATUSES,
+    description: '`disabled`: deactivated in this company',
   })
-  status: MembershipStatus;
+  status: MemberStatus;
 
   @ApiProperty({
     type: [MemberRoleResponseDto],

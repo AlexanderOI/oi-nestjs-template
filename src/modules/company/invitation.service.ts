@@ -47,6 +47,8 @@ const invalidInvitation = () =>
     code: 'invalid_invitation',
   });
 
+const invitationNotFound = () => new NotFoundException('Invitation not found');
+
 const signInRequired = () =>
   new UnauthorizedException({
     statusCode: 401,
@@ -204,9 +206,116 @@ export class InvitationService {
     return { token, email: normalized, companyName, expiresAt };
   }
 
-  /** The roles of the pending invitation of `email`, expired or not; null without one. */
-  pendingRoleIds(companyId: string, email: string): Promise<string[] | null> {
-    return this.invitations.pendingRoleIds(companyId, email.toLowerCase());
+  /**
+   * Pending, not expired invitations of the company, by id. The same fields
+   * whether or not the email has an account; only roles still in the company.
+   */
+  async page(companyId: string, limit: number, after?: string) {
+    const { items, nextCursor } = await this.invitations.page(
+      companyId,
+      limit,
+      after,
+    );
+    const roles = await this.roles.names(companyId, [
+      ...new Set(items.flatMap((item) => item.roleIds)),
+    ]);
+    return {
+      items: items.map((item) => ({
+        invitationId: item.id,
+        email: item.email,
+        roles: roles.filter((role) => item.roleIds.includes(role.id)),
+        expiresAt: item.expiresAt,
+        invitedBy:
+          item.invitedById === null || item.invitedByName === null
+            ? null
+            : { id: item.invitedById, name: item.invitedByName },
+        createdAt: item.createdAt,
+      })),
+      nextCursor,
+    };
+  }
+
+  /**
+   * Deletes a pending, not expired invitation of the company and the
+   * `invited` membership of its email, if any (never an active or disabled
+   * one). Cancelling drops its roles, so `grantor` must be able to assign each
+   * one still in the company (403 `permission_escalation`). 404 otherwise,
+   * whatever the reason.
+   */
+  async cancel(companyId: string, invitationId: string, grantor: Grantor) {
+    await this.db.transaction(async (tx) => {
+      // Same order as invite(): company, invitation, roles.
+      await this.roles.lockCompany(companyId, tx);
+      const invitation = await this.invitations.lockPending(
+        companyId,
+        invitationId,
+        tx,
+      );
+      if (!invitation) throw invitationNotFound();
+      assertMayAssign(
+        grantor,
+        await this.roles.lockForGrant(companyId, invitation.roleIds, tx),
+      );
+      await this.invitations.delete(companyId, invitationId, tx);
+      const userId = await this.users.findIdByEmail(invitation.email, tx);
+      if (userId) {
+        await this.companies.removeInvitedMembership(companyId, userId, tx);
+      }
+    });
+  }
+
+  /**
+   * A new link for a pending invitation of the company, expired or not, with
+   * its roles still in the company; the previous link stops working.
+   * `grantor` must be able to assign each of them (403
+   * `permission_escalation`); 404 for an unknown or accepted id, or one of
+   * another company. Rejects when the email cannot be queued.
+   */
+  async resend(
+    companyId: string,
+    invitationId: string,
+    invitedBy: string,
+    grantor: Grantor,
+  ) {
+    const company = await this.companies.findById(companyId);
+    if (!company) throw invitationNotFound();
+    const created = await this.db.transaction(async (tx) => {
+      await this.roles.lockCompany(companyId, tx);
+      const invitation = await this.invitations.lockPending(
+        companyId,
+        invitationId,
+        tx,
+        { expired: true },
+      );
+      if (!invitation) throw invitationNotFound();
+      const found = await this.roles.lockForGrant(
+        companyId,
+        invitation.roleIds,
+        tx,
+      );
+      assertMayAssign(grantor, found);
+      return this.create(
+        {
+          companyId,
+          companyName: company.name,
+          email: invitation.email,
+          invitedBy,
+          roleIds: found.map((role) => role.id),
+        },
+        tx,
+      );
+    });
+    await this.send(created);
+    return { email: created.email, expiresAt: created.expiresAt };
+  }
+
+  /**
+   * In the caller's transaction, after the account's email changed: its
+   * `invited` memberships go, while their invitations stay pending to the
+   * address they were sent to.
+   */
+  dropInvitedMemberships(userId: string, tx: Transaction) {
+    return this.companies.removeInvitedMemberships(userId, tx);
   }
 
   // Rejects when the email cannot be queued (Redis down past the timeout).
