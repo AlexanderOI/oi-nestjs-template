@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { API_INFO } from '#/configure-app';
 import { createOpenApiDocument } from '#/platform/openapi/openapi';
 import { createTestApp } from './support/test-app.js';
 
@@ -216,7 +217,7 @@ describe('OpenAPI document (e2e)', () => {
   afterAll(() => close());
 
   it('is built by the same function the export uses', () => {
-    expect(createOpenApiDocument(app)).toEqual(live);
+    expect(createOpenApiDocument(app, API_INFO)).toEqual(live);
   });
 
   it('says what the API is', () => {

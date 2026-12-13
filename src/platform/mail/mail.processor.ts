@@ -1,7 +1,7 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject } from '@nestjs/common';
 import type { Job } from 'bullmq';
-import type { QueueJob } from '#/platform/queue/job-handler';
+import type { QueueJob } from '#/platform/queue/utils/job-handler';
 import { MAIL_QUEUE } from '#/platform/mail/mail.constants';
 import { MailJobs } from '#/platform/mail/mail.jobs';
 import type { MailJobData } from '#/platform/mail/mail.queue';

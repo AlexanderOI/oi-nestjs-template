@@ -1,5 +1,5 @@
 import type { JobsOptions } from 'bullmq';
-import type { JobHandler } from '#/platform/queue/job-handler';
+import type { JobHandler } from '#/platform/queue/utils/job-handler';
 
 export interface FakeJob<T = unknown> {
   id: string;

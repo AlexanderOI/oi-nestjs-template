@@ -9,7 +9,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { companies, memberships } from '../company/company.schema.js';
-import { timestamptz } from '../../platform/database/columns.js';
+import { timestamptz } from '../../platform/database/utils/columns.js';
 
 export const roles = pgTable(
   'roles',

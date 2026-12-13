@@ -26,14 +26,15 @@ import { UserResponseDto } from '#/modules/auth/dto/user-response.dto';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { ApiCompanyHeader } from '#/modules/authorization/company-header';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
+import {
+  EMAIL_NOT_QUEUED,
+  GLOBAL_LIMIT,
+  NO_TOKEN,
+  tooManyRequests,
+  VALIDATION_FAILED,
+} from '#/platform/openapi/error-descriptions';
 
-const HOUR = 60 * 60_000;
-
-const VALIDATION_FAILED = 'Invalid body: `message` lists the problems';
-const NO_TOKEN =
-  'Missing, invalid or expired access token (`code: missing_credentials` when there is none)';
-const GLOBAL_LIMIT =
-  'Too many requests: THROTTLE_LIMIT per minute (default 100)';
+const HOUR_IN_MS = 60 * 60_000;
 
 @ApiTags('auth')
 @Can.Anyone()
@@ -50,9 +51,9 @@ export class AuthController {
   @ApiErrorResponse(400, VALIDATION_FAILED)
   @ApiErrorResponse(403, 'Sign-up is off (`code: signup_disabled`)')
   @ApiErrorResponse(409, 'Email or username already registered')
-  @ApiErrorResponse(429, 'Too many requests: 10 per hour')
+  @ApiErrorResponse(429, tooManyRequests(10, 'hour'))
   @Public()
-  @Throttle({ default: { limit: 10, ttl: HOUR } })
+  @Throttle({ default: { limit: 10, ttl: HOUR_IN_MS } })
   @Post('sign-up')
   signUp(@Body() body: SignUpDto): Promise<UserResponseDto> {
     return this.auth.signUp(body);
@@ -70,7 +71,7 @@ export class AuthController {
     403,
     'Email not verified (`code: email_not_verified`), only with `REQUIRE_EMAIL_VERIFICATION=true`',
   )
-  @ApiErrorResponse(429, 'Too many requests: 5 per minute')
+  @ApiErrorResponse(429, tooManyRequests(5, 'minute'))
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('sign-in')
@@ -89,7 +90,7 @@ export class AuthController {
     401,
     'Invalid, expired, revoked or already used refresh token',
   )
-  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
+  @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('refresh')
@@ -103,7 +104,7 @@ export class AuthController {
     description: 'Revoked (also answered for an unknown token)',
   })
   @ApiErrorResponse(400, VALIDATION_FAILED)
-  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
+  @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('sign-out')
@@ -156,7 +157,7 @@ export class AuthController {
     400,
     'Invalid body, or invalid or expired verification link',
   )
-  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
+  @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('verify-email')
@@ -172,10 +173,10 @@ export class AuthController {
   })
   @ApiAcceptedResponse({ description: 'Accepted, email queued' })
   @ApiErrorResponse(401, NO_TOKEN)
-  @ApiErrorResponse(429, 'Too many requests: 3 per hour')
-  @ApiErrorResponse(500, 'The email could not be queued')
+  @ApiErrorResponse(429, tooManyRequests(3, 'hour'))
+  @ApiErrorResponse(500, EMAIL_NOT_QUEUED)
   @ApiBearerAuth()
-  @Throttle({ default: { limit: 3, ttl: HOUR } })
+  @Throttle({ default: { limit: 3, ttl: HOUR_IN_MS } })
   @Post('verify-email/resend')
   @HttpCode(202)
   resendVerification(@CurrentUser() user: AuthUser) {
@@ -189,9 +190,9 @@ export class AuthController {
   })
   @ApiAcceptedResponse({ description: 'Accepted' })
   @ApiErrorResponse(400, VALIDATION_FAILED)
-  @ApiErrorResponse(429, 'Too many requests: 3 per hour')
+  @ApiErrorResponse(429, tooManyRequests(3, 'hour'))
   @Public()
-  @Throttle({ default: { limit: 3, ttl: HOUR } })
+  @Throttle({ default: { limit: 3, ttl: HOUR_IN_MS } })
   @Post('forgot-password')
   @HttpCode(202)
   forgotPassword(@Body() body: ForgotPasswordDto) {
@@ -205,7 +206,7 @@ export class AuthController {
   })
   @ApiNoContentResponse({ description: 'Password changed' })
   @ApiErrorResponse(400, 'Invalid body, or invalid or expired reset link')
-  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
+  @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('reset-password')
@@ -226,7 +227,7 @@ export class AuthController {
     403,
     'Current password is incorrect (`code: invalid_current_password`)',
   )
-  @ApiErrorResponse(429, 'Too many requests: 5 per minute')
+  @ApiErrorResponse(429, tooManyRequests(5, 'minute'))
   @ApiBearerAuth()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('change-password')
@@ -257,10 +258,10 @@ export class AuthController {
     403,
     'Current password is incorrect (`code: invalid_current_password`)',
   )
-  @ApiErrorResponse(429, 'Too many requests: 3 per hour')
-  @ApiErrorResponse(500, 'The email could not be queued')
+  @ApiErrorResponse(429, tooManyRequests(3, 'hour'))
+  @ApiErrorResponse(500, EMAIL_NOT_QUEUED)
   @ApiBearerAuth()
-  @Throttle({ default: { limit: 3, ttl: HOUR } })
+  @Throttle({ default: { limit: 3, ttl: HOUR_IN_MS } })
   @Post('change-email')
   @HttpCode(202)
   async changeEmail(
@@ -289,7 +290,7 @@ export class AuthController {
     409,
     'The address was registered since the request (`code: email_taken`); nothing changed',
   )
-  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
+  @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @ApiBearerAuth()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('change-email/confirm')

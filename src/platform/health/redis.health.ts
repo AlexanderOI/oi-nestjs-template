@@ -1,13 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { HealthIndicatorService } from '@nestjs/terminus';
-import {
-  pingRedis,
-  REDIS_CLIENT,
-  type RedisClient,
-} from '#/platform/queue/redis-client';
-
-export const REDIS_PING_TIMEOUT_MS = Symbol('REDIS_PING_TIMEOUT_MS');
-export const DEFAULT_REDIS_PING_TIMEOUT_MS = 3000;
+import { REDIS_PING_TIMEOUT_MS } from '#/platform/health/health.constants';
+import { REDIS_CLIENT, type RedisClient } from '#/platform/queue/redis-client';
+import { pingRedis } from '#/platform/queue/utils/redis';
+import { withTimeout } from '#/platform/utils/with-timeout';
 
 @Injectable()
 export class RedisHealthIndicator {
@@ -21,16 +17,13 @@ export class RedisHealthIndicator {
 
   async ping() {
     const check = this.indicator.check('redis');
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`No answer within ${this.timeoutMs} ms`)),
-        this.timeoutMs,
-      );
-    });
 
     try {
-      await Promise.race([pingRedis(this.redis), timeout]);
+      await withTimeout(
+        pingRedis(this.redis),
+        this.timeoutMs,
+        `No answer within ${this.timeoutMs} ms`,
+      );
       return check.up();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -40,8 +33,6 @@ export class RedisHealthIndicator {
       );
 
       return check.down({ message });
-    } finally {
-      clearTimeout(timer);
     }
   }
 }

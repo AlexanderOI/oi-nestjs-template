@@ -1,11 +1,9 @@
 import type { JobsOptions } from 'bullmq';
+import { withTimeout } from '#/platform/utils/with-timeout';
 
 export interface Enqueuer {
   add(name: never, data: never, opts?: JobsOptions): Promise<unknown>;
 }
-
-export const ENQUEUE_TIMEOUT_MS = Symbol('ENQUEUE_TIMEOUT_MS');
-export const DEFAULT_ENQUEUE_TIMEOUT_MS = 3000;
 
 export class EnqueueTimeoutError extends Error {
   constructor(name: string, timeoutMs: number) {
@@ -20,7 +18,6 @@ export class EnqueueTimeoutError extends Error {
 // before any command, so `enableOfflineQueue: false` doesn't help (bullmq
 // 6.7.13). A timed-out add may still complete once Redis is back: jobs must be
 // idempotent, and a fixed `jobId` makes the caller's retry add nothing.
-// Promise.race handles a late rejection of add(): no unhandled rejection.
 export async function addJob<Q extends Enqueuer>(
   queue: Q,
   name: Parameters<Q['add']>[0],
@@ -28,20 +25,11 @@ export async function addJob<Q extends Enqueuer>(
   opts: JobsOptions,
   timeoutMs: number,
 ): Promise<Awaited<ReturnType<Q['add']>>> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new EnqueueTimeoutError(String(name), timeoutMs)),
-      timeoutMs,
-    );
-  });
+  const job = await withTimeout(
+    queue.add(name, data, opts),
+    timeoutMs,
+    new EnqueueTimeoutError(String(name), timeoutMs),
+  );
 
-  try {
-    return (await Promise.race([
-      queue.add(name, data, opts),
-      timeout,
-    ])) as Awaited<ReturnType<Q['add']>>;
-  } finally {
-    clearTimeout(timer);
-  }
+  return job as Awaited<ReturnType<Q['add']>>;
 }

@@ -6,6 +6,12 @@ import {
 } from '@nestjs/swagger';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 
+export interface OpenApiInfo {
+  title: string;
+  description: string;
+  version: string;
+}
+
 export function isOpenApiEnabled({
   NODE_ENV,
   SWAGGER_ENABLED,
@@ -16,17 +22,14 @@ export function isOpenApiEnabled({
 // Served at /docs-json and written to docs/openapi.json by
 // scripts/openapi-export.ts: one builder, so they cannot diverge. setup() serves
 // the document outside Nest's router, so it lists its own route.
-export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
+export function createOpenApiDocument(
+  app: INestApplication,
+  info: OpenApiInfo,
+): OpenAPIObject {
   const config = new DocumentBuilder()
-    .setTitle('Nest template API')
-    .setDescription(
-      [
-        'Accounts and authentication (sign-up, sign-in, JWT access and refresh tokens, email verification, password reset) and health checks.',
-        '',
-        'Every route requires a bearer access token (`Authorization: Bearer <accessToken>`) unless it shows no lock. Errors share one body, `ErrorResponse`; `code`, when present, is stable for clients to branch on.',
-      ].join('\n'),
-    )
-    .setVersion('1.0')
+    .setTitle(info.title)
+    .setDescription(info.description)
+    .setVersion(info.version)
     .addBearerAuth()
     .build();
 
@@ -58,8 +61,8 @@ function sortKeys(value: unknown): unknown {
   );
 }
 
-export function setupOpenApi(app: INestApplication) {
-  SwaggerModule.setup('docs', app, () => createOpenApiDocument(app), {
+export function setupOpenApi(app: INestApplication, info: OpenApiInfo) {
+  SwaggerModule.setup('docs', app, () => createOpenApiDocument(app, info), {
     jsonDocumentUrl: 'docs-json',
   });
 }

@@ -1,9 +1,6 @@
 import type { Queue } from 'bullmq';
-import {
-  addJob,
-  DEFAULT_ENQUEUE_TIMEOUT_MS,
-  EnqueueTimeoutError,
-} from '#/platform/queue/enqueue';
+import { DEFAULT_ENQUEUE_TIMEOUT_MS } from '#/platform/queue/queue.constants';
+import { addJob, EnqueueTimeoutError } from '#/platform/queue/utils/enqueue';
 
 describe('addJob', () => {
   beforeEach(() => vi.useFakeTimers());

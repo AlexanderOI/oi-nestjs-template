@@ -1,8 +1,8 @@
 import { Injectable, Logger, type Type } from '@nestjs/common';
 import { type Mailable, Mailer } from '@nestjs/mail';
 import { type Job, UnrecoverableError } from 'bullmq';
-import type { JobHandler, QueueJob } from '#/platform/queue/job-handler';
-import { MailTemplates } from '#/platform/mail/mail-templates';
+import type { JobHandler, QueueJob } from '#/platform/queue/utils/job-handler';
+import { MailTemplates } from '#/platform/mail/mail.templates';
 import type { MailJobData } from '#/platform/mail/mail.queue';
 
 @Injectable()

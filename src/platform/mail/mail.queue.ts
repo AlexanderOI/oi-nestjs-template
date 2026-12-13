@@ -3,8 +3,9 @@ import { Inject, Injectable, type Type } from '@nestjs/common';
 import type { Mailable } from '@nestjs/mail';
 import { Queue } from 'bullmq';
 import { MAIL_QUEUE } from '#/platform/mail/mail.constants';
-import { MailTemplates } from '#/platform/mail/mail-templates';
-import { addJob, ENQUEUE_TIMEOUT_MS } from '#/platform/queue/enqueue';
+import { MailTemplates } from '#/platform/mail/mail.templates';
+import { ENQUEUE_TIMEOUT_MS } from '#/platform/queue/queue.constants';
+import { addJob } from '#/platform/queue/utils/enqueue';
 
 export interface MailJobData<T = unknown> {
   template: string;

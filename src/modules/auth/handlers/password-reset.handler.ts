@@ -7,7 +7,7 @@ import {
 import { linkMailJobId } from '#/modules/auth/mails/mail-job-id';
 import { ResetPasswordMail } from '#/modules/auth/mails/reset-password.mail';
 import { MailQueue } from '#/platform/mail/mail.queue';
-import { MailTemplates } from '#/platform/mail/mail-templates';
+import { MailTemplates } from '#/platform/mail/mail.templates';
 import { UserRepository } from '#/modules/user/user.repository';
 
 export const RESET_PASSWORD_TEMPLATE = 'reset-password';

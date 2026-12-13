@@ -1,4 +1,4 @@
-import { createLogger } from '#/platform/logger';
+import { createLogger } from '#/platform/logger/logger';
 
 function capture(fn: () => void): string {
   const lines: string[] = [];

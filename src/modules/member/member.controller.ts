@@ -24,6 +24,11 @@ import { Throttle } from '@nestjs/throttler';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { companyRequired } from '#/modules/authorization/company-header';
 import { RequirePermission } from '#/modules/authorization/require-permission.decorator';
+import {
+  BAD_ID,
+  forbidden,
+  NO_COMPANY,
+} from '#/modules/authorization/utils/error-descriptions';
 import { InviteMemberDto } from '#/modules/member/dto/invite-member.dto';
 import { ListInvitationsQueryDto } from '#/modules/member/dto/list-invitations-query.dto';
 import { ListMembersQueryDto } from '#/modules/member/dto/list-members-query.dto';
@@ -39,18 +44,14 @@ import {
   MemberService,
 } from '#/modules/member/member.service';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
+import {
+  GLOBAL_LIMIT,
+  NO_TOKEN,
+  tooManyRequests,
+} from '#/platform/openapi/error-descriptions';
 
-const HOUR = 60 * 60_000;
-const NO_TOKEN =
-  'Missing, invalid or expired access token (`code: missing_credentials` when there is none)';
-const GLOBAL_LIMIT =
-  'Too many requests: THROTTLE_LIMIT per minute (default 100)';
-const NO_COMPANY =
-  'No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)';
-const BAD_ID = `The id is not a UUID, or ${NO_COMPANY}`;
+const HOUR_IN_MS = 60 * 60_000;
 const NOT_FOUND = 'Not a member of the company (someone invited is not one yet)';
-const forbidden = (permission: string, extra = '') =>
-  `No \`${permission}\` in the company, not a member (\`code: not_a_member\`) or deactivated company (\`code: company_inactive\`)${extra}`;
 const ESCALATION =
   ', or the member holds a role the caller could not assign: a permission the caller lacks, or the Admin role to a non-Admin (`code: permission_escalation`)';
 const SELF = ', or the member is the caller (`code: self_action_forbidden`)';
@@ -296,9 +297,9 @@ export class MemberController {
   @ApiErrorResponse(400, BAD_ID)
   @ApiErrorResponse(403, forbidden('users.edit', `${SELF}${ESCALATION}`))
   @ApiErrorResponse(404, NOT_FOUND)
-  @ApiErrorResponse(429, 'Too many requests: 3 per hour')
+  @ApiErrorResponse(429, tooManyRequests(3, 'hour'))
   @RequirePermission('users.edit')
-  @Throttle({ default: { limit: 3, ttl: HOUR } })
+  @Throttle({ default: { limit: 3, ttl: HOUR_IN_MS } })
   @Post(':userId/password-reset')
   @HttpCode(202)
   passwordReset(

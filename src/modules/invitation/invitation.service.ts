@@ -33,7 +33,7 @@ import {
 } from '#/modules/user/username';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { MailQueue } from '#/platform/mail/mail.queue';
-import { MailTemplates } from '#/platform/mail/mail-templates';
+import { MailTemplates } from '#/platform/mail/mail.templates';
 
 export const INVITATION_TEMPLATE = 'invitation';
 const TTL_MS = 72 * 60 * 60_000;

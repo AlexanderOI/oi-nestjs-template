@@ -3,9 +3,8 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { HealthIndicatorService } from '@nestjs/terminus';
 import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-
-export const DATABASE_PING_TIMEOUT_MS = Symbol('DATABASE_PING_TIMEOUT_MS');
-export const DEFAULT_DATABASE_PING_TIMEOUT_MS = 3000;
+import { DATABASE_PING_TIMEOUT_MS } from '#/platform/health/health.constants';
+import { withTimeout } from '#/platform/utils/with-timeout';
 
 @Injectable()
 export class DatabaseHealthIndicator {
@@ -19,16 +18,13 @@ export class DatabaseHealthIndicator {
 
   async ping() {
     const check = this.indicator.check('database');
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`No answer within ${this.timeoutMs} ms`)),
-        this.timeoutMs,
-      );
-    });
 
     try {
-      await Promise.race([this.db.execute(sql`select 1`), timeout]);
+      await withTimeout(
+        this.db.execute(sql`select 1`),
+        this.timeoutMs,
+        `No answer within ${this.timeoutMs} ms`,
+      );
       return check.up();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -38,8 +34,6 @@ export class DatabaseHealthIndicator {
       );
 
       return check.down({ message });
-    } finally {
-      clearTimeout(timer);
     }
   }
 }

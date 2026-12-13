@@ -5,7 +5,7 @@ import type { App } from 'supertest/types.js';
 import { UserEmailVerificationHandler } from '#/modules/auth/handlers/email-verification.handler';
 import { VerifyEmailMail } from '#/modules/auth/mails/verify-email.mail';
 import { MailQueue } from '#/platform/mail/mail.queue';
-import { ENQUEUE_TIMEOUT_MS } from '#/platform/queue/enqueue';
+import { ENQUEUE_TIMEOUT_MS } from '#/platform/queue/queue.constants';
 import { createTestApp } from './support/test-app.js';
 
 // BullMQ's add() never settles while Redis is unreachable.

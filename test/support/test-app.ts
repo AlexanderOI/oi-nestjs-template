@@ -15,8 +15,8 @@ import { configureApp } from '#/configure-app';
 import { relations } from '#/database';
 import { MAIL_QUEUE } from '#/platform/mail/mail.constants';
 import { MailJobs } from '#/platform/mail/mail.jobs';
-import type { JobHandler } from '#/platform/queue/job-handler';
 import { REDIS_CLIENT } from '#/platform/queue/redis-client';
+import type { JobHandler } from '#/platform/queue/utils/job-handler';
 import { FakeQueue } from './fake-queue.js';
 import { FakeRedis } from './fake-redis.js';
 

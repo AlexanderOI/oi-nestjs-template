@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { html, type Mailable, type Mailer } from '@nestjs/mail';
 import { UnrecoverableError } from 'bullmq';
 import { MailJobs } from '#/platform/mail/mail.jobs';
-import { MailTemplates } from '#/platform/mail/mail-templates';
+import { MailTemplates } from '#/platform/mail/mail.templates';
 
 @Injectable()
 class HelloMail implements Mailable<{ name: string }> {

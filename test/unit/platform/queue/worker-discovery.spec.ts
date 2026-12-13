@@ -8,7 +8,7 @@ import type { Worker } from 'bullmq';
 import { MAIL_QUEUE } from '#/platform/mail/mail.constants';
 import { MailJobs } from '#/platform/mail/mail.jobs';
 import { MailProcessor } from '#/platform/mail/mail.processor';
-import { MailTemplates } from '#/platform/mail/mail-templates';
+import { MailTemplates } from '#/platform/mail/mail.templates';
 import { workerProvider } from '#/platform/queue/worker.provider';
 
 const CLOSE_TIMEOUT_MS = 3000;

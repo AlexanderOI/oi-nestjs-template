@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { html, type Mailable } from '@nestjs/mail';
 import type { Queue } from 'bullmq';
 import { MailQueue } from '#/platform/mail/mail.queue';
-import { MailTemplates } from '#/platform/mail/mail-templates';
-import { EnqueueTimeoutError } from '#/platform/queue/enqueue';
+import { MailTemplates } from '#/platform/mail/mail.templates';
+import { EnqueueTimeoutError } from '#/platform/queue/utils/enqueue';
 
 @Injectable()
 class HelloMail implements Mailable<{ name: string }> {

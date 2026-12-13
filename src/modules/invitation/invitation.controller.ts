@@ -13,6 +13,7 @@ import { AcceptInvitationDto } from '#/modules/invitation/dto/accept-invitation.
 import { AcceptInvitationResponseDto } from '#/modules/invitation/dto/accept-invitation-response.dto';
 import { InvitationService } from '#/modules/invitation/invitation.service';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
+import { tooManyRequests } from '#/platform/openapi/error-descriptions';
 
 @ApiTags('invitations')
 @Controller('invitations')
@@ -43,7 +44,7 @@ export class InvitationController {
     'Signed in as another email (`code: invitation_email_mismatch`)',
   )
   @ApiErrorResponse(409, 'The chosen username is taken (`code: username_taken`)')
-  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
+  @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @ApiBearerAuth()
   @Authenticate({ optional: true })
   @Can.Anyone()

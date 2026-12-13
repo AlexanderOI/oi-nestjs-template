@@ -72,6 +72,7 @@ export async function buildOpenApiJson(): Promise<string> {
   try {
     const { NestFactory } = await import('@nestjs/core');
     const { AppModule } = await import('#/app.module');
+    const { API_INFO } = await import('#/configure-app');
     const { createOpenApiDocument, serializeOpenApiDocument } =
       await import('#/platform/openapi/openapi');
 
@@ -82,7 +83,7 @@ export async function buildOpenApiJson(): Promise<string> {
     });
 
     try {
-      return serializeOpenApiDocument(createOpenApiDocument(app));
+      return serializeOpenApiDocument(createOpenApiDocument(app, API_INFO));
     } finally {
       await app.close();
     }

@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { index, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { companies } from '../company/company.schema.js';
 import { users } from '../user/user.schema.js';
-import { timestamptz } from '../../platform/database/columns.js';
+import { timestamptz } from '../../platform/database/utils/columns.js';
 
 // Only the hash of the token is stored; the link carries the token.
 export const invitations = pgTable(

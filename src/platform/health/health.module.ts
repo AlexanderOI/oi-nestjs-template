@@ -2,17 +2,15 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TerminusModule } from '@nestjs/terminus';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
+import { DatabaseHealthIndicator } from '#/platform/health/database.health';
 import {
   DATABASE_PING_TIMEOUT_MS,
-  DatabaseHealthIndicator,
   DEFAULT_DATABASE_PING_TIMEOUT_MS,
-} from '#/platform/health/database.health';
-import { HealthController } from '#/platform/health/health.controller';
-import {
   DEFAULT_REDIS_PING_TIMEOUT_MS,
   REDIS_PING_TIMEOUT_MS,
-  RedisHealthIndicator,
-} from '#/platform/health/redis.health';
+} from '#/platform/health/health.constants';
+import { HealthController } from '#/platform/health/health.controller';
+import { RedisHealthIndicator } from '#/platform/health/redis.health';
 import { QueueModule } from '#/platform/queue/queue.module';
 
 // On SIGTERM the checks answer 503 shutting_down while the server keeps serving

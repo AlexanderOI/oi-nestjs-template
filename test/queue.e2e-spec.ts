@@ -5,7 +5,7 @@ import {
   WorkerHost,
 } from '@nestjs/bullmq';
 import { Inject, Injectable, Module } from '@nestjs/common';
-import type { JobHandler, QueueJob } from '#/platform/queue/job-handler';
+import type { JobHandler, QueueJob } from '#/platform/queue/utils/job-handler';
 import { workerProvider } from '#/platform/queue/worker.provider';
 import { createTestApp } from './support/test-app.js';
 

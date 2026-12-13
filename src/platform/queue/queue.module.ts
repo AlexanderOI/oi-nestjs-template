@@ -5,14 +5,14 @@ import type { QueueOptions } from 'bullmq';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import {
   DEFAULT_ENQUEUE_TIMEOUT_MS,
+  DEFAULT_JOB_OPTIONS,
   ENQUEUE_TIMEOUT_MS,
-} from '#/platform/queue/enqueue';
-import { DEFAULT_JOB_OPTIONS } from '#/platform/queue/queue.constants';
+} from '#/platform/queue/queue.constants';
 import {
-  createRedisClient,
   REDIS_CLIENT,
   RedisClientShutdown,
 } from '#/platform/queue/redis-client';
+import { createRedisClient } from '#/platform/queue/utils/redis';
 
 export function sharedQueueOptions(redisUrl: string): QueueOptions {
   return {

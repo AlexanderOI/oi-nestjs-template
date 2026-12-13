@@ -21,19 +21,18 @@ import {
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { companyRequired } from '#/modules/authorization/company-header';
 import { RequirePermission } from '#/modules/authorization/require-permission.decorator';
+import {
+  BAD_ID,
+  forbidden,
+  NO_COMPANY,
+} from '#/modules/authorization/utils/error-descriptions';
 import { CreateRoleDto } from '#/modules/role/dto/create-role.dto';
 import { RoleResponseDto } from '#/modules/role/dto/role-response.dto';
 import { UpdateRoleDto } from '#/modules/role/dto/update-role.dto';
 import { type RoleCaller, RoleService } from '#/modules/role/role.service';
-import {
-  forbidden,
-  GLOBAL_LIMIT,
-  NO_COMPANY,
-  NO_TOKEN,
-} from '#/modules/role/utils/role-docs';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
+import { GLOBAL_LIMIT, NO_TOKEN } from '#/platform/openapi/error-descriptions';
 
-const BAD_ID = `The id is not a UUID, or ${NO_COMPANY}`;
 const NOT_FOUND = 'No such role in the company';
 const ESCALATION =
   ', or it would grant, change or remove a permission the caller does not hold (`code: permission_escalation`)';

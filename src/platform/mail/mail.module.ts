@@ -11,7 +11,7 @@ import { MAIL_JOB_OPTIONS, MAIL_QUEUE } from '#/platform/mail/mail.constants';
 import { MailJobs } from '#/platform/mail/mail.jobs';
 import { MailProcessor } from '#/platform/mail/mail.processor';
 import { MailQueue } from '#/platform/mail/mail.queue';
-import { MailTemplates } from '#/platform/mail/mail-templates';
+import { MailTemplates } from '#/platform/mail/mail.templates';
 import { QueueModule } from '#/platform/queue/queue.module';
 import { workerProvider } from '#/platform/queue/worker.provider';
 

@@ -25,7 +25,7 @@ import { linkMailJobId } from '#/modules/auth/mails/mail-job-id';
 import { DrizzleEmailTokenStore } from '#/modules/auth/stores/drizzle-email-token.store';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { MailQueue } from '#/platform/mail/mail.queue';
-import { MailTemplates } from '#/platform/mail/mail-templates';
+import { MailTemplates } from '#/platform/mail/mail.templates';
 import { CompanyService } from '#/modules/company/company.service';
 import { InvitationService } from '#/modules/invitation/invitation.service';
 import { DuplicateUserError } from '#/modules/user/user.errors';

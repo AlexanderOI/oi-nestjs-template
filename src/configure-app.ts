@@ -2,7 +2,21 @@ import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
-import { isOpenApiEnabled, setupOpenApi } from '#/platform/openapi/openapi';
+import {
+  isOpenApiEnabled,
+  type OpenApiInfo,
+  setupOpenApi,
+} from '#/platform/openapi/openapi';
+
+export const API_INFO: OpenApiInfo = {
+  title: 'Nest template API',
+  description: [
+    'Accounts and authentication (sign-up, sign-in, JWT access and refresh tokens, email verification, password reset) and health checks.',
+    '',
+    'Every route requires a bearer access token (`Authorization: Bearer <accessToken>`) unless it shows no lock. Errors share one body, `ErrorResponse`; `code`, when present, is stable for clients to branch on.',
+  ].join('\n'),
+  version: '1.0',
+};
 
 // Call it before app.init() / app.listen(). Without TRUST_PROXY, behind a proxy
 // every client shares the proxy's IP (and rate limit). Idle keep-alive
@@ -34,7 +48,7 @@ export function configureApp(app: NestExpressApplication) {
       SWAGGER_ENABLED: config.get('SWAGGER_ENABLED', { infer: true }),
     })
   ) {
-    setupOpenApi(app);
+    setupOpenApi(app, API_INFO);
   }
 
   app.enableShutdownHooks();

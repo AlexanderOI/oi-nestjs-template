@@ -31,11 +31,12 @@ import { ListCompaniesQueryDto } from '#/modules/company/dto/list-companies-quer
 import { MyCompanyResponseDto } from '#/modules/company/dto/my-company-response.dto';
 import { UpdateCompanyDto } from '#/modules/company/dto/update-company.dto';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
+import {
+  GLOBAL_LIMIT,
+  NO_TOKEN,
+  VALIDATION_FAILED,
+} from '#/platform/openapi/error-descriptions';
 
-const NO_TOKEN =
-  'Missing, invalid or expired access token (`code: missing_credentials` when there is none)';
-const GLOBAL_LIMIT =
-  'Too many requests: THROTTLE_LIMIT per minute (default 100)';
 const PLATFORM_ONLY = 'Not the platform admin';
 const BAD_ID = 'The id is not a UUID';
 
@@ -53,7 +54,7 @@ export class CompanyController {
       'Creates the company and its system Admin role, and makes the caller its Admin; no X-Company-Id needed. A user may create up to MAX_COMPANIES_PER_USER companies (default 10, the personal one from sign-up included); the platform admin has no limit. The platform admin may send `adminEmail`: that email is then invited as the Admin (72 h link by email) and the platform admin does not become a member.',
   })
   @ApiCreatedResponse({ description: 'The new company', type: CompanyResponseDto })
-  @ApiErrorResponse(400, 'Invalid body: `message` lists the problems')
+  @ApiErrorResponse(400, VALIDATION_FAILED)
   @ApiErrorResponse(
     403,
     'Over MAX_COMPANIES_PER_USER (`code: company_limit_reached`), or `adminEmail` from someone who is not the platform admin (`code: platform_admin_required`)',

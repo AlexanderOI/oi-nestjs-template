@@ -1,5 +1,5 @@
 import { index, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
-import { timestamptz } from '../../platform/database/columns.js';
+import { timestamptz } from '../../platform/database/utils/columns.js';
 
 // No foreign key on user_id: the package contract tests use arbitrary ids.
 export const refreshTokens = pgTable(
