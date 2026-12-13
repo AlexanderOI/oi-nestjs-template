@@ -64,11 +64,10 @@ export class InvitationRepository {
         },
       })
       .returning({ id: invitations.id, expiresAt: invitations.expiresAt });
+
     return row;
   }
 
-  // Pending and not expired, ordered by id: `after` is the last id of the
-  // previous page.
   async page(companyId: string, limit: number, after?: string) {
     const rows: ListedInvitation[] = await this.db
       .select({
@@ -91,16 +90,14 @@ export class InvitationRepository {
       )
       .orderBy(asc(invitations.id))
       .limit(limit + 1);
+
     return {
       items: rows.slice(0, limit),
       nextCursor: rows.length > limit ? rows[limit - 1].id : null,
     };
   }
 
-  /**
-   * Locks the pending invitation until `tx` ends; null when there is none, or
-   * when it has expired unless `expired` is true.
-   */
+  // Locked until `tx` ends; `expired: true` also finds an expired one.
   async lockPending(
     companyId: string,
     id: string,
@@ -118,6 +115,7 @@ export class InvitationRepository {
         ),
       )
       .for('update');
+
     return row ?? null;
   }
 
@@ -127,7 +125,6 @@ export class InvitationRepository {
       .where(and(eq(invitations.companyId, companyId), eq(invitations.id, id)));
   }
 
-  /** Null when the email has no pending invitation in the company. */
   async pendingRoleIds(
     companyId: string,
     email: string,
@@ -143,13 +140,11 @@ export class InvitationRepository {
           isNull(invitations.acceptedAt),
         ),
       );
+
     return row?.roleIds ?? null;
   }
 
-  /**
-   * Pending, not expired, in an active company; null otherwise. By token
-   * alone: the token is what tells the caller its company.
-   */
+  // By token alone, unlike the other lookups: the token tells the company.
   async findPending(tokenHash: string): Promise<PendingInvitation | null> {
     const [row] = await this.db
       .select({
@@ -163,6 +158,7 @@ export class InvitationRepository {
       .from(invitations)
       .innerJoin(companies, eq(companies.id, invitations.companyId))
       .where(and(pending(tokenHash), eq(companies.active, true)));
+
     return row ?? null;
   }
 
@@ -193,6 +189,7 @@ export class InvitationRepository {
         ),
       )
       .returning({ id: invitations.id });
+
     return claimed.length > 0;
   }
 }

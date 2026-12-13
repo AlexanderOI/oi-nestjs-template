@@ -57,9 +57,9 @@ const SELF = ', or the member is the caller (`code: self_action_forbidden`)';
 const LAST_ADMIN =
   'It would leave the company without an active Admin (`code: last_admin`)';
 
-// RequirePermission() refuses a company permission without X-Company-Id.
 function caller(user: AuthUser): MemberCaller {
   if (user.companyId === null) throw companyRequired();
+
   return {
     id: user.id,
     companyId: user.companyId,

@@ -7,7 +7,6 @@ import {
   type Permission,
 } from '#/modules/authorization/permissions';
 
-/** Every listed permission is required; a company one needs X-Company-Id. */
 export function RequirePermission(...permissions: Permission[]) {
   return applyDecorators(
     ...(permissions.some(isCompanyPermission)

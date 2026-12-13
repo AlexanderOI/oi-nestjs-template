@@ -20,23 +20,25 @@ const publicColumns = {
 export class UserRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  /** @throws DuplicateUserError when the email or username is taken. */
   async create(data: NewUser, db: Executor = this.db): Promise<User> {
     try {
       const [user] = await db
         .insert(users)
         .values(data)
         .returning(publicColumns);
+
       return user;
     } catch (error) {
       if (isUniqueViolation(error)) {
         throw new DuplicateUserError({ cause: error });
       }
+
       throw error;
     }
   }
 
-  /** Null when the email or the username is taken; never aborts `tx`. */
+  // ON CONFLICT DO NOTHING: a taken email or username gives null without
+  // aborting `tx`.
   async createIfAbsent(
     data: NewUser,
     tx: Transaction,
@@ -46,8 +48,11 @@ export class UserRepository {
       .values(data)
       .onConflictDoNothing()
       .returning({ ...publicColumns, tokenVersion: users.tokenVersion });
+
     if (!row) return null;
+
     const { tokenVersion, ...user } = row;
+
     return { user, tokenVersion };
   }
 
@@ -59,6 +64,7 @@ export class UserRepository {
       .select({ id: users.id })
       .from(users)
       .where(eq(users.email, email));
+
     return row?.id ?? null;
   }
 
@@ -67,10 +73,10 @@ export class UserRepository {
       .select({ username: users.username })
       .from(users)
       .where(sql`starts_with(${users.username}, ${prefix})`);
+
     return new Set(rows.map((row) => row.username));
   }
 
-  // Serializes the transactions that lock the same user until they end.
   async lockForUpdate(id: string, tx: Transaction): Promise<void> {
     await tx
       .select({ id: users.id })
@@ -84,6 +90,7 @@ export class UserRepository {
       .select(publicColumns)
       .from(users)
       .where(eq(users.id, id));
+
     return user ?? null;
   }
 
@@ -100,6 +107,7 @@ export class UserRepository {
       })
       .from(users)
       .where(eq(users.id, id));
+
     return row ?? null;
   }
 
@@ -112,6 +120,7 @@ export class UserRepository {
       })
       .from(users)
       .where(eq(users.email, email));
+
     return row ?? null;
   }
 
@@ -120,6 +129,7 @@ export class UserRepository {
       .select({ password: users.password })
       .from(users)
       .where(eq(users.id, id));
+
     return row?.password ?? null;
   }
 
@@ -129,6 +139,7 @@ export class UserRepository {
       .set({ verified: true })
       .where(and(eq(users.id, id), eq(users.email, email)))
       .returning({ id: users.id });
+
     return updated.length > 0;
   }
 
@@ -141,14 +152,10 @@ export class UserRepository {
       })
       .where(eq(users.id, id))
       .returning({ tokenVersion: users.tokenVersion });
+
     return row.tokenVersion;
   }
 
-  /**
-   * Sets a new, verified email and bumps the token version. Null for an
-   * unknown user.
-   * @throws DuplicateUserError when the email is taken.
-   */
   async changeEmail(
     id: string,
     email: string,
@@ -159,7 +166,9 @@ export class UserRepository {
       .from(users)
       .where(eq(users.id, id))
       .for('update');
+
     if (!current) return null;
+
     try {
       const [row] = await tx
         .update(users)
@@ -170,11 +179,13 @@ export class UserRepository {
         })
         .where(eq(users.id, id))
         .returning({ tokenVersion: users.tokenVersion });
+
       return { previousEmail: current.email, tokenVersion: row.tokenVersion };
     } catch (error) {
       if (isUniqueViolation(error)) {
         throw new DuplicateUserError({ cause: error });
       }
+
       throw error;
     }
   }
@@ -185,6 +196,7 @@ export class UserRepository {
       .set({ tokenVersion: sql`${users.tokenVersion} + 1` })
       .where(eq(users.id, id))
       .returning({ tokenVersion: users.tokenVersion });
+
     return row.tokenVersion;
   }
 }

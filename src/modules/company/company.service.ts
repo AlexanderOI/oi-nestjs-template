@@ -50,14 +50,15 @@ export class CompanyService {
     private readonly config: ConfigService<EnvironmentVariables, true>,
   ) {}
 
-  /** Sign-up's personal company, in the sign-up transaction. */
   async createPersonal(user: { id: string; username: string }, tx: Transaction) {
     const company = await this.insert(
       { name: user.username, base: slugify(user.username) },
       user.id,
       tx,
     );
+
     await this.makeAdmin(company.id, user.id, tx);
+
     return company;
   }
 
@@ -73,10 +74,12 @@ export class CompanyService {
         code: 'platform_admin_required',
       });
     }
+
     const { company, invitation } = await this.db.transaction(async (tx) => {
       if (!caller.isPlatformAdmin) {
         await this.users.lockForUpdate(caller.id, tx);
         const created = await this.companies.countCreatedBy(caller.id, tx);
+
         if (created >= this.config.get('MAX_COMPANIES_PER_USER', { infer: true })) {
           throw new ForbiddenException({
             statusCode: 403,
@@ -86,12 +89,15 @@ export class CompanyService {
           });
         }
       }
+
       const company = await this.insert(
         slug ? { name, slug } : { name, base: slugify(name) },
         caller.id,
         tx,
       );
+
       let invitation: CreatedInvitation | null = null;
+
       if (adminEmail === undefined) {
         await this.makeAdmin(company.id, caller.id, tx);
       } else {
@@ -107,14 +113,16 @@ export class CompanyService {
           tx,
         );
       }
+
       return { company, invitation };
     });
+
     if (invitation) {
-      // The company exists either way; a failed email is logged, as at sign-up.
       await this.invitations.send(invitation).catch((error: unknown) => {
         this.logger.error('Could not queue the invitation email', error);
       });
     }
+
     return company;
   }
 
@@ -125,7 +133,9 @@ export class CompanyService {
         if (error instanceof SlugTakenError) throw slugTaken();
         throw error;
       });
+
     if (!company) throw notFound();
+
     return company;
   }
 
@@ -136,12 +146,14 @@ export class CompanyService {
   async findOne(id: string) {
     const company = await this.companies.findById(id);
     if (!company) throw notFound();
+
     return company;
   }
 
   async setActive(id: string, active: boolean) {
     const company = await this.companies.setActive(id, active);
     if (!company) throw notFound();
+
     return company;
   }
 
@@ -155,6 +167,7 @@ export class CompanyService {
       { companyId, userId, status: 'active' },
       tx,
     );
+
     await this.roles.grant(companyId, userId, [adminRole], tx);
   }
 
@@ -170,20 +183,26 @@ export class CompanyService {
         { name: target.name, slug: target.slug, createdBy },
         tx,
       );
+
       if (!company) throw slugTaken();
+
       return company;
     }
+
     for (let attempt = 0; attempt < SLUG_ATTEMPTS; attempt++) {
       const slug = nextFreeSlug(
         target.base,
         await this.companies.slugsLike(target.base, tx),
       );
+
       const company = await this.companies.insertIfSlugFree(
         { name: target.name, slug, createdBy },
         tx,
       );
+
       if (company) return company;
     }
+
     throw new Error(`Could not find a free slug for "${target.base}"`);
   }
 }

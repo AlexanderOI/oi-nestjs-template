@@ -138,6 +138,7 @@ export class CompanyController {
         code: 'company_mismatch',
       });
     }
+
     return this.companies.update(user.companyId, body);
   }
 

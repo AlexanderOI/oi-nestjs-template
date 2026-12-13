@@ -15,9 +15,7 @@ export const users = pgTable('users', {
   avatar: text().notNull().default(''),
   verified: boolean().notNull().default(false),
   password: text().notNull(),
-  // Bumped to invalidate every access token issued before (they carry it as `ver`).
   tokenVersion: integer('token_version').notNull().default(0),
-  // Sees and manages every company; not a company role.
   isPlatformAdmin: boolean('is_platform_admin').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()

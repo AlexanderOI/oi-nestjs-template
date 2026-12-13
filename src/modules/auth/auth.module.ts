@@ -25,9 +25,8 @@ import { UserModule } from '#/modules/user/user.module';
     AuthenticationModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<EnvironmentVariables, true>) => {
-        const appUrl = config
-          .get('APP_URL', { infer: true })
-          .replace(/\/$/, '');
+        const appUrl = config.get('APP_URL', { infer: true }).replace(/\/$/, '');
+
         return {
           accessToken: {
             key: config.get('JWT_SECRET', { infer: true }),

@@ -12,7 +12,7 @@ import { SLUG_PATTERN } from '#/modules/company/utils/slug';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
-// null is the same as leaving the field out.
+
 const lowerOrAbsent = ({ value }: { value: unknown }) =>
   value === null
     ? undefined

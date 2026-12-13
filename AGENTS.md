@@ -90,7 +90,28 @@ New tables go in the module's `<feature>.schema.ts`; export them from `src/schem
 
 Modules depend on each other only through what a module exports (the providers in its `exports`, its schema and types), never through another module's internals: `auth` calls `UserRepository` and `RoleRepository`, it does not query their tables. `platform/` never imports `modules/`; when infrastructure needs app data, the app passes it in (`DatabaseModule.forRoot(relations)` in `app.module.ts`).
 
-Comments: production code (`src/`, `scripts/`) keeps them minimal, only for what the code can't say quickly — business rules, non-obvious decisions, library quirks; no comments that restate names or narrate steps. Tests (`test/`) may comment more, to explain their setup and the scenario each case covers.
+### Code style
+
+Code is written to be read by people first: blank lines separate the steps of a function, and comments are rare.
+
+Comments in production code (`src/`, `scripts/`):
+
+- None inside function bodies: name the variable or extract a function instead.
+- None on constants, types, fields, decorators or short methods whose name already says it (no `/** ... */` on type fields).
+- Only above a method, class or table whose business rule or library quirk the code cannot show (who may call it, what it must never reveal, why a row lock or a separate table), kept to a few lines. The rest of the explanation belongs in this file, the README or the OpenAPI `description`.
+
+Tests (`test/`) may comment more, to explain their setup and the scenario each case covers.
+
+Blank lines inside a function:
+
+- Before and after every multi-line `if`/`for`/`try` block, and after a guard (`if (...) return/throw`) that ends a step.
+- A one-line guard stays right under the line whose value it checks (`const found = await ...; if (!found) return null;`).
+- After a multi-line statement (a chained query, a multi-line call) when another statement follows.
+- Between steps that do different things (read, check, write, notify), e.g. a transaction and the email sent after it.
+- Before the final `return` of a function with more than two statements.
+- Between top-level multi-line declarations (error bodies, option objects).
+
+No trailing whitespace, and no blank line right after `{` or before `}`. `auth/auth.service.ts` and `auth/jwt-auth.provider.ts` are the reference.
 
 ### Migrations and seed data
 

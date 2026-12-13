@@ -10,7 +10,6 @@ import { and, desc, eq, inArray, lte } from 'drizzle-orm';
 import type { Database, Executor } from '#/database';
 import { emailTokens } from '#/modules/auth/auth.schema';
 
-// The package's purposes, plus the app's own email change links.
 export type StoredEmailTokenPurpose = EmailTokenPurpose | 'email-change';
 export type StoredEmailToken<
   P extends StoredEmailTokenPurpose = StoredEmailTokenPurpose,
@@ -18,7 +17,6 @@ export type StoredEmailToken<
 
 @Injectable()
 export class DrizzleEmailTokenStore implements EmailTokenStore {
-  // Anyone can ask for a reset link, so the table has to stay bounded.
   maxPending = 10_000;
 
   constructor(
@@ -35,9 +33,11 @@ export class DrizzleEmailTokenStore implements EmailTokenStore {
     await db
       .insert(emailTokens)
       .values({ ...record, fingerprint: record.fingerprint ?? null });
+
     await db
       .delete(emailTokens)
       .where(lte(emailTokens.expiresAt, record.createdAt));
+
     await db
       .delete(emailTokens)
       .where(
@@ -52,8 +52,6 @@ export class DrizzleEmailTokenStore implements EmailTokenStore {
       );
   }
 
-  // DELETE … RETURNING: of concurrent calls, only one gets the row.
-  // In `db`'s transaction, a rollback gives the token back.
   async consumeEmailToken<P extends StoredEmailTokenPurpose>(
     id: string,
     purpose: P,
@@ -63,6 +61,7 @@ export class DrizzleEmailTokenStore implements EmailTokenStore {
       .delete(emailTokens)
       .where(and(eq(emailTokens.id, id), eq(emailTokens.purpose, purpose)))
       .returning();
+
     if (!row) return undefined;
 
     const { fingerprint, ...record } = row;

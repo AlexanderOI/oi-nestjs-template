@@ -34,7 +34,6 @@ import { UserRepository } from '#/modules/user/user.repository';
 export const CHANGE_EMAIL_TEMPLATE = 'change-email';
 export const EMAIL_CHANGED_TEMPLATE = 'email-changed';
 const EMAIL_CHANGE_TTL_MS = 24 * 60 * 60_000;
-// What @nestjs/authentication's email links use: 32 random bytes, base64url.
 const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 const INVALID_CURRENT_PASSWORD = {
@@ -43,6 +42,7 @@ const INVALID_CURRENT_PASSWORD = {
   message: 'Current password is incorrect',
   code: 'invalid_current_password',
 };
+
 const INVALID_EMAIL_CHANGE = {
   statusCode: 400,
   error: 'Bad Request',
@@ -88,6 +88,7 @@ export class AuthService {
         code: 'signup_disabled',
       });
     }
+
     const passwordHash = await this.passwordHasher.hash(password);
     const user = await this.db
       .transaction(async (tx) => {
@@ -95,6 +96,7 @@ export class AuthService {
           { email, name, password: passwordHash, username },
           tx,
         );
+
         await this.companies.createPersonal(user, tx);
         return user;
       })
@@ -104,20 +106,22 @@ export class AuthService {
         }
         throw error;
       });
-    // Only queueing can fail here (Redis down, bounded by ENQUEUE_TIMEOUT_MS).
-    // The account exists either way, and the user can ask for another link.
+
     await this.emailVerification.send(user).catch((error: unknown) => {
       this.logger.error('Could not queue the verification email', error);
     });
+
     return user;
   }
 
   async signIn({ email, password }: SignInDto) {
     const found = await this.users.findCredentials(email);
     const valid = await this.passwordHasher.verify(password, found?.password);
+
     if (!valid || !found) {
       throw new UnauthorizedException('Invalid email or password');
     }
+
     if (
       !found.user.verified &&
       this.config.get('REQUIRE_EMAIL_VERIFICATION', { infer: true })
@@ -129,6 +133,7 @@ export class AuthService {
         code: 'email_not_verified',
       });
     }
+
     return this.issue(found.user.id, found.tokenVersion);
   }
 
@@ -149,6 +154,7 @@ export class AuthService {
 
   async verifyEmail(token: string) {
     const verified = await this.emailVerification.verify(token);
+
     if (!verified) {
       throw new BadRequestException('Invalid or expired verification link');
     }
@@ -167,6 +173,7 @@ export class AuthService {
 
   async resetPassword(token: string, password: string) {
     const result = await this.passwordReset.reset(token, password);
+
     if (!result) {
       throw new BadRequestException('Invalid or expired reset link');
     }
@@ -179,13 +186,16 @@ export class AuthService {
   ) {
     const stored = await this.users.findPassword(userId);
     const valid = await this.passwordHasher.verify(currentPassword, stored);
+
     if (!valid) {
       throw new ForbiddenException(INVALID_CURRENT_PASSWORD);
     }
+
     const passwordHash = await this.passwordHasher.hash(newPassword);
     const tokenVersion = await this.users.updatePassword(userId, passwordHash);
     await this.tokens.revokeAll(userId);
     await this.emailTokens.deleteUserEmailTokens(userId, 'email-change');
+
     return this.issue(userId, tokenVersion);
   }
 
@@ -199,9 +209,11 @@ export class AuthService {
   ) {
     const stored = await this.users.findPassword(user.id);
     const valid = await this.passwordHasher.verify(currentPassword, stored);
+
     if (!valid) {
       throw new ForbiddenException(INVALID_CURRENT_PASSWORD);
     }
+
     if (newEmail === user.email.toLowerCase()) {
       throw new BadRequestException({
         statusCode: 400,
@@ -210,12 +222,14 @@ export class AuthService {
         code: 'same_email',
       });
     }
+
     const token = randomBytes(32).toString('base64url');
-    // Locked like confirm: concurrent requests leave exactly one pending link.
     const saved = await this.db.transaction(async (tx) => {
       await this.users.lockForUpdate(user.id, tx);
       await this.emailTokens.deleteUserEmailTokens(user.id, 'email-change', tx);
+
       if (await this.users.findIdByEmail(newEmail, tx)) return false;
+
       const now = Date.now();
       await this.emailTokens.saveEmailToken(
         {
@@ -228,11 +242,14 @@ export class AuthService {
         },
         tx,
       );
+
       return true;
     });
+
     if (!saved) return;
 
     const url = `${this.changeEmailUrl}?token=${token}`;
+
     await this.mails.send(
       ChangeEmailMail,
       { to: newEmail, data: { url } },
@@ -248,6 +265,7 @@ export class AuthService {
     if (!LINK_TOKEN.test(token)) {
       throw new BadRequestException(INVALID_EMAIL_CHANGE);
     }
+
     const changed = await this.db
       .transaction(async (tx) => {
         const record = await this.emailTokens.consumeEmailToken(
@@ -255,6 +273,7 @@ export class AuthService {
           'email-change',
           tx,
         );
+
         if (
           !record ||
           record.userId !== user.id ||
@@ -262,11 +281,12 @@ export class AuthService {
         ) {
           throw new BadRequestException(INVALID_EMAIL_CHANGE);
         }
+
         const result = await this.users.changeEmail(user.id, record.email, tx);
         if (!result) throw new BadRequestException(INVALID_EMAIL_CHANGE);
-        // Invited memberships were addressed to the old email: drop them so no
-        // company sees the new address; their invitations stay pending.
+
         await this.invitations.dropInvitedMemberships(user.id, tx);
+
         return { ...result, email: record.email };
       })
       .catch((error: unknown) => {
@@ -282,7 +302,7 @@ export class AuthService {
       });
 
     await this.tokens.revokeAll(user.id);
-    // The change stands either way; the notice is only logged when it fails.
+
     await this.mails
       .send(
         EmailChangedMail,
@@ -297,6 +317,7 @@ export class AuthService {
       .catch((error: unknown) => {
         this.logger.error('Could not queue the email changed notice', error);
       });
+
     return this.issue(user.id, changed.tokenVersion);
   }
 

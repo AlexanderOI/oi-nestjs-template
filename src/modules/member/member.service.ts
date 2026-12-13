@@ -20,7 +20,6 @@ import {
 } from '#/modules/role/utils/escalation';
 import { RoleRepository } from '#/modules/role/role.repository';
 
-/** The caller in its active company. */
 export interface MemberCaller extends Grantor {
   id: string;
   companyId: string;
@@ -33,6 +32,7 @@ const conflict = (message: string, code: string) =>
 
 function assertNotSelf(caller: MemberCaller, userId: string) {
   if (caller.id !== userId) return;
+
   throw new ForbiddenException({
     statusCode: 403,
     error: 'Forbidden',
@@ -59,6 +59,7 @@ export class MemberService {
   async findOne(companyId: string, userId: string): Promise<Member> {
     const member = await this.members.findOne(companyId, userId);
     if (!member) throw notFound();
+
     return member;
   }
 
@@ -79,8 +80,6 @@ export class MemberService {
     );
   }
 
-  // Queueing the email happens after the invitation commits; when it fails
-  // the request answers 500 and a retry replaces the invitation.
   invite(caller: MemberCaller, email: string, roleIds: string[]) {
     return this.invitations.invite(
       caller.companyId,
@@ -91,8 +90,6 @@ export class MemberService {
     );
   }
 
-  // Each role added or removed must be one the caller may assign; roles kept
-  // are not checked.
   async setRoles(
     caller: MemberCaller,
     userId: string,
@@ -100,10 +97,12 @@ export class MemberService {
   ): Promise<Member> {
     assertNotSelf(caller, userId);
     const { companyId } = caller;
+
     return this.db.transaction(async (tx) => {
       await this.roles.lockCompany(companyId, tx);
       const status = await this.members.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
+
       const current = await this.roles.memberRoleIds(companyId, userId, tx);
       const wanted = [...new Set(roleIds.map((id) => id.toLowerCase()))];
       const found = await this.roles.lockForGrant(
@@ -111,14 +110,18 @@ export class MemberService {
         [...new Set([...current, ...wanted])],
         tx,
       );
+
       if (!wanted.every((id) => found.some((role) => role.id === id))) {
         throw invalidRoles();
       }
+
       assertMayAssign(
         caller,
         found.filter((role) => current.includes(role.id) !== wanted.includes(role.id)),
       );
+
       const admin = found.find((role) => role.isSystem);
+
       if (
         status === 'active' &&
         admin &&
@@ -127,28 +130,34 @@ export class MemberService {
       ) {
         await this.assertAnotherAdmin(companyId, userId, tx);
       }
+
       await this.roles.replaceMemberRoles(companyId, userId, wanted, tx);
+
       return (await this.members.findOne(companyId, userId, tx))!;
     });
   }
 
-  // Only this membership: the account, its tokens and its other companies are
-  // untouched. Access ends at once because every request with X-Company-Id
-  // checks the membership.
+  // Only this membership: the account and its tokens are untouched, and access
+  // ends because every request with X-Company-Id checks the membership.
   async deactivate(caller: MemberCaller, userId: string): Promise<Member> {
     assertNotSelf(caller, userId);
     const { companyId } = caller;
+
     return this.db.transaction(async (tx) => {
       await this.roles.lockCompany(companyId, tx);
       const status = await this.members.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
+
       if (status === 'active') {
         const held = await this.heldRoles(caller, userId, tx);
+
         if (held.some((role) => role.isSystem)) {
           await this.assertAnotherAdmin(companyId, userId, tx);
         }
+
         await this.members.setStatus(companyId, userId, 'disabled', tx);
       }
+
       return (await this.members.findOne(companyId, userId, tx))!;
     });
   }
@@ -156,22 +165,25 @@ export class MemberService {
   async reactivate(caller: MemberCaller, userId: string): Promise<Member> {
     assertNotSelf(caller, userId);
     const { companyId } = caller;
+
     return this.db.transaction(async (tx) => {
       const status = await this.members.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
+
       if (status === 'disabled') {
         await this.heldRoles(caller, userId, tx);
         await this.members.setStatus(companyId, userId, 'active', tx);
       }
+
       return (await this.members.findOne(companyId, userId, tx))!;
     });
   }
 
-  // The link goes to the member's own email; the caller never sees it.
   async passwordReset(caller: MemberCaller, userId: string) {
     assertNotSelf(caller, userId);
     const member = await this.findOne(caller.companyId, userId);
     await this.heldRoles(caller, userId);
+
     this.auth.forgotPassword(member.email);
   }
 
@@ -187,7 +199,9 @@ export class MemberService {
       await this.roles.memberRoleIds(caller.companyId, userId, db),
       db,
     );
+
     assertMayAssign(caller, held);
+
     return held;
   }
 
@@ -199,6 +213,7 @@ export class MemberService {
     if ((await this.members.otherActiveAdmins(companyId, userId, tx)) > 0) {
       return;
     }
+
     throw conflict(
       'The company must keep at least one active Admin',
       'last_admin',

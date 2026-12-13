@@ -24,13 +24,10 @@ export interface Member {
   name: string;
   username: string;
   status: MemberStatus;
-  /** The system Admin role first, then by name. */
   roles: { id: string; name: string }[];
   isAdmin: boolean;
 }
 
-// An invited membership is not a member yet: it lives under /users/invitations,
-// the same as an invitation to an email without an account.
 export const MEMBER_STATUSES = ['active', 'disabled'] as const;
 export type MemberStatus = (typeof MEMBER_STATUSES)[number];
 
@@ -59,7 +56,6 @@ const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&');
 export class MemberRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  // Ordered by user id: `after` is the last id of the previous page.
   async page(companyId: string, { limit, after, q, status }: MemberFilter) {
     const pattern = q ? `%${escapeLike(q)}%` : undefined;
     const rows = await this.db
@@ -83,7 +79,9 @@ export class MemberRepository {
       )
       .orderBy(asc(memberships.userId))
       .limit(limit + 1);
+
     const page = rows.slice(0, limit);
+
     return {
       items: await this.withRoles(companyId, page, this.db),
       nextCursor: rows.length > limit ? rows[limit - 1].userId : null,
@@ -106,10 +104,10 @@ export class MemberRepository {
           isMember,
         ),
       );
+
     return (await this.withRoles(companyId, rows, db))[0] ?? null;
   }
 
-  /** Locks the membership until `tx` ends; null when there is none or it is invited. */
   async lockStatus(
     companyId: string,
     userId: string,
@@ -126,6 +124,7 @@ export class MemberRepository {
         ),
       )
       .for('no key update');
+
     return row?.status ?? null;
   }
 
@@ -146,7 +145,6 @@ export class MemberRepository {
       );
   }
 
-  /** Active members other than `userId` holding the company's system role. */
   async otherActiveAdmins(
     companyId: string,
     userId: string,
@@ -177,6 +175,7 @@ export class MemberRepository {
           eq(roles.isSystem, true),
         ),
       );
+
     return row.n;
   }
 
@@ -186,6 +185,7 @@ export class MemberRepository {
     db: Executor,
   ): Promise<Member[]> {
     if (rows.length === 0) return [];
+
     const held = await db
       .select({
         userId: membershipRoles.userId,
@@ -211,6 +211,7 @@ export class MemberRepository {
         ),
       )
       .orderBy(desc(roles.isSystem), sql`lower(${roles.name})`, asc(roles.id));
+
     return rows.map((row) => {
       const mine = held.filter((role) => role.userId === row.userId);
       return {

@@ -5,7 +5,6 @@ export interface EmailChangedData {
   newEmail: string;
 }
 
-// No link or token: it goes to an address that no longer controls the account.
 @Injectable()
 export class EmailChangedMail implements Mailable<EmailChangedData> {
   render({ newEmail }: EmailChangedData) {

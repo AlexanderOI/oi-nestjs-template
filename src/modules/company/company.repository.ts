@@ -30,7 +30,7 @@ export interface Company {
 export class CompanyRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  /** Null when the slug is taken; never aborts `tx`. */
+  // ON CONFLICT DO NOTHING: null when the slug is taken, without aborting `tx`.
   async insertIfSlugFree(
     data: { name: string; slug: string; createdBy: string },
     tx: Transaction,
@@ -40,17 +40,18 @@ export class CompanyRepository {
       .values(data)
       .onConflictDoNothing({ target: companies.slug })
       .returning(columns);
+
     return company ?? null;
   }
 
-  /** Slugs in use that could collide with the base or its `-n` suffixes. */
+  // A prefix match: nextFreeSlug() shortens the base to fit its `-n` suffix.
   async slugsLike(base: string, db: Executor = this.db): Promise<Set<string>> {
-    // nextFreeSlug() shortens the base to fit the suffix: match on a prefix.
     const prefix = base.slice(0, 40);
     const rows = await db
       .select({ slug: companies.slug })
       .from(companies)
       .where(sql`starts_with(${companies.slug}, ${prefix})`);
+
     return new Set(rows.map((row) => row.slug));
   }
 
@@ -59,6 +60,7 @@ export class CompanyRepository {
       .select({ n: count() })
       .from(companies)
       .where(eq(companies.createdBy, userId));
+
     return row.n;
   }
 
@@ -67,10 +69,10 @@ export class CompanyRepository {
       .select(columns)
       .from(companies)
       .where(eq(companies.id, id));
+
     return company ?? null;
   }
 
-  // Ordered by id: `after` is the last id of the previous page.
   async page(limit: number, after?: string) {
     const rows = await this.db
       .select(columns)
@@ -78,13 +80,13 @@ export class CompanyRepository {
       .where(after ? gt(companies.id, after) : undefined)
       .orderBy(asc(companies.id))
       .limit(limit + 1);
+
     return {
       items: rows.slice(0, limit),
       nextCursor: rows.length > limit ? rows[limit - 1].id : null,
     };
   }
 
-  /** @throws SlugTakenError when the new slug is taken. */
   async update(
     id: string,
     changes: { name?: string; slug?: string },
@@ -92,12 +94,14 @@ export class CompanyRepository {
     if (changes.name === undefined && changes.slug === undefined) {
       return this.findById(id);
     }
+
     try {
       const [company] = await this.db
         .update(companies)
         .set(changes)
         .where(eq(companies.id, id))
         .returning(columns);
+
       return company ?? null;
     } catch (error) {
       if (isUniqueViolation(error)) throw new SlugTakenError({ cause: error });
@@ -111,6 +115,7 @@ export class CompanyRepository {
       .set({ active })
       .where(eq(companies.id, id))
       .returning(columns);
+
     return company ?? null;
   }
 
@@ -128,6 +133,7 @@ export class CompanyRepository {
           eq(memberships.userId, userId),
         ),
       );
+
     return row?.status ?? null;
   }
 
@@ -143,7 +149,6 @@ export class CompanyRepository {
     await tx.insert(memberships).values(data).onConflictDoNothing();
   }
 
-  // Only an invited membership: an active or disabled one stays.
   async removeInvitedMembership(
     companyId: string,
     userId: string,
@@ -160,8 +165,6 @@ export class CompanyRepository {
       );
   }
 
-  // Every company: an account whose email changed is no longer the one its
-  // invitations were sent to.
   async removeInvitedMemberships(userId: string, tx: Transaction) {
     await tx
       .delete(memberships)
@@ -170,8 +173,8 @@ export class CompanyRepository {
       );
   }
 
-  // An invited membership becomes active; an active one stays; a disabled
-  // one is not reactivated by an invitation. True when it ends up active.
+  // Only an invited membership turns active: a disabled one is not reactivated
+  // by an invitation. True when it ends up active.
   async activateMembership(
     companyId: string,
     userId: string,
@@ -186,6 +189,7 @@ export class CompanyRepository {
         set: { status: 'active' },
         setWhere: eq(memberships.status, 'invited'),
       });
+
     return (await this.membershipStatus(companyId, userId, tx)) === 'active';
   }
 }

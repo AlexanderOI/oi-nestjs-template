@@ -51,6 +51,7 @@ export function assertMayAssign(
     ) {
       throw permissionEscalation();
     }
+
     assertHolds(caller, role.permissions);
   }
 }

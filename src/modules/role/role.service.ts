@@ -15,7 +15,6 @@ import {
   RoleRepository,
 } from '#/modules/role/role.repository';
 
-/** The caller in its active company. */
 export interface RoleCaller {
   companyId: string;
   permissions: readonly CompanyPermission[];
@@ -58,6 +57,7 @@ export class RoleService {
   async findOne(companyId: string, roleId: string): Promise<Role> {
     const role = await this.roles.findById(companyId, roleId);
     if (!role) throw notFound();
+
     return role;
   }
 
@@ -67,17 +67,21 @@ export class RoleService {
   ): Promise<Role> {
     assertHolds(caller, data.permissions);
     const { companyId } = caller;
+
     return this.db
       .transaction(async (tx) => {
         await this.roles.lockCompany(companyId, tx);
+
         if (await this.roles.nameTaken(companyId, data.name, null, tx)) {
           throw nameTaken();
         }
+
         const roleId = await this.roles.create(
           companyId,
           { ...data, description: data.description ?? '' },
           tx,
         );
+
         return (await this.roles.findById(companyId, roleId, tx))!;
       })
       .catch(mapNameTaken);
@@ -91,23 +95,29 @@ export class RoleService {
     changes: RoleChanges,
   ): Promise<Role> {
     const { companyId } = caller;
+
     return this.db
       .transaction(async (tx) => {
         if (changes.name !== undefined) {
           await this.roles.lockCompany(companyId, tx);
         }
+
         const role = await this.roles.lockForUpdate(companyId, roleId, tx);
         if (!role) throw notFound();
         if (role.isSystem) throw readonly();
+
         assertHolds(caller, role.permissions);
         if (changes.permissions) assertHolds(caller, changes.permissions);
+
         if (
           changes.name !== undefined &&
           (await this.roles.nameTaken(companyId, changes.name, roleId, tx))
         ) {
           throw nameTaken();
         }
+
         await this.roles.update(companyId, roleId, changes, tx);
+
         return (await this.roles.findById(companyId, roleId, tx))!;
       })
       .catch(mapNameTaken);
@@ -119,7 +129,9 @@ export class RoleService {
       const role = await this.roles.lockForUpdate(companyId, roleId, tx);
       if (!role) throw notFound();
       if (role.isSystem) throw readonly();
+
       assertHolds(caller, role.permissions);
+
       await this.roles.delete(companyId, roleId, tx);
     });
   }

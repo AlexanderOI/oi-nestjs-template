@@ -43,9 +43,7 @@ export interface Role {
   name: string;
   description: string;
   isSystem: boolean;
-  /** Catalog order; a system role holds the whole company catalog. */
   permissions: CompanyPermission[];
-  /** Members holding it, whatever their membership status. */
   memberCount: number;
 }
 
@@ -61,7 +59,9 @@ function effectivePermissions(
   stored: Iterable<string | null>,
 ): CompanyPermission[] {
   if (isSystem) return ALL_COMPANY_PERMISSIONS;
+
   const granted = new Set(stored);
+
   return ALL_COMPANY_PERMISSIONS.filter((p) => granted.has(p));
 }
 
@@ -128,6 +128,7 @@ export class RoleRepository {
     const found = new Map<string, string>();
     const granted = new Set<string>();
     let system = false;
+
     for (const row of rows) {
       if (row.roleId === null || row.roleName === null) continue;
       found.set(row.roleId, row.roleName);
@@ -143,7 +144,6 @@ export class RoleRepository {
     };
   }
 
-  // System role first, then by name.
   async list(
     companyId: string,
     roleId?: string,
@@ -171,14 +171,18 @@ export class RoleRepository {
       .orderBy(desc(roles.isSystem), sql`lower(${roles.name})`, asc(roles.id));
 
     const found = new Map<string, { role: Role; stored: string[] }>();
+
     for (const { permission, ...role } of rows) {
       let entry = found.get(role.id);
+
       if (!entry) {
         entry = { role: { ...role, permissions: [] }, stored: [] };
         found.set(role.id, entry);
       }
+
       if (permission !== null) entry.stored.push(permission);
     }
+
     return [...found.values()].map(({ role, stored }) => ({
       ...role,
       permissions: effectivePermissions(role.isSystem, stored),
@@ -222,10 +226,10 @@ export class RoleRepository {
         ),
       )
       .limit(1);
+
     return row !== undefined;
   }
 
-  /** Locks the role until `tx` ends; null when it is not in the company. */
   async lockForUpdate(
     companyId: string,
     roleId: string,
@@ -237,10 +241,12 @@ export class RoleRepository {
       .where(and(eq(roles.companyId, companyId), eq(roles.id, roleId)))
       .for('update');
     if (!role) return null;
+
     const stored = await tx
       .select({ permission: rolePermissions.permission })
       .from(rolePermissions)
       .where(eq(rolePermissions.roleId, roleId));
+
     return {
       isSystem: role.isSystem,
       permissions: effectivePermissions(
@@ -261,7 +267,9 @@ export class RoleRepository {
       .values({ companyId, name: data.name, description: data.description })
       .returning({ id: roles.id })
       .catch(nameTaken);
+
     await this.setPermissions(role.id, data.permissions, tx);
+
     return role.id;
   }
 
@@ -279,6 +287,7 @@ export class RoleRepository {
         .where(and(eq(roles.companyId, companyId), eq(roles.id, roleId)))
         .catch(nameTaken);
     }
+
     if (permissions !== undefined) {
       await tx
         .delete(rolePermissions)
@@ -291,6 +300,7 @@ export class RoleRepository {
               .where(and(eq(roles.companyId, companyId), eq(roles.id, roleId))),
           ),
         );
+
       await this.setPermissions(roleId, permissions, tx);
     }
   }
@@ -308,6 +318,7 @@ export class RoleRepository {
     tx: Transaction,
   ) {
     if (permissions.length === 0) return;
+
     await tx
       .insert(rolePermissions)
       .values(permissions.map((permission) => ({ roleId, permission })));
@@ -323,6 +334,7 @@ export class RoleRepository {
         isSystem: true,
       })
       .returning({ id: roles.id });
+
     return role.id;
   }
 
@@ -337,6 +349,7 @@ export class RoleRepository {
     db: Executor = this.db,
   ): Promise<GrantableRole[]> {
     if (roleIds.length === 0) return [];
+
     const found = await db
       .select({ id: roles.id, isSystem: roles.isSystem })
       .from(roles)
@@ -344,6 +357,7 @@ export class RoleRepository {
       .orderBy(asc(roles.id))
       .for('share');
     if (found.length === 0) return [];
+
     const stored = await db
       .select({
         roleId: rolePermissions.roleId,
@@ -356,6 +370,7 @@ export class RoleRepository {
           found.map((role) => role.id),
         ),
       );
+
     return found.map((role) => ({
       ...role,
       permissions: effectivePermissions(
@@ -379,6 +394,7 @@ export class RoleRepository {
           eq(membershipRoles.userId, userId),
         ),
       );
+
     return rows.map((row) => row.roleId);
   }
 
@@ -400,16 +416,17 @@ export class RoleRepository {
             : undefined,
         ),
       );
+
     await this.grant(companyId, userId, roleIds, tx);
   }
 
-  /** The roles among `roleIds` still in the company: the Admin role first, then by name. */
   async names(
     companyId: string,
     roleIds: string[],
     db: Executor = this.db,
   ): Promise<{ id: string; name: string }[]> {
     if (roleIds.length === 0) return [];
+
     return db
       .select({ id: roles.id, name: roles.name })
       .from(roles)
@@ -425,6 +442,7 @@ export class RoleRepository {
     tx: Transaction,
   ) {
     if (roleIds.length === 0) return;
+
     await tx
       .insert(membershipRoles)
       .select(
@@ -442,7 +460,6 @@ export class RoleRepository {
       .onConflictDoNothing();
   }
 
-  // The caller's active memberships in active companies.
   async memberCompanies(userId: string): Promise<MemberCompany[]> {
     const rows = await this.db
       .select({
@@ -478,8 +495,10 @@ export class RoleRepository {
       .orderBy(asc(companies.name), asc(companies.slug), asc(roles.name));
 
     const found = new Map<string, MemberCompany>();
+
     for (const row of rows) {
       let company = found.get(row.id);
+
       if (!company) {
         company = {
           id: row.id,
@@ -490,9 +509,11 @@ export class RoleRepository {
         };
         found.set(row.id, company);
       }
+
       if (row.roleName !== null) company.roles.push(row.roleName);
       if (row.isSystem) company.isAdmin = true;
     }
+
     return [...found.values()];
   }
 }

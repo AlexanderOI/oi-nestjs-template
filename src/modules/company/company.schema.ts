@@ -18,7 +18,6 @@ export const companies = pgTable(
     name: text().notNull(),
     slug: text().notNull().unique(),
     active: boolean().notNull().default(true),
-    // Counts towards MAX_COMPANIES_PER_USER; null once that user is deleted.
     createdBy: uuid('created_by').references(() => users.id, {
       onDelete: 'set null',
     }),

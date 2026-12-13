@@ -86,20 +86,14 @@ export class InvitationService {
     config: ConfigService<EnvironmentVariables, true>,
   ) {
     templates.register(INVITATION_TEMPLATE, InvitationMail);
+
     const appUrl = config.get('APP_URL', { infer: true }).replace(/\/$/, '');
     this.acceptUrl = `${appUrl}/accept-invitation`;
   }
 
-  /**
-   * Invites `email` to the company with `roleIds` (granted on acceptance),
-   * replacing a pending invitation of the same email, and queues the email.
-   * Throws 400 `invalid_roles` for roles outside the company, 404 for an
-   * unknown company, 409 `already_member` for an active member or
-   * `member_disabled` for a disabled one, and rejects when the email cannot
-   * be queued. With `grantor`, it must be able to assign every role given and
-   * every role the replaced invitation had and this one drops (403
-   * `permission_escalation`).
-   */
+  // Replaces the pending invitation of the same email, then queues the email
+  // (rejects when it cannot be queued). With `grantor`, it must be able to
+  // assign the roles given and those the replaced invitation drops.
   async invite(
     companyId: string,
     email: string,
@@ -109,24 +103,28 @@ export class InvitationService {
   ) {
     const company = await this.companies.findById(companyId);
     if (!company) throw new NotFoundException('Company not found');
+
     const wanted = [...new Set(roleIds.map((id) => id.toLowerCase()))];
     const normalized = email.trim().toLowerCase();
+
     const created = await this.db.transaction(async (tx) => {
-      // Invitations of the company queue here, so the pending roles read
-      // below are the ones this invitation replaces.
       await this.roles.lockCompany(companyId, tx);
       const pending =
         (await this.invitations.pendingRoleIds(companyId, normalized, tx)) ??
         [];
+
       const found = await this.roles.lockForGrant(
         companyId,
         [...new Set([...wanted, ...pending])],
         tx,
       );
+
       if (!wanted.every((id) => found.some((role) => role.id === id))) {
         throw invalidRoles();
       }
+
       if (grantor) assertMayAssign(grantor, found);
+
       return this.create(
         {
           companyId,
@@ -138,14 +136,13 @@ export class InvitationService {
         tx,
       );
     });
+
     await this.send(created);
+
     return { email: created.email, expiresAt: created.expiresAt };
   }
 
-  /**
-   * The invitation in the caller's transaction; queue its email with `send()`
-   * once that commits. An existing account gets an `invited` membership.
-   */
+  // In the caller's transaction: queue its email with `send()` once it commits.
   async create(
     {
       companyId,
@@ -164,12 +161,14 @@ export class InvitationService {
   ): Promise<CreatedInvitation> {
     const normalized = email.trim().toLowerCase();
     const userId = await this.users.findIdByEmail(normalized, tx);
+
     if (userId) {
       const status = await this.companies.membershipStatus(
         companyId,
         userId,
         tx,
       );
+
       if (status === 'disabled') {
         throw new ConflictException({
           statusCode: 409,
@@ -178,6 +177,7 @@ export class InvitationService {
           code: 'member_disabled',
         });
       }
+
       if (status === 'active') {
         throw new ConflictException({
           statusCode: 409,
@@ -186,11 +186,13 @@ export class InvitationService {
           code: 'already_member',
         });
       }
+
       await this.companies.addMembership(
         { companyId, userId, status: 'invited', invitedBy },
         tx,
       );
     }
+
     const token = randomBytes(32).toString('base64url');
     const { expiresAt } = await this.invitations.replacePending(
       {
@@ -203,22 +205,23 @@ export class InvitationService {
       },
       tx,
     );
+
     return { token, email: normalized, companyName, expiresAt };
   }
 
-  /**
-   * Pending, not expired invitations of the company, by id. The same fields
-   * whether or not the email has an account; only roles still in the company.
-   */
+  // The same fields whether or not the email has an account; only roles still
+  // in the company.
   async page(companyId: string, limit: number, after?: string) {
     const { items, nextCursor } = await this.invitations.page(
       companyId,
       limit,
       after,
     );
+
     const roles = await this.roles.names(companyId, [
       ...new Set(items.flatMap((item) => item.roleIds)),
     ]);
+
     return {
       items: items.map((item) => ({
         invitationId: item.id,
@@ -235,42 +238,37 @@ export class InvitationService {
     };
   }
 
-  /**
-   * Deletes a pending, not expired invitation of the company and the
-   * `invited` membership of its email, if any (never an active or disabled
-   * one). Cancelling drops its roles, so `grantor` must be able to assign each
-   * one still in the company (403 `permission_escalation`). 404 otherwise,
-   * whatever the reason.
-   */
+  // Locks company, invitation, then roles, as invite() does. Cancelling drops
+  // its roles, so `grantor` must be able to assign them; 404 whatever the
+  // reason. Only an `invited` membership of its email is deleted.
   async cancel(companyId: string, invitationId: string, grantor: Grantor) {
     await this.db.transaction(async (tx) => {
-      // Same order as invite(): company, invitation, roles.
       await this.roles.lockCompany(companyId, tx);
       const invitation = await this.invitations.lockPending(
         companyId,
         invitationId,
         tx,
       );
+
       if (!invitation) throw invitationNotFound();
+
       assertMayAssign(
         grantor,
         await this.roles.lockForGrant(companyId, invitation.roleIds, tx),
       );
+
       await this.invitations.delete(companyId, invitationId, tx);
       const userId = await this.users.findIdByEmail(invitation.email, tx);
+
       if (userId) {
         await this.companies.removeInvitedMembership(companyId, userId, tx);
       }
     });
   }
 
-  /**
-   * A new link for a pending invitation of the company, expired or not, with
-   * its roles still in the company; the previous link stops working.
-   * `grantor` must be able to assign each of them (403
-   * `permission_escalation`); 404 for an unknown or accepted id, or one of
-   * another company. Rejects when the email cannot be queued.
-   */
+  // A new link for a pending invitation, expired or not; the previous link
+  // stops working. `grantor` must be able to assign its roles still in the
+  // company. Rejects when the email cannot be queued.
   async resend(
     companyId: string,
     invitationId: string,
@@ -279,6 +277,7 @@ export class InvitationService {
   ) {
     const company = await this.companies.findById(companyId);
     if (!company) throw invitationNotFound();
+
     const created = await this.db.transaction(async (tx) => {
       await this.roles.lockCompany(companyId, tx);
       const invitation = await this.invitations.lockPending(
@@ -287,13 +286,17 @@ export class InvitationService {
         tx,
         { expired: true },
       );
+
       if (!invitation) throw invitationNotFound();
+
       const found = await this.roles.lockForGrant(
         companyId,
         invitation.roleIds,
         tx,
       );
+
       assertMayAssign(grantor, found);
+
       return this.create(
         {
           companyId,
@@ -305,15 +308,14 @@ export class InvitationService {
         tx,
       );
     });
+
     await this.send(created);
+
     return { email: created.email, expiresAt: created.expiresAt };
   }
 
-  /**
-   * In the caller's transaction, after the account's email changed: its
-   * `invited` memberships go, while their invitations stay pending to the
-   * address they were sent to.
-   */
+  // After the account's email changed: its invitations stay pending to the
+  // address they were sent to.
   dropInvitedMemberships(userId: string, tx: Transaction) {
     return this.companies.removeInvitedMemberships(userId, tx);
   }
@@ -321,6 +323,7 @@ export class InvitationService {
   // Rejects when the email cannot be queued (Redis down past the timeout).
   async send({ token, email, companyName }: CreatedInvitation) {
     const url = `${this.acceptUrl}?token=${encodeURIComponent(token)}`;
+
     await this.mails.send(
       InvitationMail,
       { to: email, data: { url, companyName } },
@@ -336,9 +339,11 @@ export class InvitationService {
     if (!invitation) throw invalidInvitation();
 
     const userId = await this.users.findIdByEmail(invitation.email);
+
     if (userId) {
       return this.acceptAsMember(invitation, tokenHash, userId, caller);
     }
+
     return this.acceptWithNewAccount(invitation, tokenHash, body);
   }
 
@@ -357,21 +362,28 @@ export class InvitationService {
         code: 'invitation_email_mismatch',
       });
     }
+
     await this.db.transaction(async (tx) => {
       const claimed = await this.invitations.claim(
         invitation.companyId,
         tokenHash,
         tx,
       );
+
       if (!claimed) {
         throw invalidInvitation();
       }
+
       await this.join(invitation, userId, tx);
     });
+
     const owner = await this.users.findTokenOwner(userId);
+
     return this.issue(invitation.companyId, userId, owner?.tokenVersion ?? 0);
   }
 
+  // A derived username lost to a concurrent sign-up is retried with the next
+  // suffix; each attempt is its own transaction.
   private async acceptWithNewAccount(
     invitation: PendingInvitation,
     tokenHash: string,
@@ -385,15 +397,15 @@ export class InvitationService {
         code: 'password_required',
       });
     }
+
     const passwordHash = await this.passwordHasher.hash(password);
     const base = username ?? usernameFromEmail(invitation.email);
 
-    // A derived username lost to a concurrent sign-up is retried with the
-    // next suffix; each attempt is its own transaction.
     for (let attempt = 0; attempt < USERNAME_ATTEMPTS; attempt++) {
       const candidate = username
         ? username
         : nextFreeUsername(base, await this.users.usernamesStartingWith(base));
+
       try {
         const created = await this.db.transaction(async (tx) => {
           const claimed = await this.invitations.claim(
@@ -401,9 +413,11 @@ export class InvitationService {
             tokenHash,
             tx,
           );
+
           if (!claimed) {
             throw invalidInvitation();
           }
+
           const user = await this.users.createIfAbsent(
             {
               email: invitation.email,
@@ -414,15 +428,19 @@ export class InvitationService {
             },
             tx,
           );
+
           if (!user) {
             if (await this.users.findIdByEmail(invitation.email, tx)) {
               throw signInRequired();
             }
             throw new UsernameCollision();
           }
+
           await this.join(invitation, user.user.id, tx);
+
           return user;
         });
+
         return this.issue(
           invitation.companyId,
           created.user.id,
@@ -430,6 +448,7 @@ export class InvitationService {
         );
       } catch (error) {
         if (!(error instanceof UsernameCollision)) throw error;
+
         if (username) {
           throw new ConflictException({
             statusCode: 409,
@@ -440,22 +459,25 @@ export class InvitationService {
         }
       }
     }
+
     throw new Error('Could not find a free username');
   }
 
+  // A membership disabled since the invitation stays disabled.
   private async join(
     invitation: PendingInvitation,
     userId: string,
     tx: Transaction,
   ) {
-    // A membership disabled since the invitation stays disabled.
     const active = await this.companies.activateMembership(
       invitation.companyId,
       userId,
       invitation.invitedBy,
       tx,
     );
+
     if (!active) throw invalidInvitation();
+
     await this.roles.grant(
       invitation.companyId,
       userId,
@@ -469,6 +491,7 @@ export class InvitationService {
       method: 'invitation',
       claims: { ver: tokenVersion },
     });
+
     return { companyId, ...tokens };
   }
 }

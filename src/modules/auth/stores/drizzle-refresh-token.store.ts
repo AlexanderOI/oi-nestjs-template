@@ -26,9 +26,9 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
       .select()
       .from(refreshTokens)
       .where(eq(refreshTokens.id, id));
+
     if (!row) return undefined;
 
-    // The store contract wants optional fields absent, not null.
     const { usedAt, claims, ...record } = row;
     return {
       ...record,
@@ -43,10 +43,10 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
       usedAt: record.usedAt ?? null,
       claims: record.claims ?? null,
     });
+
     await this.sweep(record.createdAt);
   }
 
-  // Single conditional write, so concurrent calls can't both succeed.
   async markRefreshTokenUsed(id: string, at: Date): Promise<boolean> {
     const updated = await this.db
       .update(refreshTokens)
@@ -68,6 +68,7 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
       .select({ familyId: revokedRefreshTokenFamilies.familyId })
       .from(revokedRefreshTokenFamilies)
       .where(eq(revokedRefreshTokenFamilies.familyId, familyId));
+
     return row !== undefined;
   }
 
@@ -88,13 +89,14 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
       .delete(refreshTokens)
       .where(lte(refreshTokens.familyExpiresAt, now))
       .returning({ familyId: refreshTokens.familyId });
+
     if (expired.length === 0) return;
 
     const familyIds = [...new Set(expired.map((row) => row.familyId))];
+
     await this.db.delete(revokedRefreshTokenFamilies).where(
       and(
         inArray(revokedRefreshTokenFamilies.familyId, familyIds),
-        // A family with tokens left keeps its revocation.
         notInArray(
           revokedRefreshTokenFamilies.familyId,
           this.db

@@ -1,6 +1,3 @@
-// Platform permissions belong to the platform admin and need no company;
-// company permissions come from the member's roles in the request's company
-// (X-Company-Id).
 export const PLATFORM_PERMISSIONS = {
   companies: ['view', 'edit', 'deactivate'],
 } as const;
@@ -20,8 +17,6 @@ export type CompanyPermission = Flatten<typeof COMPANY_PERMISSIONS>;
 export type Permission = PlatformPermission | CompanyPermission;
 export type CompanyModule = keyof typeof COMPANY_PERMISSIONS;
 
-// Shown by GET /permissions. Typed by the catalog: a new company permission
-// does not compile without its label.
 export const COMPANY_MODULE_LABELS: Record<CompanyModule, string> = {
   company: 'Company',
   users: 'Users',
