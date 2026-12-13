@@ -8,6 +8,7 @@ import { MailModule } from '#/platform/mail/mail.module';
 import { QueueModule } from '#/platform/queue/queue.module';
 import { AuthModule } from '#/modules/auth/auth.module';
 import { CompanyModule } from '#/modules/company/company.module';
+import { InvitationModule } from '#/modules/invitation/invitation.module';
 import { MemberModule } from '#/modules/member/member.module';
 import { RoleModule } from '#/modules/role/role.module';
 import { AccessControlModule } from '#/modules/authorization/access-control.module';
@@ -23,6 +24,7 @@ import { AllExceptionsFilter } from '#/platform/errors/all-exceptions.filter';
     QueueModule,
     AuthModule,
     CompanyModule,
+    InvitationModule,
     RoleModule,
     MemberModule,
     AccessControlModule, // after AuthModule: permissions need the user

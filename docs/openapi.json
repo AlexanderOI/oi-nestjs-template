@@ -2508,7 +2508,7 @@
     "/invitations/accept": {
       "post": {
         "description": "The bearer token is optional. When the invited email has no account, `password` is required: the account is created with the email verified, joins the company and gets a token pair (no personal company). When it has one, the caller must be signed in as that email: the membership is activated and the password is not changed. Links are single use and expire in 72 h; a newer invitation to the same email replaces the older.",
-        "operationId": "InvitationController_accept",
+        "operationId": "CompanyController_acceptInvitation",
         "parameters": [],
         "requestBody": {
           "content": {
@@ -2589,14 +2589,14 @@
         ],
         "summary": "Accept an invitation with the token from its link",
         "tags": [
-          "invitations"
+          "companies"
         ]
       }
     },
     "/me/companies": {
       "get": {
         "description": "Active memberships in active companies, with your role names; needs no X-Company-Id. Pick one and send its id as X-Company-Id.",
-        "operationId": "MyCompaniesController_list",
+        "operationId": "CompanyController_mine",
         "parameters": [],
         "responses": {
           "200": {

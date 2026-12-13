@@ -3,5 +3,6 @@
 // outside the app, where `#/` resolves to dist/.
 export * from './modules/auth/auth.schema.js';
 export * from './modules/company/company.schema.js';
+export * from './modules/invitation/invitation.schema.js';
 export * from './modules/role/role.schema.js';
 export * from './modules/user/user.schema.js';

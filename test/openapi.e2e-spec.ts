@@ -243,17 +243,15 @@ describe('OpenAPI document (e2e)', () => {
         ? 'auth'
         : key === 'get /docs-json'
           ? 'docs'
-          : / \/(me\/)?companies/.test(key)
+          : / \/((me\/)?companies|invitations)/.test(key)
             ? 'companies'
-            : key.includes(' /invitations/')
-              ? 'invitations'
-              : / \/roles/.test(key)
-                ? 'roles'
-                : key.endsWith(' /permissions')
-                  ? 'permissions'
-                  : / \/users/.test(key)
-                    ? 'users'
-                    : 'health';
+            : / \/roles/.test(key)
+              ? 'roles'
+              : key.endsWith(' /permissions')
+                ? 'permissions'
+                : / \/users/.test(key)
+                  ? 'users'
+                  : 'health';
       expect({ key, tags }).toEqual({ key, tags: [tag] });
       expect(summary, key).toMatch(/\S/);
     }

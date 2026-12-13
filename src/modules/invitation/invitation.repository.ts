@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, asc, eq, exists, gt, isNull, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
-import { companies, invitations } from '#/modules/company/company.schema';
+import { companies } from '#/modules/company/company.schema';
+import { invitations } from '#/modules/invitation/invitation.schema';
 import { users } from '#/modules/user/user.schema';
 
 export interface PendingInvitation {

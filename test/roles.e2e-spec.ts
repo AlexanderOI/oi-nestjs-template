@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import type request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { ALL_COMPANY_PERMISSIONS } from '#/modules/authorization/permissions';
-import { InvitationService } from '#/modules/company/invitation.service';
+import { InvitationService } from '#/modules/invitation/invitation.service';
 import { membershipRoles, rolePermissions, roles } from '#/schema';
 import {
   e2eHelpers,

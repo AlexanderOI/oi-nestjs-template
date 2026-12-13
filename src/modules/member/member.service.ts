@@ -7,7 +7,7 @@ import {
 import { InjectDrizzle } from '@nestjs/drizzle';
 import type { Database, Executor, Transaction } from '#/database';
 import { AuthService } from '#/modules/auth/auth.service';
-import { InvitationService } from '#/modules/company/invitation.service';
+import { InvitationService } from '#/modules/invitation/invitation.service';
 import {
   type Member,
   type MemberFilter,

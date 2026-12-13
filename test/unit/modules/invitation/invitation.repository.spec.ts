@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { relations } from '#/database';
-import { InvitationRepository } from '#/modules/company/invitation.repository';
+import { InvitationRepository } from '#/modules/invitation/invitation.repository';
 import { companies, invitations } from '#/schema';
 
 // companies S9: a write on company-owned rows names the company, so a token

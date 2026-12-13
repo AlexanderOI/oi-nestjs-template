@@ -14,12 +14,12 @@ import type { Database, Transaction } from '#/database';
 import { linkMailJobId } from '#/modules/auth/mails/mail-job-id';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { CompanyRepository } from '#/modules/company/company.repository';
-import type { AcceptInvitationDto } from '#/modules/company/dto/accept-invitation.dto';
+import type { AcceptInvitationDto } from '#/modules/invitation/dto/accept-invitation.dto';
 import {
   InvitationRepository,
   type PendingInvitation,
-} from '#/modules/company/invitation.repository';
-import { InvitationMail } from '#/modules/company/mails/invitation.mail';
+} from '#/modules/invitation/invitation.repository';
+import { InvitationMail } from '#/modules/invitation/mails/invitation.mail';
 import {
   assertMayAssign,
   type Grantor,

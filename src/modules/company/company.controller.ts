@@ -10,7 +10,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { CurrentUser } from '@nestjs/authentication';
+import { Authenticate, CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
   ApiBearerAuth,
@@ -19,6 +19,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { RequirePermission } from '#/modules/authorization/require-permission.decorator';
 import { CompanyService } from '#/modules/company/company.service';
@@ -26,9 +27,13 @@ import {
   CompanyPageResponseDto,
   CompanyResponseDto,
 } from '#/modules/company/dto/company-response.dto';
+import { AcceptInvitationDto } from '#/modules/invitation/dto/accept-invitation.dto';
+import { AcceptInvitationResponseDto } from '#/modules/invitation/dto/accept-invitation-response.dto';
 import { CreateCompanyDto } from '#/modules/company/dto/create-company.dto';
 import { ListCompaniesQueryDto } from '#/modules/company/dto/list-companies-query.dto';
+import { MyCompanyResponseDto } from '#/modules/company/dto/my-company-response.dto';
 import { UpdateCompanyDto } from '#/modules/company/dto/update-company.dto';
+import { InvitationService } from '#/modules/invitation/invitation.service';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
 
 const NO_TOKEN =
@@ -42,9 +47,12 @@ const BAD_ID = 'The id is not a UUID';
 @ApiBearerAuth()
 @ApiErrorResponse(401, NO_TOKEN)
 @ApiErrorResponse(429, GLOBAL_LIMIT)
-@Controller('companies')
+@Controller()
 export class CompanyController {
-  constructor(private readonly companies: CompanyService) {}
+  constructor(
+    private readonly companies: CompanyService,
+    private readonly invitations: InvitationService,
+  ) {}
 
   @ApiOperation({
     summary: 'Create a company',
@@ -59,7 +67,7 @@ export class CompanyController {
   )
   @ApiErrorResponse(409, 'The slug is taken (`code: slug_taken`)')
   @Can.Anyone()
-  @Post()
+  @Post('companies')
   create(
     @CurrentUser() user: AuthUser,
     @Body() body: CreateCompanyDto,
@@ -75,7 +83,7 @@ export class CompanyController {
   @ApiErrorResponse(400, 'Invalid `limit` or `after`')
   @ApiErrorResponse(403, PLATFORM_ONLY)
   @RequirePermission('companies.view')
-  @Get()
+  @Get('companies')
   list(@Query() query: ListCompaniesQueryDto): Promise<CompanyPageResponseDto> {
     return this.companies.page(query.limit, query.after);
   }
@@ -86,7 +94,7 @@ export class CompanyController {
   @ApiErrorResponse(403, PLATFORM_ONLY)
   @ApiErrorResponse(404, 'No such company')
   @RequirePermission('companies.view')
-  @Get(':id')
+  @Get('companies/:id')
   findOne(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CompanyResponseDto> {
@@ -110,7 +118,7 @@ export class CompanyController {
   @ApiErrorResponse(404, 'No such company')
   @ApiErrorResponse(409, 'The slug is taken (`code: slug_taken`)')
   @RequirePermission('company.edit')
-  @Patch(':id')
+  @Patch('companies/:id')
   update(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -137,7 +145,7 @@ export class CompanyController {
   @ApiErrorResponse(403, PLATFORM_ONLY)
   @ApiErrorResponse(404, 'No such company')
   @RequirePermission('companies.deactivate')
-  @Post(':id/deactivate')
+  @Post('companies/:id/deactivate')
   @HttpCode(200)
   deactivate(
     @Param('id', ParseUUIDPipe) id: string,
@@ -151,11 +159,60 @@ export class CompanyController {
   @ApiErrorResponse(403, PLATFORM_ONLY)
   @ApiErrorResponse(404, 'No such company')
   @RequirePermission('companies.deactivate')
-  @Post(':id/reactivate')
+  @Post('companies/:id/reactivate')
   @HttpCode(200)
   reactivate(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CompanyResponseDto> {
     return this.companies.setActive(id, true);
+  }
+
+  @ApiOperation({
+    summary: 'The companies the caller can work in',
+    description:
+      'Active memberships in active companies, with your role names; needs no X-Company-Id. Pick one and send its id as X-Company-Id.',
+  })
+  @ApiOkResponse({ type: [MyCompanyResponseDto] })
+  @Can.Anyone()
+  @Get('me/companies')
+  mine(@CurrentUser() user: AuthUser): Promise<MyCompanyResponseDto[]> {
+    return this.companies.mine(user.id);
+  }
+
+  // One route for both cases: the link does not say whether the email has an
+  // account, so the client posts the token with whatever session it has.
+  @ApiOperation({
+    summary: 'Accept an invitation with the token from its link',
+    description:
+      'The bearer token is optional. When the invited email has no account, `password` is required: the account is created with the email verified, joins the company and gets a token pair (no personal company). When it has one, the caller must be signed in as that email: the membership is activated and the password is not changed. Links are single use and expire in 72 h; a newer invitation to the same email replaces the older.',
+  })
+  @ApiOkResponse({
+    description: 'Joined the company',
+    type: AcceptInvitationResponseDto,
+  })
+  @ApiErrorResponse(
+    400,
+    'Invalid body, an unknown, used, expired or replaced invitation (`code: invalid_invitation`), or no password for a new account (`code: password_required`)',
+  )
+  @ApiErrorResponse(
+    401,
+    'The email has an account: sign in as it first (`code: sign_in_required`); or an invalid bearer token',
+  )
+  @ApiErrorResponse(
+    403,
+    'Signed in as another email (`code: invitation_email_mismatch`)',
+  )
+  @ApiErrorResponse(409, 'The chosen username is taken (`code: username_taken`)')
+  @ApiErrorResponse(429, 'Too many requests: 10 per minute')
+  @Authenticate({ optional: true })
+  @Can.Anyone()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('invitations/accept')
+  @HttpCode(200)
+  acceptInvitation(
+    @CurrentUser() user: AuthUser | null,
+    @Body() body: AcceptInvitationDto,
+  ): Promise<AcceptInvitationResponseDto> {
+    return this.invitations.accept(body, user);
   }
 }

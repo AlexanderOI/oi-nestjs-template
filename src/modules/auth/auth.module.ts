@@ -16,6 +16,7 @@ import { UserPasswordResetHandler } from '#/modules/auth/handlers/password-reset
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { MailModule } from '#/platform/mail/mail.module';
 import { CompanyModule } from '#/modules/company/company.module';
+import { InvitationModule } from '#/modules/invitation/invitation.module';
 import { RoleModule } from '#/modules/role/role.module';
 import { UserModule } from '#/modules/user/user.module';
 
@@ -42,6 +43,7 @@ import { UserModule } from '#/modules/user/user.module';
     UserModule,
     RoleModule,
     CompanyModule,
+    InvitationModule,
   ],
   controllers: [AuthController],
   providers: [

@@ -19,7 +19,7 @@ import type { UpdateCompanyDto } from '#/modules/company/dto/update-company.dto'
 import {
   type CreatedInvitation,
   InvitationService,
-} from '#/modules/company/invitation.service';
+} from '#/modules/invitation/invitation.service';
 import { nextFreeSlug, slugify } from '#/modules/company/slug';
 import { RoleRepository } from '#/modules/role/role.repository';
 import { UserRepository } from '#/modules/user/user.repository';

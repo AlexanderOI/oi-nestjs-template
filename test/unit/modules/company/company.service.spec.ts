@@ -2,7 +2,7 @@ import type { ConfigService } from '@nestjs/config';
 import type { Database, Transaction } from '#/database';
 import type { CompanyRepository } from '#/modules/company/company.repository';
 import { CompanyService } from '#/modules/company/company.service';
-import type { InvitationService } from '#/modules/company/invitation.service';
+import type { InvitationService } from '#/modules/invitation/invitation.service';
 import type { RoleRepository } from '#/modules/role/role.repository';
 import type { UserRepository } from '#/modules/user/user.repository';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';

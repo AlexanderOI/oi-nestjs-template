@@ -27,7 +27,7 @@ import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { MailQueue } from '#/platform/mail/mail.queue';
 import { MailTemplates } from '#/platform/mail/mail-templates';
 import { CompanyService } from '#/modules/company/company.service';
-import { InvitationService } from '#/modules/company/invitation.service';
+import { InvitationService } from '#/modules/invitation/invitation.service';
 import { DuplicateUserError } from '#/modules/user/user.errors';
 import { UserRepository } from '#/modules/user/user.repository';
 
