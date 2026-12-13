@@ -30,7 +30,7 @@ import {
   GLOBAL_LIMIT,
   NO_COMPANY,
   NO_TOKEN,
-} from '#/modules/role/role-docs';
+} from '#/modules/role/utils/role-docs';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
 
 const BAD_ID = `The id is not a UUID, or ${NO_COMPANY}`;

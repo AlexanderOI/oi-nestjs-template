@@ -1,4 +1,4 @@
-// OpenAPI error descriptions shared by the roles and permissions routes.
+// OpenAPI error descriptions shared by the roles routes.
 export const NO_TOKEN =
   'Missing, invalid or expired access token (`code: missing_credentials` when there is none)';
 export const GLOBAL_LIMIT =

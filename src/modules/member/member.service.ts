@@ -17,7 +17,7 @@ import {
   assertMayAssign,
   type Grantor,
   invalidRoles,
-} from '#/modules/role/escalation';
+} from '#/modules/role/utils/escalation';
 import { RoleRepository } from '#/modules/role/role.repository';
 
 /** The caller in its active company. */

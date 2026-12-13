@@ -7,7 +7,7 @@ import {
 import { InjectDrizzle } from '@nestjs/drizzle';
 import type { Database } from '#/database';
 import type { CompanyPermission } from '#/modules/authorization/permissions';
-import { assertHolds } from '#/modules/role/escalation';
+import { assertHolds } from '#/modules/role/utils/escalation';
 import { RoleNameTakenError } from '#/modules/role/role.errors';
 import {
   type Role,

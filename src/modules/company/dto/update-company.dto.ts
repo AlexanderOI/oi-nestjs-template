@@ -8,7 +8,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { SLUG_MESSAGE } from '#/modules/company/dto/create-company.dto';
-import { SLUG_PATTERN } from '#/modules/company/slug';
+import { SLUG_PATTERN } from '#/modules/company/utils/slug';
 
 export class UpdateCompanyDto {
   @ApiProperty({ required: false })

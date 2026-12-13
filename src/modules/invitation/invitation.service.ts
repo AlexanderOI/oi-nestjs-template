@@ -24,7 +24,7 @@ import {
   assertMayAssign,
   type Grantor,
   invalidRoles,
-} from '#/modules/role/escalation';
+} from '#/modules/role/utils/escalation';
 import { RoleRepository } from '#/modules/role/role.repository';
 import { UserRepository } from '#/modules/user/user.repository';
 import {

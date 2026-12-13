@@ -2,7 +2,7 @@ import {
   nextFreeSlug,
   SLUG_PATTERN,
   slugify,
-} from '#/modules/company/slug';
+} from '#/modules/company/utils/slug';
 
 describe('slug', () => {
   it.each([

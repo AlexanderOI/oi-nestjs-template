@@ -20,7 +20,7 @@ import {
   type CreatedInvitation,
   InvitationService,
 } from '#/modules/invitation/invitation.service';
-import { nextFreeSlug, slugify } from '#/modules/company/slug';
+import { nextFreeSlug, slugify } from '#/modules/company/utils/slug';
 import { RoleRepository } from '#/modules/role/role.repository';
 import { UserRepository } from '#/modules/user/user.repository';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';

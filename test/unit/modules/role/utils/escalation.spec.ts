@@ -1,6 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { ALL_COMPANY_PERMISSIONS } from '#/modules/authorization/permissions';
-import { assertMayAssign } from '#/modules/role/escalation';
+import { assertMayAssign } from '#/modules/role/utils/escalation';
 
 // users-roles-crud S3: who may give or take a role.
 describe('assertMayAssign', () => {

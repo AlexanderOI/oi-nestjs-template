@@ -8,7 +8,7 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
-import { SLUG_PATTERN } from '#/modules/company/slug';
+import { SLUG_PATTERN } from '#/modules/company/utils/slug';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;

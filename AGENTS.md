@@ -53,10 +53,11 @@ src/
     auth/                  sign-up/in, JWT + refresh tokens, email verification, password reset; auth.schema.ts (token tables)
       dto/ handlers/ mails/ stores/
     authorization/         permission catalog, PermissionPolicy, @RequirePermission(), AuthUser
-    company/               companies, memberships (company.schema.ts), one CompanyController: /companies, /companies/mine
+    company/               companies, memberships (company.schema.ts), one CompanyController: /companies, /companies/mine; utils/slug.ts
     invitation/            POST /invitations/accept (InvitationController), InvitationService, InvitationRepository, the invitation email and invitation.schema.ts; InvitationModule and CompanyModule import each other with forwardRef
     member/                /users: the company's members (list, invite, roles, deactivate/reactivate, password reset) and pending invitations (list, resend, cancel); MemberRepository, no tables of its own
-    role/                  /roles CRUD and GET /permissions; RoleRepository: a user's roles and permissions; escalation.ts (assertHolds, assertMayAssign); role.schema.ts (company roles, membership_roles)
+    permission/            GET /permissions: the company permission catalog with labels (PermissionController, no service or tables)
+    role/                  /roles CRUD; RoleRepository: a user's roles and permissions; utils/escalation.ts (assertHolds, assertMayAssign), utils/role-docs.ts; role.schema.ts (company roles, membership_roles)
     user/                  UserRepository: users only; user.schema.ts
 drizzle/                   migrations: generated ones (never edited by hand) and custom ones (seeds, written by hand)
 scripts/                   one-off CLI scripts (bun scripts/<name>.ts)
@@ -81,6 +82,9 @@ One folder per feature, `src/modules/<feature>/`:
 - `dto/`: class-validator DTOs (the global `ValidationPipe` uses `whitelist` and `transform`).
 - `<feature>.schema.ts`: the feature's tables, if any.
 - `mails/`: the feature's emails, if any.
+- `utils/`: the feature's helpers that are not a provider (pure functions, shared constants), if any. Only the files above sit at the root of the module folder.
+
+At most one controller and one repository per module folder. A second resource with its own routes (`/permissions` next to `/roles`) or its own tables (`invitations` next to `companies`) is a feature of its own: its own folder and module, depending on the other only through what it exports.
 
 New tables go in the module's `<feature>.schema.ts`; export them from `src/schema.ts` (one `export *` line per module) and add relations in `src/database.ts`, then `bun run db:generate --name=<what_changed>`; review and commit the generated SQL. Schema files import each other and `platform/database/columns` with relative `.js` paths, not `#/`: drizzle-kit and `bun scripts/` load them outside the app, where `#/` resolves to `dist/`. Cover the feature with an e2e test using `createTestApp()`.
 
@@ -184,7 +188,7 @@ Companies come from sign-up (off with `SIGNUP_ENABLED=false`) and `POST /compani
 
 Anything that grants permissions, roles or members' access follows the rules of `src/modules/role/` and `src/modules/member/`:
 
-- Reuse `assertHolds()` (permissions set on or removed from something) and `assertMayAssign()` (roles given or taken, including the `Admin` rule) from `src/modules/role/escalation.ts`, on the roles read with `RoleRepository.lockForGrant()` in the same transaction; never re-check permissions inline.
+- Reuse `assertHolds()` (permissions set on or removed from something) and `assertMayAssign()` (roles given or taken, including the `Admin` rule) from `src/modules/role/utils/escalation.ts`, on the roles read with `RoleRepository.lockForGrant()` in the same transaction; never re-check permissions inline.
 - Call `InvitationService.invite()` from a request with the caller as `grantor` (`AuthUser` fits `Grantor`): it then checks both the roles given and the ones the replaced pending invitation drops, so re-inviting leaves no escalation hole. Without `grantor` no escalation is checked: leave it out only where no caller's grant is involved (the platform admin's `adminEmail` calls `InvitationService.create()` inside its own company-creation transaction instead).
 - Anything that can remove an active Admin (its role, its membership) locks in this order inside one transaction: the company row (`RoleRepository.lockCompany()`), then the membership (`MemberRepository.lockStatus()`), then the roles (`lockForGrant()`/`lockForUpdate()`), and checks `MemberRepository.otherActiveAdmins()` after locking (409 `last_admin`). Another order risks deadlocks with `MemberService` and `InvitationService`.
 - Deactivating a membership (`memberships.status = 'disabled'`) never bumps `users.tokenVersion`: that would sign the user out of every company. Access ends because `JwtAuth` checks the membership on every request with `X-Company-Id`.
