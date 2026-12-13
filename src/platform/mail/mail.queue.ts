@@ -13,7 +13,6 @@ export interface MailJobData<T = unknown> {
 }
 
 export interface MailJobOptions {
-  // An id still kept in Redis adds nothing: the email isn't sent twice. No ':'.
   jobId?: string;
 }
 
@@ -31,12 +30,15 @@ export class MailQueue {
     { jobId }: MailJobOptions = {},
   ) {
     const template = this.templates.keyOf(mail);
+
     if (!template) {
       throw new Error(`${mail.name} is not a registered mail template`);
     }
+
     if (jobId?.includes(':')) {
       throw new Error(`A mail job id cannot contain ':' (got "${jobId}")`);
     }
+
     return addJob(
       this.queue,
       template,

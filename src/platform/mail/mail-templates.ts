@@ -13,11 +13,13 @@ export class MailTemplates {
   register(key: string, mail: MailClass) {
     const existing = this.byKey.get(key);
     if (existing === mail) return;
+
     if (existing) {
       throw new Error(
         `Mail template "${key}" is already registered for ${existing.name}`,
       );
     }
+
     this.byKey.set(key, mail);
     this.byClass.set(mail, key);
   }

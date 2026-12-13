@@ -10,7 +10,7 @@ import { users } from '../src/schema.js';
 
 const USAGE =
   'Usage: ADMIN_EMAIL=<email> [ADMIN_NAME=<name>] [ADMIN_USERNAME=<username>] bun run admin:create';
-// The same rules sign-up applies (src/modules/auth/dto/sign-up.dto.ts).
+
 const USERNAME = /^[a-z0-9_]{3,30}$/;
 const NAME_MAX_LENGTH = 100;
 
@@ -27,10 +27,13 @@ class AdminCreateError extends Error {}
 function readInput(env: Env) {
   const rawEmail = env.ADMIN_EMAIL?.trim();
   if (!rawEmail) throw new AdminCreateError(USAGE);
+
   const email = rawEmail.toLowerCase();
+
   if (!isEmail(email)) {
     throw new AdminCreateError(`Invalid ADMIN_EMAIL: ${rawEmail}`);
   }
+
   return {
     email,
     name: env.ADMIN_NAME?.trim() || 'Admin',
@@ -40,15 +43,15 @@ function readInput(env: Env) {
   };
 }
 
+// An existing account keeps its password and data; it only gets the flag, and
+// only once it has proved it owns the inbox: anyone may sign up with the
+// admin's email before this runs.
 async function createAdmin(
   db: Db,
   hasher: PasswordHasher,
   input: ReturnType<typeof readInput>,
 ): Promise<string> {
   return db.transaction(async (tx) => {
-    // An existing account keeps its password and data; it only gets the flag,
-    // and only once it has proved it owns the inbox: anyone may sign up with
-    // the admin's email before this runs.
     const [existing] = await tx
       .select({
         id: users.id,
@@ -57,11 +60,13 @@ async function createAdmin(
       })
       .from(users)
       .where(eq(users.email, input.email));
+
     if (existing && !existing.verified) {
       throw new AdminCreateError(
         `${input.email} exists but its email is not verified: verify it (or delete the account) before making it a platform admin`,
       );
     }
+
     if (existing) {
       if (!existing.isPlatformAdmin) {
         await tx
@@ -69,6 +74,7 @@ async function createAdmin(
           .set({ isPlatformAdmin: true })
           .where(eq(users.id, existing.id));
       }
+
       return `${input.email} already exists and ${existing.isPlatformAdmin ? 'already was' : 'is now'} a platform admin; nothing else was changed.`;
     }
 
@@ -77,6 +83,7 @@ async function createAdmin(
         `The username ${input.username} is invalid: 3-30 characters, letters, numbers or _; set ADMIN_USERNAME`,
       );
     }
+
     if (input.name.length > NAME_MAX_LENGTH) {
       throw new AdminCreateError(
         `ADMIN_NAME is longer than ${NAME_MAX_LENGTH} characters`,
@@ -87,6 +94,7 @@ async function createAdmin(
       .select({ id: users.id })
       .from(users)
       .where(eq(users.username, input.username));
+
     if (taken) {
       throw new AdminCreateError(
         `The username ${input.username} is already taken by another user: choose another with ADMIN_USERNAME`,
@@ -102,6 +110,7 @@ async function createAdmin(
         isPlatformAdmin: true,
         password: await hasher.hash(password),
       });
+
     return [
       `Created the platform admin ${input.email} (username ${input.username}).`,
       `Password (shown only once): ${password}`,
@@ -119,6 +128,7 @@ function isUndefinedColumn(error: unknown): boolean {
   ) {
     if (e.code === '42703') return true;
   }
+
   return false;
 }
 
@@ -126,12 +136,15 @@ function isUndefinedColumn(error: unknown): boolean {
 // paramsInErrors is on: print the driver's cause instead.
 export function errorMessage(error: unknown): string {
   if (error instanceof AdminCreateError) return error.message;
+
   if (isUndefinedColumn(error)) {
     return 'The database is not migrated (users has no is_platform_admin): run bun run db:migrate first';
   }
+
   if (error instanceof DrizzleQueryError) {
     return `Could not create the platform admin: ${error.cause?.message ?? 'the database query failed'}`;
   }
+
   return `Could not create the platform admin: ${error instanceof Error ? error.message : String(error)}`;
 }
 
@@ -143,6 +156,7 @@ export async function runAdminCreate(
   io: AdminCreateIo,
 ): Promise<number> {
   let input: ReturnType<typeof readInput>;
+
   try {
     input = readInput(env);
   } catch (error) {

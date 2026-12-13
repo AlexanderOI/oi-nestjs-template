@@ -14,7 +14,8 @@ export function isOpenApiEnabled({
 }
 
 // Served at /docs-json and written to docs/openapi.json by
-// scripts/openapi-export.ts: one builder, so they cannot diverge.
+// scripts/openapi-export.ts: one builder, so they cannot diverge. setup() serves
+// the document outside Nest's router, so it lists its own route.
 export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
   const config = new DocumentBuilder()
     .setTitle('Nest template API')
@@ -28,8 +29,8 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
     .setVersion('1.0')
     .addBearerAuth()
     .build();
+
   const document = SwaggerModule.createDocument(app, config);
-  // setup() serves the document outside Nest's router: list its own route.
   document.paths['/docs-json'] = {
     get: {
       tags: ['docs'],
@@ -37,6 +38,7 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
       responses: { '200': { description: 'The OpenAPI document' } },
     },
   };
+
   return document;
 }
 
@@ -48,6 +50,7 @@ export function serializeOpenApiDocument(document: OpenAPIObject): string {
 function sortKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortKeys);
   if (value === null || typeof value !== 'object') return value;
+
   return Object.fromEntries(
     Object.keys(value)
       .sort()

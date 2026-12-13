@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { ErrorBody } from '#/platform/errors/all-exceptions.filter';
 
-// The body AllExceptionsFilter answers, for the OpenAPI document.
 export class ErrorResponse implements ErrorBody {
   @ApiProperty({ example: 400 })
   statusCode: number;

@@ -58,8 +58,9 @@ export const relations = defineRelations(schema, (r) => ({
 }));
 
 export type Database = NodePgDatabase<typeof relations>;
+
 export type Transaction = Parameters<
   Parameters<Database['transaction']>[0]
 >[0];
-// What repository methods run on: the database, or the caller's transaction.
+
 export type Executor = Database | Transaction;

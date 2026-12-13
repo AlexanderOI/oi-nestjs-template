@@ -4,6 +4,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 
+// APP_GUARD points at ThrottlerGuard with useExisting, so tests can override it.
 @Module({
   imports: [
     ThrottlerModule.forRootAsync({
@@ -22,7 +23,6 @@ import type { EnvironmentVariables } from '#/platform/config/env.validation';
     }),
   ],
   providers: [
-    // useExisting so tests can override ThrottlerGuard.
     ThrottlerGuard,
     { provide: APP_GUARD, useExisting: ThrottlerGuard },
   ],

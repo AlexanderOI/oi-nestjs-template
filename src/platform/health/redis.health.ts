@@ -28,6 +28,7 @@ export class RedisHealthIndicator {
         this.timeoutMs,
       );
     });
+
     try {
       await Promise.race([pingRedis(this.redis), timeout]);
       return check.up();
@@ -37,6 +38,7 @@ export class RedisHealthIndicator {
         `Redis ping failed: ${message}`,
         error instanceof Error ? error.stack : undefined,
       );
+
       return check.down({ message });
     } finally {
       clearTimeout(timer);

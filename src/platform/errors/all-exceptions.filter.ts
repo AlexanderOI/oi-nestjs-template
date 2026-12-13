@@ -22,14 +22,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
   constructor(private readonly adapterHost: HttpAdapterHost) {}
 
+  // Only HTTP is answered here; other transports keep their own handling.
   catch(exception: unknown, host: ArgumentsHost) {
-    // Only HTTP is answered here; other transports keep their own handling.
     if (host.getType() !== 'http') throw exception;
 
     const body =
       exception instanceof HttpException
         ? fromHttpException(exception)
         : this.internalError(exception);
+
     const { httpAdapter } = this.adapterHost;
     httpAdapter.reply(host.switchToHttp().getResponse(), body, body.statusCode);
   }
@@ -39,6 +40,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       'Unhandled error',
       exception instanceof Error ? exception.stack : exception,
     );
+
     return {
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
       error: 'Internal Server Error',
@@ -47,6 +49,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
   }
 }
 
+// `code` is ours, `errorCode` comes from @nestjs/authentication, which also
+// puts the code in `error`: the status phrase replaces it then.
 function fromHttpException(exception: HttpException): ErrorBody {
   const statusCode = exception.getStatus();
   const response = exception.getResponse();
@@ -55,15 +59,15 @@ function fromHttpException(exception: HttpException): ErrorBody {
       ? (response as Record<string, unknown>)
       : { message: response };
 
-  // `code` is ours; `errorCode` is what @nestjs/authentication sends.
   const code = [fields.code, fields.errorCode].find(
     (value): value is string => typeof value === 'string',
   );
-  // @nestjs/authentication puts the code in `error` too: use the status phrase then.
+
   const error =
     typeof fields.error === 'string' && fields.error !== code
       ? fields.error
       : (STATUS_CODES[statusCode] ?? 'Error');
+
   const message =
     typeof fields.message === 'string' || Array.isArray(fields.message)
       ? (fields.message as string | string[])

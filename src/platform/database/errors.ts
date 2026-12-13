@@ -7,5 +7,6 @@ export function isUniqueViolation(error: unknown): boolean {
   ) {
     if (e.code === '23505') return true;
   }
+
   return false;
 }

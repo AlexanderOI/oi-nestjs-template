@@ -46,6 +46,8 @@ export class EnvironmentVariables {
   @IsString()
   TRUST_PROXY?: string;
 
+  // Empty disables CORS. A browser's Origin header is exactly
+  // scheme://host[:port]: an entry with a path or a trailing slash never matches.
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string'
       ? value
@@ -54,14 +56,11 @@ export class EnvironmentVariables {
           .filter(Boolean)
       : value,
   )
-  // A browser's Origin header is exactly scheme://host[:port]: an entry with a
-  // path or a trailing slash would never match it.
   @Matches(/^https?:\/\/[^/?#\s:]+(:\d{1,5})?$/, {
     each: true,
     message:
       'CORS_ORIGINS entries must be bare origins like https://app.example.com or http://localhost:5173 (http or https, no path, no trailing slash)',
   })
-  // Empty disables CORS.
   CORS_ORIGINS: string[] = [];
 
   @IsUrl({ require_tld: false, require_protocol: true })
@@ -127,13 +126,16 @@ export function validateEnv(
 ): EnvironmentVariables {
   const env = plainToInstance(EnvironmentVariables, config);
   const errors = validateSync(env, { skipMissingProperties: false });
+
   if (errors.length > 0) {
     const problems = errors.flatMap((error) =>
       Object.values(error.constraints ?? {}),
     );
+
     throw new Error(
       `Invalid environment variables:\n- ${problems.join('\n- ')}`,
     );
   }
+
   return env;
 }

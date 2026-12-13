@@ -29,7 +29,7 @@ import { workerProvider } from '#/platform/queue/worker.provider';
         };
       },
     }),
-    QueueModule, // ENQUEUE_TIMEOUT_MS
+    QueueModule,
     BullModule.registerQueue({
       name: MAIL_QUEUE,
       defaultJobOptions: MAIL_JOB_OPTIONS,

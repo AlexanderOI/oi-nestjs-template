@@ -6,7 +6,6 @@ import {
 } from '@nestjs/common';
 import { Redis } from 'ioredis';
 
-// The app's own connection for /ready: BullMQ keeps its connections to itself.
 export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
 
 export interface RedisClient {
@@ -21,8 +20,11 @@ export interface RedisClient {
 
 const logger = new Logger('RedisClient');
 
+// The app's own connection for /ready: BullMQ keeps its connections to itself.
 // Connects on the first ping so the app boots without Redis. Offline queue off:
-// a ping while Redis is unreachable fails at once instead of waiting.
+// a ping while Redis is unreachable fails at once instead of waiting. ioredis
+// keeps reconnecting on its own and /ready reports the outage, so errors are
+// only debug logs.
 export function createRedisClient(url: string): Redis {
   const client = new Redis(url, {
     lazyConnect: true,
@@ -30,10 +32,11 @@ export function createRedisClient(url: string): Redis {
     maxRetriesPerRequest: 1,
     connectionName: 'readiness',
   });
-  // ioredis keeps reconnecting on its own; /ready reports the outage.
+
   client.on('error', (error: Error) =>
     logger.debug(`Redis connection error: ${error.message}`),
   );
+
   return client;
 }
 
@@ -45,6 +48,7 @@ export async function pingRedis(client: RedisClient): Promise<string> {
   } else if (client.status === 'connecting' || client.status === 'connect') {
     await untilReady(client);
   }
+
   return client.ping();
 }
 
@@ -56,17 +60,22 @@ function untilReady(client: RedisClient): Promise<void> {
       client.off('close', onClosed);
       client.off('end', onClosed);
     };
+
     const fail = (error: unknown) => {
       cleanup();
       reject(error instanceof Error ? error : new Error(String(error)));
     };
+
     const onReady = () => {
       cleanup();
       resolve();
     };
+
     const onError = (error?: unknown) =>
       fail(error ?? new Error('Redis connection error'));
+
     const onClosed = () => fail(new Error('Redis connection closed'));
+
     client.once('ready', onReady);
     client.once('error', onError);
     client.once('close', onClosed);
@@ -78,12 +87,12 @@ function untilReady(client: RedisClient): Promise<void> {
 export class RedisClientShutdown implements OnApplicationShutdown {
   constructor(@Inject(REDIS_CLIENT) private readonly client: RedisClient) {}
 
+  // QUIT lets pending replies arrive; the socket is dropped when it fails, or
+  // when never connected or reconnecting, where QUIT would try to connect first.
   async onApplicationShutdown() {
     if (this.client.status === 'ready') {
-      // QUIT lets pending replies arrive; drop the socket if it fails.
       await this.client.quit().catch(() => this.client.disconnect());
     } else if (this.client.status !== 'end') {
-      // Never connected, or reconnecting: QUIT would try to connect first.
       this.client.disconnect();
     }
   }

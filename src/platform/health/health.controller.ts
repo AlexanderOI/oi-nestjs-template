@@ -20,7 +20,6 @@ export class HealthController {
     private readonly redis: RedisHealthIndicator,
   ) {}
 
-  // Liveness: never touches the database or Redis.
   @ApiOperation({
     summary: 'Liveness: the process is up',
     description:

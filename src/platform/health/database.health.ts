@@ -26,6 +26,7 @@ export class DatabaseHealthIndicator {
         this.timeoutMs,
       );
     });
+
     try {
       await Promise.race([this.db.execute(sql`select 1`), timeout]);
       return check.up();
@@ -35,6 +36,7 @@ export class DatabaseHealthIndicator {
         `Database ping failed: ${message}`,
         error instanceof Error ? error.stack : undefined,
       );
+
       return check.down({ message });
     } finally {
       clearTimeout(timer);

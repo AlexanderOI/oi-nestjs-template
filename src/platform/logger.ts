@@ -1,7 +1,6 @@
 import { ConsoleLogger, type LogLevel } from '@nestjs/common';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 
-// Masked in logged objects only, never in string messages.
 export const REDACTED_KEYS = [
   'password',
   'authorization',
@@ -16,6 +15,7 @@ export function createLogger(
   const logLevels: LogLevel[] = production
     ? ['log', 'warn', 'error', 'fatal']
     : ['log', 'warn', 'error', 'fatal', 'debug', 'verbose'];
+
   return new ConsoleLogger({
     json: production,
     logLevels,

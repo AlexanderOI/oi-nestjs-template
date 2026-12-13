@@ -20,6 +20,7 @@ export class EnqueueTimeoutError extends Error {
 // before any command, so `enableOfflineQueue: false` doesn't help (bullmq
 // 6.7.13). A timed-out add may still complete once Redis is back: jobs must be
 // idempotent, and a fixed `jobId` makes the caller's retry add nothing.
+// Promise.race handles a late rejection of add(): no unhandled rejection.
 export async function addJob<Q extends Enqueuer>(
   queue: Q,
   name: Parameters<Q['add']>[0],
@@ -34,8 +35,8 @@ export async function addJob<Q extends Enqueuer>(
       timeoutMs,
     );
   });
+
   try {
-    // Promise.race handles a late rejection of add(): no unhandled rejection.
     return (await Promise.race([
       queue.add(name, data, opts),
       timeout,

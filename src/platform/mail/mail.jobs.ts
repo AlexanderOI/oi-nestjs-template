@@ -14,37 +14,41 @@ export class MailJobs implements JobHandler<MailJobData> {
     private readonly mailer: Mailer,
   ) {}
 
+  // BullMQ owns the retries: one attempt per run, not 3 x 5. The job id keeps a
+  // redelivered email's Message-ID, so providers drop duplicates. The cast is
+  // safe: MailQueue.send() typed the data for this very class.
   async handle(job: QueueJob<MailJobData>) {
     const { template, to, data } = job.data;
     const mail = this.templates.get(template);
+
     if (!mail) {
       throw new UnrecoverableError(`Unknown mail template "${template}"`);
     }
-    // The job data was typed by MailQueue.send() for this very class.
+
     const { messageId } = await this.mailer.send(
       mail as Type<Mailable<unknown>>,
       {
         to,
         data,
-        // BullMQ owns the retries: one attempt per run, not 3 x 5.
         retry: false,
-        // A redelivered job keeps its Message-ID, so providers drop duplicates.
         idempotencyKey: job.id ?? undefined,
       },
     );
+
     return { messageId };
   }
 
-  // Never log `to` or `data`: the data holds links with live tokens.
+  // Never log `to` or `data`: the data holds links with live tokens. BullMQ
+  // has already counted this attempt when it emits 'failed'.
   logFailure(
     job: QueueJob<MailJobData> & Pick<Job, 'attemptsMade' | 'opts'>,
     error: Error,
   ) {
     const attempts = job.opts.attempts ?? 1;
     const what = `Mail job ${job.id} (${job.data.template}) failed`;
-    // BullMQ has already counted this attempt when it emits 'failed'.
     const final =
       job.attemptsMade >= attempts || error instanceof UnrecoverableError;
+
     if (final) {
       this.logger.error(
         `${what} for good after ${job.attemptsMade}/${attempts} attempts: ${error.message}`,

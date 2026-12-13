@@ -15,12 +15,12 @@ import {
 } from '#/platform/health/redis.health';
 import { QueueModule } from '#/platform/queue/queue.module';
 
+// On SIGTERM the checks answer 503 shutting_down while the server keeps serving
+// for SHUTDOWN_DELAY_MS, so the load balancer stops routing first. Workers have
+// already stopped by then (see QueueModule).
 @Module({
   imports: [
-    QueueModule, // REDIS_CLIENT
-    // On SIGTERM the checks answer 503 shutting_down while the server keeps
-    // serving for SHUTDOWN_DELAY_MS, so the load balancer stops routing first.
-    // Workers have already stopped by then (onModuleDestroy, see QueueModule).
+    QueueModule,
     TerminusModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<EnvironmentVariables, true>) => ({
