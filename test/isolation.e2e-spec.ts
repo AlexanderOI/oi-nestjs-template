@@ -145,10 +145,10 @@ describe('Company isolation (e2e)', () => {
 
   afterAll(() => close());
 
-  describe('GET /me/companies', () => {
+  describe('GET /companies/mine', () => {
     it("lists only the caller's companies, with the roles it holds in each", async () => {
       const ids = async (user: SignedUpUser) =>
-        ((await auth(http().get('/me/companies'), user).expect(200)).body as {
+        ((await auth(http().get('/companies/mine'), user).expect(200)).body as {
           id: string;
         }[]).map((c) => c.id);
 
@@ -160,7 +160,7 @@ describe('Company isolation (e2e)', () => {
       expect(await ids(a.member)).not.toContain(b.company.id);
       expect(await ids(b.member)).not.toContain(a.company.id);
 
-      const { body } = await auth(http().get('/me/companies'), both).expect(200);
+      const { body } = await auth(http().get('/companies/mine'), both).expect(200);
       const listed = body.filter((c: { id: string }) =>
         [a.company.id, b.company.id].includes(c.id),
       );
@@ -194,7 +194,7 @@ describe('Company isolation (e2e)', () => {
     it("answers the other company exactly like an unknown one, on every authenticated route, changing nothing", async () => {
       const probes: [string, (user: SignedUpUser, companyId: string) => request.Test][] = [
         ['GET /auth/me', (u, c) => auth(http().get('/auth/me'), u, c)],
-        ['GET /me/companies', (u, c) => auth(http().get('/me/companies'), u, c)],
+        ['GET /companies/mine', (u, c) => auth(http().get('/companies/mine'), u, c)],
         ['POST /companies', (u, c) => auth(http().post('/companies'), u, c).send({ name: 'Probe' })],
         ['PATCH /companies/:own', (u, c) =>
           auth(http().patch(`/companies/${a.company.id}`), u, c).send({ name: 'Probe' })],

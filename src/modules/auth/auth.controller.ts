@@ -44,7 +44,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Create an account',
     description:
-      'Also creates the user\'s personal company, named after the username (slug from it, with a -2, -3… suffix when taken), with the user as its Admin: GET /me/companies lists it. Queues a verification email. With `REQUIRE_EMAIL_VERIFICATION=true` the account cannot sign in until its email is verified. `SIGNUP_ENABLED=false` turns sign-up off.',
+      'Also creates the user\'s personal company, named after the username (slug from it, with a -2, -3… suffix when taken), with the user as its Admin: GET /companies/mine lists it. Queues a verification email. With `REQUIRE_EMAIL_VERIFICATION=true` the account cannot sign in until its email is verified. `SIGNUP_ENABLED=false` turns sign-up off.',
   })
   @ApiCreatedResponse({ description: 'The new user', type: UserResponseDto })
   @ApiErrorResponse(400, VALIDATION_FAILED)

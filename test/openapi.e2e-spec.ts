@@ -119,7 +119,7 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     statuses: ['200', '400', '401', '403', '404', '429'],
     bearer: true,
   },
-  'get /me/companies': { statuses: ['200', '401', '429'], bearer: true },
+  'get /companies/mine': { statuses: ['200', '401', '429'], bearer: true },
   // The bearer token is optional there (an existing account must send it).
   'post /invitations/accept': {
     statuses: ['200', '400', '401', '403', '409', '429'],
@@ -243,15 +243,17 @@ describe('OpenAPI document (e2e)', () => {
         ? 'auth'
         : key === 'get /docs-json'
           ? 'docs'
-          : / \/((me\/)?companies|invitations)/.test(key)
+          : / \/companies/.test(key)
             ? 'companies'
-            : / \/roles/.test(key)
-              ? 'roles'
-              : key.endsWith(' /permissions')
-                ? 'permissions'
-                : / \/users/.test(key)
-                  ? 'users'
-                  : 'health';
+            : key.includes(' /invitations/')
+              ? 'invitations'
+              : / \/roles/.test(key)
+                ? 'roles'
+                : key.endsWith(' /permissions')
+                  ? 'permissions'
+                  : / \/users/.test(key)
+                    ? 'users'
+                    : 'health';
       expect({ key, tags }).toEqual({ key, tags: [tag] });
       expect(summary, key).toMatch(/\S/);
     }

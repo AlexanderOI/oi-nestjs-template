@@ -16,7 +16,7 @@ describe('Companies (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
   let close: () => Promise<void>;
-  const { http, signUp, makePlatformAdmin, rows } = e2eHelpers(() => ({
+  const { http, signUp, makePlatformAdmin, platformAdmin, rows } = e2eHelpers(() => ({
     app,
     db,
   }));
@@ -28,7 +28,7 @@ describe('Companies (e2e)', () => {
   afterAll(() => close());
 
   const myCompanies = (token: string) =>
-    http().get('/me/companies').set('Authorization', `Bearer ${token}`);
+    http().get('/companies/mine').set('Authorization', `Bearer ${token}`);
 
   const createCompany = (token: string, body: object) =>
     http()
@@ -380,6 +380,35 @@ describe('Companies (e2e)', () => {
         code: 'platform_admin_required',
       });
       expect(await rows()).toEqual(before);
+    });
+  });
+
+  // GET /companies/mine is declared before /companies/:id, so 'mine' is never
+  // parsed as an id; the old /me/companies route is gone.
+  describe('GET /companies/mine', () => {
+    it('lists the caller\'s companies without X-Company-Id and keeps /companies/:id for ids', async () => {
+      const user = await signUp('mine_route');
+      const mine = await myCompanies(user.token).expect(200);
+      expect(mine.body).toHaveLength(1);
+      const companyId = (mine.body as { id: string }[])[0].id;
+
+      const noToken = await http().get('/companies/mine').expect(401);
+      expect(noToken.body.code).toBe('missing_credentials');
+      await http()
+        .get('/me/companies')
+        .set('Authorization', `Bearer ${user.token}`)
+        .expect(404);
+
+      const admin = await platformAdmin();
+      const one = await http()
+        .get(`/companies/${companyId}`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .expect(200);
+      expect(one.body.id).toBe(companyId);
+      await http()
+        .get('/companies/not-a-uuid')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .expect(400);
     });
   });
 

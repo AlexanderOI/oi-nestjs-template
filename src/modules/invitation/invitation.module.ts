@@ -1,5 +1,6 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { CompanyModule } from '#/modules/company/company.module';
+import { InvitationController } from '#/modules/invitation/invitation.controller';
 import { InvitationRepository } from '#/modules/invitation/invitation.repository';
 import { InvitationService } from '#/modules/invitation/invitation.service';
 import { InvitationMail } from '#/modules/invitation/mails/invitation.mail';
@@ -11,6 +12,7 @@ import { MailModule } from '#/platform/mail/mail.module';
 // CompanyService invites the Admin of a company the platform admin creates.
 @Module({
   imports: [MailModule, RoleModule, UserModule, forwardRef(() => CompanyModule)],
+  controllers: [InvitationController],
   providers: [InvitationRepository, InvitationService, InvitationMail],
   exports: [InvitationService],
 })

@@ -493,7 +493,7 @@ describe('Email change (e2e)', () => {
       const ana = await signUp();
       const [beaCompany] = (
         await http()
-          .get('/me/companies')
+          .get('/companies/mine')
           .set('Authorization', `Bearer ${bea.token}`)
           .expect(200)
       ).body as { id: string }[];

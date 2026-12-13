@@ -102,7 +102,7 @@ describe('Permissions and roles (e2e)', () => {
     ({ app, db, mailbox, close } = await createTestApp());
     owner = await signUp('owner');
     const mine = await http()
-      .get('/me/companies')
+      .get('/companies/mine')
       .set('Authorization', `Bearer ${owner.token}`)
       .expect(200);
     companyId = mine.body[0].id;
@@ -649,7 +649,7 @@ describe('Permissions and roles (e2e)', () => {
     it('S2: ignores isSystem and companyId in the body', async () => {
       const stranger = await signUp('body_stranger');
       const theirs = await http()
-        .get('/me/companies')
+        .get('/companies/mine')
         .set('Authorization', `Bearer ${stranger.token}`)
         .expect(200);
       const otherCompanyId = theirs.body[0].id as string;

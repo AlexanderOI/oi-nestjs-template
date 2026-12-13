@@ -106,7 +106,7 @@ describe('Company members (e2e)', () => {
     ({ app, db, mailbox, close } = await createTestApp());
     owner = await signUp('owner');
     companyId = (
-      await http().get('/me/companies').set('Authorization', `Bearer ${owner.token}`).expect(200)
+      await http().get('/companies/mine').set('Authorization', `Bearer ${owner.token}`).expect(200)
     ).body[0].id;
     adminRoleId = (await as(http().get('/roles'), owner).expect(200)).body[0].id;
     managersId = await createRole('Managers', [
@@ -254,7 +254,7 @@ describe('Company members (e2e)', () => {
     it('refuses roles outside the company and a bad body, creating nothing', async () => {
       const other = await signUp('other_company');
       const otherCompany = (
-        await http().get('/me/companies').set('Authorization', `Bearer ${other.token}`)
+        await http().get('/companies/mine').set('Authorization', `Bearer ${other.token}`)
       ).body[0].id as string;
       const foreignRole = (await as(http().get('/roles'), other, otherCompany)).body[0].id as string;
       const before = await rows();
@@ -388,7 +388,7 @@ describe('Company members (e2e)', () => {
     it('refuses roles of another company or unknown ones, a bad body, and invited members', async () => {
       const other = await signUp('other_roles');
       const otherCompany = (
-        await http().get('/me/companies').set('Authorization', `Bearer ${other.token}`)
+        await http().get('/companies/mine').set('Authorization', `Bearer ${other.token}`)
       ).body[0].id as string;
       const foreignRole = (await as(http().get('/roles'), other, otherCompany)).body[0].id as string;
       const invited = await signUp('invited_roles');
@@ -424,7 +424,7 @@ describe('Company members (e2e)', () => {
     it('cuts access to this company at once, and only to it; reactivating gives it back', async () => {
       const target = await join('deactivate_me', [editorsId]);
       const personal = (
-        await http().get('/me/companies').set('Authorization', `Bearer ${target.token}`)
+        await http().get('/companies/mine').set('Authorization', `Bearer ${target.token}`)
       ).body.find((c: { id: string }) => c.id !== companyId).id as string;
       const [{ tokenVersion }] = await db
         .select({ tokenVersion: users.tokenVersion })
@@ -540,7 +540,7 @@ describe('Company members (e2e)', () => {
       limited = await createTestApp({ rateLimit: true });
       const admin = await helpers.signUp('limit_owner');
       const company = (
-        await helpers.http().get('/me/companies').set('Authorization', `Bearer ${admin.token}`)
+        await helpers.http().get('/companies/mine').set('Authorization', `Bearer ${admin.token}`)
       ).body[0].id as string;
       const target = await helpers.signUp('limit_target');
       const send = (path: string, body?: object) =>
@@ -572,7 +572,7 @@ describe('Company members (e2e)', () => {
     it('lets exactly one succeed, for roles and for deactivation', async () => {
       const first = await signUp('race_one');
       const raceCompany = (
-        await http().get('/me/companies').set('Authorization', `Bearer ${first.token}`)
+        await http().get('/companies/mine').set('Authorization', `Bearer ${first.token}`)
       ).body[0].id as string;
       const raceAdmin = (await as(http().get('/roles'), first, raceCompany)).body[0].id as string;
       const second = await join('race_two', [raceAdmin], first, raceCompany);

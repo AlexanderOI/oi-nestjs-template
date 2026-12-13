@@ -77,7 +77,7 @@ One account per person (one email, one password), member of any number of compan
 
 ### The active company: `X-Company-Id`
 
-Routes that need a company permission (below: every one with a permission in the `users.*`, `roles.*` or `company.*` family) work in the company named by the `X-Company-Id` header, a single UUID. Without it they answer 400 `company_required`; with a value that is not a UUID, 400 `invalid_company_id`. The caller needs an active membership in an active company there: otherwise 403 `not_a_member` (the same answer for an unknown company, so a non-member learns nothing) or `company_inactive` (a member of a deactivated company). `GET /auth/me` with the header returns the caller's roles and permissions in that company. `/auth/*`, `GET /me/companies`, `POST /companies`, `POST /invitations/accept` and the platform admin's `companies.*` routes need no header.
+Routes that need a company permission (below: every one with a permission in the `users.*`, `roles.*` or `company.*` family) work in the company named by the `X-Company-Id` header, a single UUID. Without it they answer 400 `company_required`; with a value that is not a UUID, 400 `invalid_company_id`. The caller needs an active membership in an active company there: otherwise 403 `not_a_member` (the same answer for an unknown company, so a non-member learns nothing) or `company_inactive` (a member of a deactivated company). `GET /auth/me` with the header returns the caller's roles and permissions in that company. `/auth/*`, `GET /companies/mine`, `POST /companies`, `POST /invitations/accept` and the platform admin's `companies.*` routes need no header.
 
 ### Endpoints
 
@@ -86,7 +86,7 @@ Companies:
 | Route | Needs | |
 | --- | --- | --- |
 | `POST /auth/sign-up` | public | also creates the user's personal company, named after the username, with the user as its Admin. `SIGNUP_ENABLED=false` turns it off |
-| `GET /me/companies` | signed in, no header | the caller's active memberships in active companies, with role names |
+| `GET /companies/mine` | signed in, no header | the caller's active memberships in active companies, with role names |
 | `POST /companies` `{ name, slug?, adminEmail? }` | signed in, no header | creates a company and makes the caller its Admin, up to `MAX_COMPANIES_PER_USER` created by them (default 10, the personal one included). A slug is 3-50 lowercase letters, digits and inner hyphens, derived from the name when absent. Only the platform admin, who has no limit, may send `adminEmail`: that email is invited as the Admin and the platform admin does not join |
 | `PATCH /companies/:id` | `company.edit`, with `X-Company-Id` equal to `:id` | renames it |
 | `GET /companies` (cursor `after`), `GET /companies/:id` | `companies.view` (platform admin) | every company |

@@ -114,14 +114,14 @@ describe('Pending invitations (e2e)', () => {
     http().post('/invitations/accept').set('Authorization', `Bearer ${user.token}`).send({ token });
 
   const companyOf = async (user: SignedUpUser) =>
-    (await http().get('/me/companies').set('Authorization', `Bearer ${user.token}`).expect(200)).body[0]
+    (await http().get('/companies/mine').set('Authorization', `Bearer ${user.token}`).expect(200)).body[0]
       .id as string;
 
   beforeAll(async () => {
     ({ app, db, mailbox, close } = await createTestApp());
     owner = await signUp('owner');
     companyId = (
-      await http().get('/me/companies').set('Authorization', `Bearer ${owner.token}`).expect(200)
+      await http().get('/companies/mine').set('Authorization', `Bearer ${owner.token}`).expect(200)
     ).body[0].id;
     adminRoleId = (await as(http().get('/roles'), owner).expect(200)).body[0].id;
     managersId = await createRole('Managers', ['users.view', 'users.create', 'users.edit', 'users.delete']);
@@ -173,7 +173,7 @@ describe('Pending invitations (e2e)', () => {
         .expect(200);
       const other = await signUp('other_list');
       const otherCompany = (
-        await http().get('/me/companies').set('Authorization', `Bearer ${other.token}`)
+        await http().get('/companies/mine').set('Authorization', `Bearer ${other.token}`)
       ).body[0].id as string;
       await invite(other, 'elsewhere@example.com', [], otherCompany).expect(201);
 
@@ -328,7 +328,7 @@ describe('Pending invitations (e2e)', () => {
         .expect(200);
       const other = await signUp('other_cancel');
       const otherCompany = (
-        await http().get('/me/companies').set('Authorization', `Bearer ${other.token}`)
+        await http().get('/companies/mine').set('Authorization', `Bearer ${other.token}`)
       ).body[0].id as string;
       await invite(other, 'foreign_cancel@example.com', [], otherCompany).expect(201);
       const ids = [

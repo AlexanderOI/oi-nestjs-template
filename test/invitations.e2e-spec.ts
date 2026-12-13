@@ -126,7 +126,7 @@ describe('Invitations (e2e)', () => {
       roles: [{ name: 'Admin' }],
     });
     const mine = await http()
-      .get('/me/companies')
+      .get('/companies/mine')
       .set('Authorization', `Bearer ${body.accessToken}`)
       .expect(200);
     expect(mine.body).toEqual([
@@ -370,7 +370,7 @@ describe('Invitations (e2e)', () => {
     const owner = await signUp();
     const companyId = (
       await http()
-        .get('/me/companies')
+        .get('/companies/mine')
         .set('Authorization', `Bearer ${owner.token}`)
         .expect(200)
     ).body[0].id as string;
@@ -419,12 +419,12 @@ describe('Invitations (e2e)', () => {
     const other = await signUp();
     const mine = (
       await http()
-        .get('/me/companies')
+        .get('/companies/mine')
         .set('Authorization', `Bearer ${owner.token}`)
     ).body[0].id as string;
     const theirs = (
       await http()
-        .get('/me/companies')
+        .get('/companies/mine')
         .set('Authorization', `Bearer ${other.token}`)
     ).body[0].id as string;
     const [foreignRole] = await db
