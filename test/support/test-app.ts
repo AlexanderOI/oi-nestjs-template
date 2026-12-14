@@ -40,7 +40,7 @@ export interface TestAppOptions {
  * - Queues: every queue (the app's `mail` plus `queues`) is a FakeQueue that
  *   runs the real handler (e.g. MailJobs) as soon as a job is added, so an
  *   email queued during a request is in `mailbox` when the response arrives.
- *   No Redis and no BullMQ workers: vitest.config.e2e.ts sets
+ *   No Redis and no BullMQ workers: the e2e project in vitest.config.ts sets
  *   QUEUE_WORKERS=false.
  * - REDIS_CLIENT (the /ready ping) is a FakeRedis, returned as `redis` so a
  *   test can make it fail.

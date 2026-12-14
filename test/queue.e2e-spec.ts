@@ -60,7 +60,7 @@ describe('Queues (e2e)', () => {
   });
 
   it('starts no worker when QUEUE_WORKERS is false', () => {
-    // vitest.config.e2e.ts sets it: no processor, so no worker on Redis.
+    // The e2e project in vitest.config.ts sets it: no processor, so no worker on Redis.
     expect(app.get(EchoProcessor, { strict: false })).toBeNull();
   });
 });

@@ -3,7 +3,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { createTestApp } from './support/test-app.js';
 
-// CORS_ORIGINS for this suite comes from vitest.config.e2e.ts.
+// CORS_ORIGINS for this suite comes from the e2e project in vitest.config.ts.
 describe('configureApp (e2e)', () => {
   let app: INestApplication<App>;
   let close: () => Promise<void>;

@@ -1,5 +1,7 @@
 import { defineConfig } from 'vitest/config';
 
+// Every script picks one project: a plain `vitest run` would also run smoke,
+// which needs Redis.
 export default defineConfig({
   resolve: {
     tsconfigPaths: true,
@@ -11,6 +13,53 @@ export default defineConfig({
   test: {
     globals: true,
     root: './',
-    include: ['test/unit/**/*.spec.ts'],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['test/unit/**/*.spec.ts'],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'e2e',
+          include: ['**/*.e2e-spec.ts'],
+          // pg connects lazily: tests that do not query need no running PostgreSQL.
+          env: {
+            DATABASE_URL:
+              process.env.DATABASE_URL ??
+              'postgres://postgres:postgres@localhost:5432/app',
+            JWT_SECRET: 'test-secret-test-secret-test-secret!',
+            APP_URL: 'http://app.test',
+            CORS_ORIGINS: 'http://front.test,http://admin.test',
+            // No worker connects to Redis; createTestApp's `queues` are fakes.
+            QUEUE_WORKERS: 'false',
+            REDIS_URL: 'redis://localhost:6379',
+          },
+        },
+      },
+      // Opt-in (bun run test:smoke): the real app against the Redis at REDIS_URL.
+      {
+        extends: true,
+        test: {
+          name: 'smoke',
+          include: ['test/**/*.smoke-spec.ts'],
+          testTimeout: 30_000,
+          hookTimeout: 30_000,
+          env: {
+            DATABASE_URL:
+              process.env.DATABASE_URL ??
+              'postgres://postgres:postgres@localhost:5432/app',
+            JWT_SECRET: 'test-secret-test-secret-test-secret!',
+            APP_URL: 'http://app.test',
+            CORS_ORIGINS: 'http://front.test',
+            QUEUE_WORKERS: 'true',
+            REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
+          },
+        },
+      },
+    ],
   },
 });
