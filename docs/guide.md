@@ -1,0 +1,290 @@
+# Guide
+
+Details for using, running and deploying this API. Start with the [README](../README.md); architecture and conventions for contributors are in [AGENTS.md](../AGENTS.md). The OpenAPI document is [openapi.json](openapi.json).
+
+## Contents
+
+- [Companies, roles and members](#companies-roles-and-members): [`X-Company-Id`](#the-active-company-x-company-id), [endpoints](#endpoints), [changing your own email](#changing-your-own-email), [invitations](#invitations), [rules](#rules), [error codes](#error-codes), [environment](#environment), [pending](#pending)
+- [Background jobs (BullMQ + Redis)](#background-jobs-bullmq--redis)
+- [API docs (OpenAPI)](#api-docs-openapi)
+- [Database (PostgreSQL + Drizzle)](#database-postgresql--drizzle)
+- [First admin](#first-admin)
+- [Compile and run the project](#compile-and-run-the-project)
+- [Deploy (Docker on a VPS)](#deploy-docker-on-a-vps): [prerequisites](#prerequisites), [`.env.production`](#envproduction), [deploying](#deploying), [first admin](#first-admin-1), [logs](#logs), [when the release step fails](#when-the-release-step-fails), [shutdown](#shutdown)
+
+## Companies, roles and members
+
+One account per person (one email, one password), member of any number of companies with different roles in each. Every company has a system `Admin` role that holds every company permission; it cannot be edited or deleted. The platform admin (see [First admin](#first-admin)) holds every permission in every active company, member or not. A company never sees another's data: `test/isolation.e2e-spec.ts` checks every route with two companies.
+
+### The active company: `X-Company-Id`
+
+Routes that need a company permission (below: every one with a permission in the `users.*`, `roles.*` or `company.*` family) work in the company named by the `X-Company-Id` header, a single UUID. Without it they answer 400 `company_required`; with a value that is not a UUID, 400 `invalid_company_id`. The caller needs an active membership in an active company there: otherwise 403 `not_a_member` (the same answer for an unknown company, so a non-member learns nothing) or `company_inactive` (a member of a deactivated company). `GET /auth/me` with the header returns the caller's roles and permissions in that company. `/auth/*`, `GET /companies/mine`, `POST /companies`, `POST /invitations/accept` and the platform admin's `companies.*` routes need no header.
+
+### Endpoints
+
+Companies:
+
+| Route | Needs | |
+| --- | --- | --- |
+| `POST /auth/sign-up` | public | also creates the user's personal company, named after the username, with the user as its Admin. `SIGNUP_ENABLED=false` turns it off |
+| `GET /companies/mine` | signed in, no header | the caller's active memberships in active companies, with role names |
+| `POST /companies` `{ name, slug?, adminEmail? }` | signed in, no header | creates a company and makes the caller its Admin, up to `MAX_COMPANIES_PER_USER` created by them (default 10, the personal one included). A slug is 3-50 lowercase letters, digits and inner hyphens, derived from the name when absent. Only the platform admin, who has no limit, may send `adminEmail`: that email is invited as the Admin and the platform admin does not join |
+| `PATCH /companies/:id` | `company.edit`, with `X-Company-Id` equal to `:id` | renames it |
+| `GET /companies` (cursor `after`), `GET /companies/:id` | `companies.view` (platform admin) | every company |
+| `POST /companies/:id/deactivate`, `/reactivate` | `companies.deactivate` (platform admin) | members lose access at once (`company_inactive`), and get it back |
+| `POST /invitations/accept` | public, optional bearer token; 10 per minute | accepts an invitation (see below) |
+
+Roles and permissions (another company's role id is 404):
+
+| Route | Needs | |
+| --- | --- | --- |
+| `GET /permissions` | `roles.view` | the company permission catalog grouped by module, with an English label each. Read-only: permissions are defined in code |
+| `GET /roles`, `GET /roles/:id` | `roles.view` | roles with their permissions and member count; the `Admin` role first |
+| `POST /roles` `{ name, description?, permissions }` | `roles.create` | names are 1-50 characters, unique in the company ignoring case; a permission outside the catalog is 400 |
+| `PATCH /roles/:id` | `roles.edit` | `name`, `description`, `permissions` (replaces the set) |
+| `DELETE /roles/:id` | `roles.delete` | its members lose it |
+
+Members (another company's user id is 404):
+
+| Route | Needs | |
+| --- | --- | --- |
+| `GET /users` (`limit`, cursor `after`, `q`, `status`: `active` or `disabled`) | `users.view` | active and disabled members, with roles and status; `q` searches name, email and username. Someone invited is not a member until they accept, account or not: they appear only in `GET /users/invitations` |
+| `GET /users/:userId` | `users.view` | one member; an invited account is 404, like a non-member (as are the routes below) |
+| `GET /users/invitations` (`limit`, cursor `after`) | `users.view` | pending (not accepted, not expired) invitations, to emails with or without an account, in the same shape: `invitationId`, `email`, `roles` (those still in the company), `expiresAt`, `invitedBy` (`{ id, name }`, null once that account is deleted), `createdAt` |
+| `DELETE /users/invitations/:invitationId` | `users.create` | 204: cancels a pending invitation; its link answers `invalid_invitation` and an `invited` membership of its email is removed (an active or disabled one stays). The caller must be able to assign each of its roles still in the company (403 `permission_escalation`). Unknown, accepted, expired or another company's id: the same 404 |
+| `POST /users/invitations/:invitationId/resend` | `users.create` | a new 72 h link for a pending invitation, expired ones included (resending is how an expired invitation gets a fresh link), with its roles still in the company; the previous link stops working. Same escalation rule as cancelling; unknown, accepted or another company's id: the same 404; 409 `already_member`/`member_disabled` when the email now belongs to a member |
+| `POST /users` `{ email, roleIds }` | `users.create` | invites the email with those roles. Nobody sets a password for someone else |
+| `PUT /users/:userId/roles` `{ roleIds }` | `users.edit` | replaces the member's roles; takes effect on their next request |
+| `POST /users/:userId/deactivate` | `users.delete` | turns the membership off in this company (see below) |
+| `POST /users/:userId/reactivate` | `users.edit` | turns it on again, with the roles it had |
+| `POST /users/:userId/password-reset` | `users.edit`; 3 per hour per caller | emails the member the forgot-password link (1 h); the caller never sees it |
+
+Company admins change only what belongs to the company (roles and membership status): no route here edits a member's name, username, email or password. Each user does that for themselves with `/auth/me`, `/auth/change-password` and `/auth/change-email`.
+
+### Changing your own email
+
+| Route | Needs | |
+| --- | --- | --- |
+| `POST /auth/change-email` `{ newEmail, currentPassword }` | signed in; 3 per hour | 202: emails `APP_URL/change-email?token=...` (24 h, single use, only its hash stored) to the new address; a new request replaces the pending one, and a password change or `sign-out-all` cancels it. A wrong password is 403 `invalid_current_password`, the current email 400 `same_email`. An address of another account gets the same 202 and no email, so the route reveals no account. 500 when the email cannot be queued: retry |
+| `POST /auth/change-email/confirm` `{ token }` | signed in as the account that asked; 10 per minute | sets the email and marks it verified, emails a notice without any link to the old address, and ends every session (token version bumped, refresh tokens revoked) except this request's, which gets the returned token pair |
+
+The link alone grants nothing: the page at `APP_URL/change-email` posts the token with the signed-in user's access token, so another account, or someone who only reads the new inbox, gets 400 `invalid_email_change`. An address registered since the request is 409 `email_taken` and changes nothing (the link keeps working until it expires). A notice that cannot be queued is only logged: the change stands. Pending invitations to the new email are not accepted by the change; they still go through `POST /invitations/accept`.
+
+### Invitations
+
+`POST /users` (and `adminEmail` on `POST /companies`) emails a link `APP_URL/accept-invitation?token=...`, valid 72 h and usable once. Only a hash of the token is stored. Inviting the same email to the same company again replaces the pending invitation: the previous link stops working. Whether or not the email has an account, the invitation is managed only under `/users/invitations` (list, resend, cancel) and the invitee is not in `GET /users` until they accept, so the routes do not tell who has an account. An invited account that changes its email (`/auth/change-email`) stops being invited by those companies; the invitations stay pending to the address they were sent to. If the email cannot be queued the request answers 500 and the invitation is kept: retry.
+
+The client posts the token to `POST /invitations/accept`:
+
+- New email: it also sends `password` (and optionally `username`, otherwise derived from the email). It gets a verified account, the membership with the invitation's roles, and a token pair. No personal company is created.
+- Existing account: it must be signed in as the invited email (bearer token); it only gets its membership activated, with the invitation's roles.
+- An unknown, used, expired or replaced link, or one of a deactivated company, is the same 400 `invalid_invitation`. A link only ever joins the company that sent it.
+
+### Rules
+
+- No escalation: nobody grants, changes or removes a permission they do not hold. Creating or editing a role, the caller must hold every permission it has now and every permission it will have; deleting one, every permission it has. Giving or taking a role from a member, or inviting with it, the caller must hold all its permissions; re-inviting an email also checks the roles the new invitation drops. The `Admin` role is given or taken only by one of its holders or the platform admin. Deactivating, reactivating or resetting the password of a member needs the same: the caller must be able to assign every role the member holds, so a manager cannot lock out an Admin. Admins and the platform admin hold everything, so this never stops them. Refusals are 403 `permission_escalation`.
+- Never without an Admin: the last active holder of the `Admin` role cannot lose it or be deactivated (409 `last_admin`). The `Admin` role itself cannot be deleted.
+- Not on yourself: the members routes refuse to change the caller's own roles, status or password (403 `self_action_forbidden`); use `/auth/me` and `/auth/change-password`.
+- Deactivation is per company: the member answers 403 `not_a_member` on their next request with that company's `X-Company-Id`, but their account, their sessions and their other companies keep working (tokens are not revoked). Roles and history stay; `reactivate` undoes it. A deactivated member cannot be re-invited: reactivate them instead.
+
+### Error codes
+
+Every error has the same body (`statusCode`, `error`, `message`, and for these a stable `code` to branch on):
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `company_required` | 400 | the route needs `X-Company-Id` |
+| `invalid_company_id` | 400 | `X-Company-Id` is not a single UUID |
+| `not_a_member` | 403 | no active membership in that company, or no such company |
+| `company_inactive` | 403 | the company is deactivated |
+| `signup_disabled` | 403 | `SIGNUP_ENABLED=false` |
+| `company_limit_reached` | 403 | the caller created `MAX_COMPANIES_PER_USER` companies already |
+| `platform_admin_required` | 403 | `adminEmail` sent by someone who is not the platform admin |
+| `slug_taken` | 409 | the company slug is taken |
+| `company_mismatch` | 403 | `PATCH /companies/:id` with `X-Company-Id` of another company |
+| `invalid_invitation` | 400 | unknown, used, expired, replaced or cancelled invitation, or of a deactivated company |
+| `password_required` | 400 | accepting for a new email without `password` |
+| `sign_in_required` | 401 | the invited email has an account: sign in as it first |
+| `invitation_email_mismatch` | 403 | signed in as another email than the invited one |
+| `username_taken` | 409 | the `username` chosen when accepting is taken |
+| `already_member` | 409 | inviting (or resending to) an email that is already an active member |
+| `member_disabled` | 409 | inviting (or resending to) a deactivated member: reactivate them instead |
+| `invalid_roles` | 400 | a role id that is not of the company |
+| `role_name_taken` | 409 | a role with that name (ignoring case) exists in the company |
+| `system_role_readonly` | 403 | editing or deleting the `Admin` role |
+| `permission_escalation` | 403 | granting, changing or removing what the caller does not hold (see Rules) |
+| `self_action_forbidden` | 403 | a members route acting on the caller |
+| `last_admin` | 409 | it would leave the company without an active Admin |
+| `invalid_current_password` | 403 | `change-password` or `change-email` with a wrong current password |
+| `same_email` | 400 | `change-email` to the current email |
+| `invalid_email_change` | 400 | unknown, used, expired or replaced email change link, or one of another account |
+| `email_taken` | 409 | confirming an email change to an address registered since the request |
+
+### Environment
+
+`SIGNUP_ENABLED` (default `true`), `MAX_COMPANIES_PER_USER` (default `10`), `APP_URL` (base of the invitation and email links).
+
+### Pending
+
+- Audit log: not implemented yet (pending). Nothing records who invited, changed roles, deactivated or reset whom.
+
+## Background jobs (BullMQ + Redis)
+
+Queues use Redis at `REDIS_URL` (`redis://localhost:6379` by default; `bun run db:up` starts it). Auth emails are sent from the `mail` queue with retries. Workers run in the API process while `QUEUE_WORKERS=true` (default); set it to `false` for API-only instances and run worker instances with it `true`. `/ready` checks Redis too. The e2e tests need no Redis: queues are in-memory fakes; `bun run test:smoke` checks the queues against the real Redis. In production Redis must require a password (in `REDIS_URL`, `rediss://` for TLS) and not be publicly reachable: mail jobs hold links with live tokens. See `AGENTS.md` (Queues) to add a queue.
+
+## API docs (OpenAPI)
+
+- `/docs`: Swagger UI; `/docs-json`: the OpenAPI document. Served everywhere except `NODE_ENV=production`, where `SWAGGER_ENABLED=true` turns them on.
+- `docs/openapi.json`: the same document, committed, for clients and reviews. It is generated, never edited by hand.
+
+Regenerate it after changing a route, a DTO or a response, and commit it with the change:
+
+```bash
+# builds (nest build, so the Swagger plugin adds the DTO schemas), then writes docs/openapi.json
+$ bun run openapi:export
+
+# exits 1 when docs/openapi.json is out of date, 0 when it is current; writes nothing
+$ bun run openapi:check   # or: bun run openapi:export -- --check
+```
+
+The export needs no PostgreSQL, Redis, SMTP or `.env`: it builds the app's module graph without starting any provider, and uses placeholders for the required variables that are not set. The script never reads `.env`, but `bun run` loads it into the environment by default: `bun --no-env-file run openapi:export` keeps it out. `/docs-json` and the export use the same builder (`createOpenApiDocument()` in `src/platform/openapi/openapi.ts`). `bun run test:e2e` fails when `docs/openapi.json` no longer lists the same routes, tags, summaries, status codes and bearer auth as the app.
+
+## Database (PostgreSQL + Drizzle)
+
+The connection string is read from `DATABASE_URL` (see `.env.example`). Each module keeps its tables in `src/modules/<feature>/<feature>.schema.ts`; `src/schema.ts` re-exports them all. Migrations live in `drizzle/`.
+
+```bash
+# start local PostgreSQL and Redis (docker-compose.yml)
+$ bun run db:up
+
+# apply pending migrations
+$ bun run db:migrate
+
+# after changing the schema: generate a migration, review the SQL, commit it
+$ bun run db:generate --name=<what_changed>
+
+# seed data every environment needs: an empty migration you write by hand
+$ bun run db:generate --custom --name=seed_<what>
+
+# browse the data
+$ bun run db:studio
+```
+
+In production, run `bun run db:migrate` as a release step before the new version starts; the app never migrates at boot. The Docker deploy does it for you (see [Deploy](#deploy-docker-on-a-vps)).
+
+Inject the database in any provider with `@InjectDrizzle() private readonly db: Database` (`Database` from `src/database.ts`).
+
+## First admin
+
+After the migrations, create the first admin, a platform admin (`users.is_platform_admin`), who holds every platform permission and, in any active company (`X-Company-Id`), every company permission:
+
+```bash
+$ bun run db:migrate
+$ ADMIN_EMAIL=ana@example.com ADMIN_NAME=Ana bun run admin:create
+```
+
+- `ADMIN_EMAIL` (required): the admin's email.
+- `ADMIN_NAME` (optional, default `Admin`).
+- `ADMIN_USERNAME` (optional, default the part of the email before `@`). It follows the sign-up rule (3-30 characters: lowercase letters, numbers or `_`), so an email like `ana.lopez@...` needs `ADMIN_USERNAME=ana_lopez`.
+
+It connects with `DATABASE_URL`, creates a verified platform admin, and prints a generated password once: sign in and change it with `POST /auth/change-password`. Running it again for the same email prints no password and changes nothing but making sure the user is a platform admin. An existing account is promoted only if its email is verified: anyone may sign up with that email before the script runs. It exits 1 without a valid `ADMIN_EMAIL`, when the account exists but is not verified, when the username is taken, or when the database is not migrated (run `bun run db:migrate` first).
+
+## Compile and run the project
+
+```bash
+# development
+$ bun run start
+
+# watch mode
+$ bun run start:dev
+
+# production mode
+$ bun run start:prod
+```
+
+## Deploy (Docker on a VPS)
+
+`docker-compose.prod.yml` runs everything on one server, built there from the repository (no registry):
+
+- `caddy`: publishes ports 80 and 443, gets and renews the Let's Encrypt certificate for `DOMAIN` (`Caddyfile`) and proxies to the app.
+- `release`: one-shot, runs `scripts/release.sh` (`bun run release`): `bun run db:migrate`, then `bun run admin:create` when `ADMIN_EMAIL` is set.
+- `app`: `node dist/main.js` on Node 24, production dependencies only, non-root, with a `HEALTHCHECK` on `GET /health`. It starts only after `release` exits 0.
+- `postgres` and `redis` (with a password, `appendonly`, `noeviction`): volumes, no published ports.
+
+The `Dockerfile` builds both images: `--target release` (bun, every dependency, `drizzle/`, `scripts/`, `src/`) and `--target app`.
+
+### Prerequisites
+
+- Docker Engine with the Compose plugin on the VPS, and ports 80 and 443 open.
+- A DNS A record (and AAAA for IPv6) pointing `DOMAIN` to the VPS, before the first deploy: Let's Encrypt checks it.
+
+### `.env.production`
+
+Create it on the VPS next to `docker-compose.prod.yml`. It is git-ignored: never commit it.
+
+| Variable | |
+| --- | --- |
+| `DOMAIN` | required: the domain Caddy serves, e.g. `api.example.com` |
+| `POSTGRES_PASSWORD` | required: `openssl rand -hex 32` (it goes into a URL: letters and digits only) |
+| `REDIS_PASSWORD` | required: `openssl rand -hex 32` (same) |
+| `JWT_SECRET` | required: at least 32 characters, `openssl rand -base64 32` |
+| `APP_URL` | required: the URL the email links point to, e.g. `https://app.example.com` |
+| `MAIL_FROM`, `SMTP_URL` | the sender, and `smtp://` / `smtps://` URL; without `SMTP_URL` emails are only logged |
+| `CORS_ORIGINS` | browser origins allowed, comma separated (empty disables CORS) |
+| `REQUIRE_EMAIL_VERIFICATION`, `THROTTLE_LIMIT`, `QUEUE_WORKERS`, `SWAGGER_ENABLED` | optional, see `src/platform/config/env.validation.ts` |
+| `SIGNUP_ENABLED`, `MAX_COMPANIES_PER_USER` | optional: `true` (`false` turns public sign-up off) and `10` (companies a user may create, the personal one included) |
+| `SHUTDOWN_DELAY_MS`, `STOP_GRACE_PERIOD` | optional: `0` and `60s` (see below) |
+| `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_USERNAME` | optional: the first admin (see [First admin](#first-admin)) |
+
+The compose file sets `NODE_ENV=production`, `PORT=3000`, `TRUST_PROXY=1` (one proxy: Caddy) and builds `DATABASE_URL` and `REDIS_URL` for the internal hostnames from the two passwords: don't set them in the file.
+
+### Deploying
+
+The deploy command, the same for the first deploy and every later one, run from the repository root on the VPS:
+
+```bash
+# first deploy
+$ git clone <repo> app && cd app
+$ nano .env.production
+$ sh scripts/deploy.sh
+
+# every later deploy
+$ sh scripts/deploy.sh
+```
+
+`scripts/deploy.sh` (also `bun run deploy`):
+
+1. Stops if `.env.production` doesn't exist (`ENV_FILE=<path>` uses another file).
+2. `git pull --ff-only` (skipped with `DEPLOY_SKIP_PULL=1`).
+3. Builds both images.
+4. Runs the release step on its own (`docker compose ... run --rm release`), while the current app keeps serving. If it fails, the script stops there, says the running version was left untouched, and exits 1.
+5. `docker compose ... up -d`: replaces the app (and anything else whose image or configuration changed). The release step runs once more first (see below); it is idempotent, so it migrates nothing new.
+6. Prints `docker compose ... ps`.
+
+The new migrations are applied while the previous version is still serving: keep them compatible with it (add columns and tables first, drop what the old code uses in a later deploy).
+
+Background, if you run Compose by hand: `--env-file .env.production` is required, because Compose reads the passwords and `DOMAIN` for the `${...}` in `docker-compose.prod.yml` from it, and stops with `required variable ... is missing a value` without it (`env_file:` in the services only passes the file into the containers). A plain `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build` also runs the release step before the app: when the image or configuration changed Compose recreates the `release` container, otherwise it starts the exited one again, and `app` has `depends_on: release: condition: service_completed_successfully`. But Compose stops the running app container before it runs the release step (it recreates containers before starting them), so if the release fails the site answers 502 until a deploy succeeds. That's why `scripts/deploy.sh` runs the release step first. Never pass `--no-deps` or name only `app`: that skips the release step.
+
+### First admin
+
+Without `ADMIN_EMAIL` the release step migrates, logs `WARNING: ADMIN_EMAIL is not set: skipping admin:create` and the deploy goes on. To create the admin, add `ADMIN_EMAIL` (and `ADMIN_USERNAME` if the part before `@` isn't a valid username) to `.env.production` and run `sh scripts/deploy.sh` again.
+
+The generated password is printed once, in the terminal output of `scripts/deploy.sh`, by step 4 of the deploy that creates the admin: copy it then. `docker compose ... logs release` does not have it: it holds the run from step 5, which only says the admin already exists. Change it with `POST /auth/change-password`. You may leave `ADMIN_EMAIL` set: later runs change nothing.
+
+### Logs
+
+```bash
+$ docker compose -f docker-compose.prod.yml --env-file .env.production ps
+$ docker compose -f docker-compose.prod.yml --env-file .env.production logs -f app
+$ docker compose -f docker-compose.prod.yml --env-file .env.production logs release caddy
+```
+
+### When the release step fails
+
+A failed migration or `admin:create` (invalid `ADMIN_EMAIL`, unverified existing account, username taken) exits 1. `scripts/deploy.sh` stops at step 4 with `ERROR: the release step failed: the running version was left untouched` and exits 1: the previous app keeps running and serving, and the new version is never started. The error is in the script's output (the `run --rm` container is removed). Fix the cause (`.env.production`, or a new migration: never edit a committed one) and run `sh scripts/deploy.sh` again. Migrations already applied stay applied.
+
+### Shutdown
+
+On `docker compose stop` or a redeploy the app gets SIGTERM: workers finish their running job, then the server closes after `SHUTDOWN_DELAY_MS` (0: Caddy proxies to a single app without health checks, so there is nothing to drain). Docker kills it after `stop_grace_period` (`STOP_GRACE_PERIOD`, 60 s): keep it above `SHUTDOWN_DELAY_MS` plus the longest job. Behind a load balancer that health-checks `/health`, set `SHUTDOWN_DELAY_MS` above its interval and raise the grace period with it.
+
+See the NestJS [deployment documentation](https://docs.nestjs.com/deployment) for more.

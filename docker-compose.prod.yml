@@ -1,5 +1,5 @@
 # Production on a single VPS: app, release step, PostgreSQL, Redis and Caddy (HTTPS).
-# Deploy with `sh scripts/deploy.sh` (README, "Deploy (Docker on a VPS)"): it runs the release
+# Deploy with `sh scripts/deploy.sh` (docs/guide.md, "Deploy (Docker on a VPS)"): it runs the release
 # step before replacing the app, so a failed release leaves the running version serving.
 # By hand, --env-file .env.production is required: it fills the ${...} below (passwords, DOMAIN); env_file passes
 # the same file into the app and release containers (APP_ENV_FILE overrides its path).

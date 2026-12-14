@@ -7,7 +7,7 @@ set -eu
 
 ENV_FILE="${ENV_FILE:-.env.production}"
 if [ ! -f "$ENV_FILE" ]; then
-  echo "ERROR: $ENV_FILE not found: create it next to docker-compose.prod.yml (README, \"Deploy (Docker on a VPS)\")." >&2
+  echo "ERROR: $ENV_FILE not found: create it next to docker-compose.prod.yml (docs/guide.md, \"Deploy (Docker on a VPS)\")." >&2
   exit 1
 fi
 APP_ENV_FILE="$ENV_FILE"
