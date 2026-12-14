@@ -1,8 +1,10 @@
 # Production on a single VPS: app, release step, PostgreSQL, Redis and Caddy (HTTPS).
 # Deploy with `sh scripts/deploy.sh` (docs/guide.md, "Deploy (Docker on a VPS)"): it runs the release
 # step before replacing the app, so a failed release leaves the running version serving.
-# By hand, --env-file .env.production is required: it fills the ${...} below (passwords, DOMAIN); env_file passes
-# the same file into the app and release containers (APP_ENV_FILE overrides its path).
+# By hand, from the repository root: docker compose -f deploy/compose.yml --env-file .env.production ...
+# --env-file is required: it fills the ${...} below (passwords, DOMAIN); env_file passes the same file
+# into the app and release containers (APP_ENV_FILE overrides its path).
+# Relative paths here resolve against deploy/: the build context and .env.production are in the repository root (..).
 
 # Its own project name, so it never takes over the dev containers of docker-compose.yml
 # (both would default to the directory name). COMPOSE_PROJECT_NAME still overrides it.
@@ -16,9 +18,9 @@ services:
   # `up` starts it again on every deploy; app waits for it to exit 0.
   release:
     build:
-      context: .
+      context: ..
       target: release
-    env_file: ${APP_ENV_FILE:-.env.production}
+    env_file: ${APP_ENV_FILE:-../.env.production}
     environment:
       NODE_ENV: production
       DATABASE_URL: *database-url
@@ -29,10 +31,10 @@ services:
 
   app:
     build:
-      context: .
+      context: ..
       target: app
     restart: unless-stopped
-    env_file: ${APP_ENV_FILE:-.env.production}
+    env_file: ${APP_ENV_FILE:-../.env.production}
     environment:
       NODE_ENV: production
       PORT: 3000

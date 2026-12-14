@@ -1,4 +1,4 @@
-# Production images (docker-compose.prod.yml):
+# Production images (deploy/compose.yml):
 #   release: bun with every dependency, runs scripts/release.sh (migrations + admin:create)
 #   app:     Node LTS with production dependencies only, runs node dist/main.js
 

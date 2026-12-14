@@ -7,14 +7,15 @@ set -eu
 
 ENV_FILE="${ENV_FILE:-.env.production}"
 if [ ! -f "$ENV_FILE" ]; then
-  echo "ERROR: $ENV_FILE not found: create it next to docker-compose.prod.yml (docs/guide.md, \"Deploy (Docker on a VPS)\")." >&2
+  echo "ERROR: $ENV_FILE not found: create it in the repository root (docs/guide.md, \"Deploy (Docker on a VPS)\")." >&2
   exit 1
 fi
-APP_ENV_FILE="$ENV_FILE"
+# Absolute: Compose resolves env_file against deploy/, not the current directory.
+APP_ENV_FILE="$(cd "$(dirname "$ENV_FILE")" && pwd)/$(basename "$ENV_FILE")"
 export APP_ENV_FILE
 
 compose() {
-  docker compose -f docker-compose.prod.yml --env-file "$ENV_FILE" "$@"
+  docker compose -f deploy/compose.yml --env-file "$ENV_FILE" "$@"
 }
 
 if [ "${DEPLOY_SKIP_PULL:-}" != 1 ]; then

@@ -227,9 +227,9 @@ In production (`NODE_ENV=production`) the app writes JSON lines with `log`, `war
 
 ## Deploy (Docker on a VPS)
 
-`docker-compose.prod.yml` runs everything on one server, built there from the repository (no registry):
+`deploy/compose.yml` runs everything on one server, built there from the repository (no registry):
 
-- `caddy`: publishes ports 80 and 443, gets and renews the Let's Encrypt certificate for `DOMAIN` (`Caddyfile`) and proxies to the app.
+- `caddy`: publishes ports 80 and 443, gets and renews the Let's Encrypt certificate for `DOMAIN` (`deploy/Caddyfile`) and proxies to the app.
 - `release`: one-shot, runs `scripts/release.sh` (`bun run release`): `bun run db:migrate`, then `bun run admin:create` when `ADMIN_EMAIL` is set.
 - `app`: `node dist/main.js` on Node 24, production dependencies only, non-root, with a `HEALTHCHECK` on `GET /health`. It starts only after `release` exits 0.
 - `postgres` and `redis` (with a password, `appendonly`, `noeviction`): volumes, no published ports.
@@ -243,7 +243,7 @@ The `Dockerfile` builds both images: `--target release` (bun, every dependency, 
 
 ### `.env.production`
 
-Create it on the VPS next to `docker-compose.prod.yml`. It is git-ignored: never commit it.
+Create it on the VPS in the repository root (not in `deploy/`). It is git-ignored: never commit it.
 
 | Variable | |
 | --- | --- |
@@ -286,7 +286,7 @@ $ sh scripts/deploy.sh
 
 The new migrations are applied while the previous version is still serving: keep them compatible with it (add columns and tables first, drop what the old code uses in a later deploy).
 
-Background, if you run Compose by hand: `--env-file .env.production` is required, because Compose reads the passwords and `DOMAIN` for the `${...}` in `docker-compose.prod.yml` from it, and stops with `required variable ... is missing a value` without it (`env_file:` in the services only passes the file into the containers). A plain `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build` also runs the release step before the app: when the image or configuration changed Compose recreates the `release` container, otherwise it starts the exited one again, and `app` has `depends_on: release: condition: service_completed_successfully`. But Compose stops the running app container before it runs the release step (it recreates containers before starting them), so if the release fails the site answers 502 until a deploy succeeds. That's why `scripts/deploy.sh` runs the release step first. Never pass `--no-deps` or name only `app`: that skips the release step.
+Background, if you run Compose by hand (from the repository root): `--env-file .env.production` is required, because Compose reads the passwords and `DOMAIN` for the `${...}` in `deploy/compose.yml` from it, and stops with `required variable ... is missing a value` without it (`env_file:` in the services only passes the file into the containers; it resolves against `deploy/`, so it defaults to `../.env.production`, and an `APP_ENV_FILE` override must be absolute). A plain `docker compose -f deploy/compose.yml --env-file .env.production up -d --build` also runs the release step before the app: when the image or configuration changed Compose recreates the `release` container, otherwise it starts the exited one again, and `app` has `depends_on: release: condition: service_completed_successfully`. But Compose stops the running app container before it runs the release step (it recreates containers before starting them), so if the release fails the site answers 502 until a deploy succeeds. That's why `scripts/deploy.sh` runs the release step first. Never pass `--no-deps` or name only `app`: that skips the release step.
 
 ### First admin
 
@@ -297,9 +297,9 @@ The generated password is printed once, in the terminal output of `scripts/deplo
 ### Logs
 
 ```bash
-$ docker compose -f docker-compose.prod.yml --env-file .env.production ps
-$ docker compose -f docker-compose.prod.yml --env-file .env.production logs -f app
-$ docker compose -f docker-compose.prod.yml --env-file .env.production logs release caddy
+$ docker compose -f deploy/compose.yml --env-file .env.production ps
+$ docker compose -f deploy/compose.yml --env-file .env.production logs -f app
+$ docker compose -f deploy/compose.yml --env-file .env.production logs release caddy
 ```
 
 ### When the release step fails
