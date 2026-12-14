@@ -1,0 +1,133 @@
+# Access control
+
+How authentication, authorization, companies, roles, members and invitations are implemented, and the rules to keep when changing them. The invariants that must never be weakened are summed up in [AGENTS.md](../AGENTS.md#security-invariants-never-weaken); what the routes answer (endpoints, rules as users see them, error codes) is in [guide.md](guide.md#companies-roles-and-members).
+
+## Contents
+
+- [Authentication](#authentication)
+- [Authorization](#authorization)
+- [Companies](#companies)
+- [Invitations and memberships](#invitations-and-memberships)
+- [Granting permissions, roles and access](#granting-permissions-roles-and-access)
+- [Scoping a module by company](#scoping-a-module-by-company)
+- [First admin](#first-admin)
+
+## Authentication
+
+`@nestjs/authentication` with a global guard: **every route requires a bearer access token** unless it is marked `@Public()`; without one it answers 401 `missing_credentials` (the guard's `errorCode`). Do not write a custom guard, JWT logic or password hashing: extend what is in `src/modules/auth/`.
+
+- Endpoints live in `src/modules/auth/auth.controller.ts` under `/auth`: `sign-up`, `sign-in`, `refresh`, `sign-out`, `sign-out-all`, `me`, `verify-email`, `verify-email/resend`, `forgot-password`, `reset-password`, `change-password`, `change-email`, `change-email/confirm`.
+- Access token: JWT signed with `JWT_SECRET`, 15 minutes. Refresh token: 30 days, stored in the database (`DrizzleRefreshTokenStore`, `auth/stores/`).
+- Get the signed-in user with `@CurrentUser() user: AuthUser` (`#/modules/authorization/auth-user`); it carries `isPlatformAdmin`, `platformPermissions`, and for the request's company (`X-Company-Id`) `companyId`, `roles` and `permissions` (null and empty without the header).
+- Changing the password or signing out everywhere bumps `users.tokenVersion`, which invalidates older access tokens.
+- `REQUIRE_EMAIL_VERIFICATION=true` refuses sign-in until the email is verified (403 `email_not_verified`). `SIGNUP_ENABLED=false` answers `POST /auth/sign-up` with 403 `signup_disabled`.
+- Sign-up creates, in the same transaction, the user's personal company (named after the username, slug from it with a `-2`, `-3`… suffix when taken), its system `Admin` role and an active membership with it.
+
+Email change:
+
+- `POST /auth/change-email` checks the password and emails a 24 h link to the new address. There is one `email-change` row in `email_tokens` per user, replaced under a user row lock and deleted by `change-password` and `sign-out-all`. A taken address answers the same 202 without sending.
+- `POST /auth/change-email/confirm` (signed in as the requester) sets the email verified, notifies the old address with no link, bumps `tokenVersion`, revokes refresh tokens and returns a new pair to the confirming request. Pending invitations to the new email are not auto-accepted, and the account's `invited` memberships are deleted in the same transaction (`InvitationService.dropInvitedMemberships()`), leaving their invitations pending to the old address.
+
+## Authorization
+
+`@nestjs/authorization`, **deny by default**: a non-public route that declares no permission answers 403.
+
+1. Add the module's actions to the catalog in `src/modules/authorization/permissions.ts`. Permissions inside a company (almost all of them) go in `COMPANY_PERMISSIONS`; `PLATFORM_PERMISSIONS` (`companies.*`) is only for what the platform admin does across companies:
+   ```ts
+   export const COMPANY_PERMISSIONS = {
+     company: ['edit'],
+     users: ['view', 'create', 'edit', 'delete'],
+     roles: ['view', 'create', 'edit', 'delete'],
+     invoices: ['view', 'create'], // new
+   } as const;
+   ```
+   Give every company permission an English label in `COMPANY_PERMISSION_LABELS` (and a new module one in `COMPANY_MODULE_LABELS`), next to the catalog: `GET /permissions` shows them, and a permission without a label does not compile.
+2. Guard each route; every listed permission is required. A company permission is checked in the request's company, so the client sends `X-Company-Id`; without it the route answers 400 `company_required` (`@RequirePermission` also documents the header in OpenAPI). Platform permissions need no header:
+   ```ts
+   @RequirePermission('invoices.view')
+   @Get()
+   findAll() {}
+   ```
+3. Routes any signed-in user may call (their own account, profile) use `@Can.Anyone()` from `@nestjs/authorization`.
+
+How a request gets its permissions:
+
+- `JwtAuth` (`src/modules/auth/jwt-auth.provider.ts`) builds the `AuthUser` on every request with at most two sequential queries: the user with its `is_platform_admin` flag (`UserRepository.findTokenOwner()`), and only for a valid token (the user exists, its `ver` matches) that sends `X-Company-Id`, the access in that company (`RoleRepository.companyAccess()`, one join of company, membership, roles and permissions). Keep this path at that cost.
+- The header must be a single UUID (else 400 `invalid_company_id`) and is lowercased, so `AuthUser.companyId` compares equal to ids from the database and path params.
+- The membership must be `active` and the company active, else 403 `not_a_member` (also answered for an unknown company, so a non-member learns nothing) or `company_inactive` (only to a member).
+
+Roles:
+
+- Roles are rows in `roles` and belong to a company (`roles.company_id`, names unique per company); queries about them live in `RoleRepository` (`src/modules/role/`), never in `UserRepository`.
+- Roles are stored with their permissions in `role_permissions`; stored permissions outside the company catalog are ignored.
+- A member gets roles through `membership_roles`, whose composite foreign keys keep every role inside the membership's company.
+- A system role (`roles.is_system`, the company's `Admin`) holds every company permission, computed, not stored. It is read-only (403 `system_role_readonly`).
+- A user with `users.is_platform_admin` has every platform permission, and every company permission in any active company, member or not.
+- `/roles` manages roles with `roles.*` permissions and `/users` assigns them to members with `users.*` (`PUT /users/:userId/roles`). `bun run user:role` only explains that roles are per company.
+
+## Companies
+
+`src/modules/company/`.
+
+- `POST /companies` (any signed-in user, no `X-Company-Id`) creates a company, its system `Admin` role and the caller's active membership with it, in one transaction.
+- `MAX_COMPANIES_PER_USER` (default 10) counts the companies the user created (`companies.created_by`, the personal one included) and answers 403 `company_limit_reached` past it. The count runs after `SELECT ... FOR UPDATE` on the creator's `users` row (`UserRepository.lockForUpdate()`), so concurrent creates by one user queue and cannot exceed it.
+- The platform admin has no limit and may send `adminEmail`: the company's Admin is then invited (`InvitationService.create()` inside the creation transaction), and the platform admin does not become a member.
+- Slugs are 3-50 lowercase letters, digits and inner hyphens: a taken explicit slug is 409 `slug_taken`, a derived one gets the next free suffix (`INSERT ... ON CONFLICT DO NOTHING`, retried).
+- `PATCH /companies/:id` needs `company.edit` with `X-Company-Id` equal to `:id` (else 403 `company_mismatch`).
+- `GET /companies/mine` lists the caller's active memberships in active companies. The platform admin lists (`GET /companies`, cursor `after`), reads, deactivates and reactivates companies.
+
+## Invitations and memberships
+
+`src/modules/invitation/`. `InvitationService.invite(companyId, email, invitedBy, roleIds?, grantor?)` is the entry point for other modules (`POST /users` calls it with the caller as `grantor`).
+
+Inviting:
+
+- It stores only the SHA-256 hash of a random token (72 h).
+- It replaces the pending invitation of the same company and email (its link stops working). A unique partial index on `(company_id, email) WHERE accepted_at IS NULL` keeps one per pair even under concurrent invites; emails are stored lowercased.
+- It gives an existing account an `invited` membership and keeps the role ids on the invitation (granted on acceptance, those still in the company).
+- It queues the `invitation` email with a `jobId` hashed from the link.
+
+Accepting (`POST /invitations/accept`, optional bearer token, 10 per minute):
+
+- The token is checked first: unknown, used, expired, replaced, or of a deactivated company is the same 400 `invalid_invitation`.
+- A new email needs `password` (400 `password_required`) and gets a verified account, no personal company, and a token pair.
+- An existing account must be signed in as that email (401 `sign_in_required`, 403 `invitation_email_mismatch`) and only gets its membership activated.
+- The claim is one conditional `UPDATE ... WHERE accepted_at IS NULL AND expires_at > now()` in the acceptance transaction, so a token is used once.
+
+Managing:
+
+- `InvitationService.page()` lists pending invitations with the same fields whether or not the email has an account.
+- `InvitationService.cancel(companyId, invitationId, grantor)` (`DELETE /users/invitations/:invitationId`) locks company, invitation, then roles, checks `assertMayAssign()` on the roles it drops, and deletes the invitation and only an `invited` membership.
+- `InvitationService.resend()` (`POST /users/invitations/:invitationId/resend`, expired ones included) does the same checks and replaces the token.
+- An `invited` membership is not a member: `MemberRepository` never returns it (`GET /users`, `/users/:userId` and its actions answer 404), so invitations with and without an account look the same.
+
+Never insert memberships from another module: members join through `InvitationService.invite()`, which refuses roles of another company (400 `invalid_roles`).
+
+## Granting permissions, roles and access
+
+Anything that grants permissions, roles or members' access follows the rules of `src/modules/role/` and `src/modules/member/`:
+
+- No escalation: nobody grants, changes or removes a permission they do not hold (403 `permission_escalation`). A role's current and new permissions must both be among `user.permissions`, and the `Admin` role moves only at the hands of one of its holders or the platform admin.
+- Reuse `assertHolds()` (permissions set on or removed from something) and `assertMayAssign()` (roles given or taken, including the `Admin` rule) from `src/modules/role/utils/escalation.ts`, on the roles read with `RoleRepository.lockForGrant()` in the same transaction; never re-check permissions inline.
+- Call `InvitationService.invite()` from a request with the caller as `grantor` (`AuthUser` fits `Grantor`): it then checks both the roles given and the ones the replaced pending invitation drops, so re-inviting leaves no escalation hole. Without `grantor` no escalation is checked: leave it out only where no caller's grant is involved.
+- Anything that can remove an active Admin (its role, its membership) locks in this order inside one transaction: the company row (`RoleRepository.lockCompany()`), then the membership (`MemberRepository.lockStatus()`), then the roles (`lockForGrant()`/`lockForUpdate()`), and checks `MemberRepository.otherActiveAdmins()` after locking (409 `last_admin`). Another order risks deadlocks with `MemberService` and `InvitationService`.
+- Deactivating a membership (`memberships.status = 'disabled'`) never bumps `users.tokenVersion`: that would sign the user out of every company. Access ends because `JwtAuth` checks the membership on every request with `X-Company-Id`.
+- Members routes refuse to act on the caller (403 `self_action_forbidden`): their own account goes through `/auth/*`.
+
+## Scoping a module by company
+
+Almost every business table belongs to a company. To add one (say `invoices`):
+
+1. The table has `companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' })`. A table that points at another company-owned row carries `company_id` in that foreign key too (a composite key to a `unique(id, company_id)`), as `membership_roles` does with `roles` and `memberships`: the database then refuses a row that mixes two companies.
+2. Every repository method that reads or writes company-owned rows takes `companyId` as a required argument (never optional, never read from a request) and filters on it, writes and lookups by id included: `findById(companyId, id)`, not `findById(id)`. The exceptions are deliberate and few: `RoleRepository.memberCompanies(userId)` (the caller's own memberships), `InvitationRepository.findPending(tokenHash)` (the token tells which company), and the platform admin's cross-company listing.
+3. Routes use company permissions (`COMPANY_PERMISSIONS`, `@RequirePermission('invoices.view')`), so the client sends `X-Company-Id` and the service passes `user.companyId` (never a body or query field) to the repository. When the path names a company too, compare it with `user.companyId` (as `PATCH /companies/:id` does, 403 `company_mismatch`).
+4. Cover it in `test/isolation.e2e-spec.ts` (or a spec built the same way): two companies A and B, each with an Admin, a member with a custom role and data of its own. For every new route assert that A's users with `X-Company-Id` B get the same 403 `not_a_member` as for an unknown company, that A's ids in B's routes answer 404, and that row counts and B's rows are unchanged afterwards. New member or role routes go in its `users` and `roles` blocks. The shared `e2eHelpers()` (`test/support/e2e-helpers.ts`) gives `signUp`, `platformAdmin` and `rows`.
+
+## First admin
+
+The first admin is created by a script, never by a migration: `ADMIN_EMAIL=<email> [ADMIN_NAME=<name>] [ADMIN_USERNAME=<username>] bun run admin:create` (`scripts/admin-create.ts`, reads `DATABASE_URL`). Usage and failure cases are in [guide.md](guide.md#first-admin). Rules to keep:
+
+- It creates a verified platform admin (`is_platform_admin`) and prints a generated password once.
+- For an existing email it only sets `is_platform_admin`, and only if the address is verified: anyone may sign up with that email first.
+- It needs the migrated `users.is_platform_admin` column, so it runs after `bun run db:migrate`.
+- `ADMIN_*` are read only by the script, not declared in `env.validation.ts`.

@@ -1,6 +1,6 @@
 # Guide
 
-Details for using, running and deploying this API. Start with the [README](../README.md); architecture and conventions for contributors are in [AGENTS.md](../AGENTS.md). The OpenAPI document is [openapi.json](openapi.json).
+Details for using, running and deploying this API. Start with the [README](../README.md); the rules for contributors and agents are in [AGENTS.md](../AGENTS.md), with the details in [architecture.md](architecture.md), [access-control.md](access-control.md) and [background-jobs.md](background-jobs.md). The OpenAPI document is [openapi.json](openapi.json).
 
 ## Contents
 
@@ -10,6 +10,7 @@ Details for using, running and deploying this API. Start with the [README](../RE
 - [Database (PostgreSQL + Drizzle)](#database-postgresql--drizzle)
 - [First admin](#first-admin)
 - [Compile and run the project](#compile-and-run-the-project)
+- [Operations](#operations): [configuration](#configuration), [application logs](#application-logs), [health and shutdown](#health-and-shutdown), [workers and Redis](#workers-and-redis)
 - [Deploy (Docker on a VPS)](#deploy-docker-on-a-vps): [prerequisites](#prerequisites), [`.env.production`](#envproduction), [deploying](#deploying), [first admin](#first-admin-1), [logs](#logs), [when the release step fails](#when-the-release-step-fails), [shutdown](#shutdown)
 
 ## Companies, roles and members
@@ -130,7 +131,7 @@ Every error has the same body (`statusCode`, `error`, `message`, and for these a
 
 ## Background jobs (BullMQ + Redis)
 
-Queues use Redis at `REDIS_URL` (`redis://localhost:6379` by default; `bun run db:up` starts it). Auth emails are sent from the `mail` queue with retries. Workers run in the API process while `QUEUE_WORKERS=true` (default); set it to `false` for API-only instances and run worker instances with it `true`. `/ready` checks Redis too. The e2e tests need no Redis: queues are in-memory fakes; `bun run test:smoke` checks the queues against the real Redis. In production Redis must require a password (in `REDIS_URL`, `rediss://` for TLS) and not be publicly reachable: mail jobs hold links with live tokens. See `AGENTS.md` (Queues) to add a queue.
+Queues use Redis at `REDIS_URL` (`redis://localhost:6379` by default; `bun run db:up` starts it). Auth emails are sent from the `mail` queue with retries. Workers run in the API process while `QUEUE_WORKERS=true` (default); set it to `false` for API-only instances and run worker instances with it `true`. `/ready` checks Redis too. The e2e tests need no Redis: queues are in-memory fakes; `bun run test:smoke` checks the queues against the real Redis. In production Redis must require a password (in `REDIS_URL`, `rediss://` for TLS) and not be publicly reachable: mail jobs hold links with live tokens. See [background-jobs.md](background-jobs.md) to add a queue or an email, and [Operations](#workers-and-redis) to run workers.
 
 ## API docs (OpenAPI)
 
@@ -201,6 +202,28 @@ $ bun run start:dev
 # production mode
 $ bun run start:prod
 ```
+
+## Operations
+
+### Configuration
+
+Every env var is declared and validated in `src/platform/config/env.validation.ts`; the app refuses to start with an invalid one. Browser origins allowed by CORS are listed in `CORS_ORIGINS` (comma separated), each a bare origin as the browser sends it: `https://app.example.com` or `http://localhost:5173`, no path, no trailing slash (the app refuses to start otherwise). App-wide HTTP setup (helmet, CORS, trust proxy, docs, shutdown hooks) is in `src/configure-app.ts`.
+
+### Application logs
+
+In production (`NODE_ENV=production`) the app writes JSON lines with `log`, `warn`, `error`, `fatal`; elsewhere readable text that also keeps `debug` and `verbose` (`createLogger()`, `src/platform/logger/logger.ts`). Both mask `password`, `authorization`, `refreshToken` and `token` in logged objects, never in string messages.
+
+### Health and shutdown
+
+- `GET /health` is liveness and checks nothing else. `GET /ready` pings the database and Redis, each with a 3 s timeout (`DATABASE_PING_TIMEOUT_MS` and `REDIS_PING_TIMEOUT_MS` in `src/platform/health/health.constants.ts`); a failure is logged and its reason goes in the 503 body.
+- On SIGTERM the queue workers first finish their running jobs and stop; then `/health` and `/ready` switch to 503 `{ "status": "shutting_down" }` and the app waits `SHUTDOWN_DELAY_MS` (default 0) before closing the HTTP server, the queues, Redis and the database, so the load balancer stops routing traffic first (jobs added meanwhile wait in Redis for another worker).
+- In production behind a load balancer, set `SHUTDOWN_DELAY_MS` above its health-check interval (e.g. `15000`), and the orchestrator's kill grace period above it plus the longest job. The Docker deploy's values are in [Shutdown](#shutdown).
+
+### Workers and Redis
+
+- Workers run in the API process while `QUEUE_WORKERS=true` (default). Set it to `false` for API-only instances and run worker instances from the same image with it `true`: both need `REDIS_URL`.
+- Every registered queue (and worker) connects to Redis when the app boots and keeps reconnecting while it is down; the app still starts and `/ready` reports it. With Redis down, a worker also makes shutdown slower (its close waits on its connections): leave room for that in the kill grace period.
+- Redis in production must use `maxmemory-policy noeviction`, require authentication (a password in `REDIS_URL`, `rediss://` for TLS) and never be publicly reachable: mail jobs carry verification and reset links with live tokens, kept until the job is removed (24 h after it completes or fails). `docker-compose.yml` binds Redis and PostgreSQL to `127.0.0.1` for the same reason.
 
 ## Deploy (Docker on a VPS)
 

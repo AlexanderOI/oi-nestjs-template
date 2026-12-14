@@ -58,7 +58,10 @@ $ bun run test:cov
   - [API docs (OpenAPI)](docs/guide.md#api-docs-openapi)
   - [Database](docs/guide.md#database-postgresql--drizzle) and [first admin](docs/guide.md#first-admin)
   - [Deploy (Docker on a VPS)](docs/guide.md#deploy-docker-on-a-vps)
-- [`AGENTS.md`](AGENTS.md): architecture and conventions, for contributors and agents.
+- [`AGENTS.md`](AGENTS.md): the rules for contributors and agents, with the details in:
+  - [`docs/architecture.md`](docs/architecture.md): folders, adding a feature, repositories and transactions, migrations, errors, OpenAPI, code style.
+  - [`docs/access-control.md`](docs/access-control.md): authentication, permissions, companies, invitations, scoping a module by company.
+  - [`docs/background-jobs.md`](docs/background-jobs.md): queues and email.
 
 ## License
 
