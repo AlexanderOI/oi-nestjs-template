@@ -1,7 +1,30 @@
-import { defineConfig } from 'vitest/config';
+import {
+  defineConfig,
+  type TestProjectInlineConfiguration,
+} from 'vitest/config';
 
-// Every script picks one project: a plain `vitest run` would also run smoke,
-// which needs Redis.
+// Opt-in (bun run test:smoke sets VITEST_SMOKE=1): the real app against the
+// Redis at REDIS_URL. Without it, a plain `vitest run` runs only unit and e2e.
+const smoke: TestProjectInlineConfiguration = {
+  extends: true,
+  test: {
+    name: 'smoke',
+    include: ['test/**/*.smoke-spec.ts'],
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
+    env: {
+      DATABASE_URL:
+        process.env.DATABASE_URL ??
+        'postgres://postgres:postgres@localhost:5432/app',
+      JWT_SECRET: 'test-secret-test-secret-test-secret!',
+      APP_URL: 'http://app.test',
+      CORS_ORIGINS: 'http://front.test',
+      QUEUE_WORKERS: 'true',
+      REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
+    },
+  },
+};
+
 export default defineConfig({
   resolve: {
     tsconfigPaths: true,
@@ -40,26 +63,7 @@ export default defineConfig({
           },
         },
       },
-      // Opt-in (bun run test:smoke): the real app against the Redis at REDIS_URL.
-      {
-        extends: true,
-        test: {
-          name: 'smoke',
-          include: ['test/**/*.smoke-spec.ts'],
-          testTimeout: 30_000,
-          hookTimeout: 30_000,
-          env: {
-            DATABASE_URL:
-              process.env.DATABASE_URL ??
-              'postgres://postgres:postgres@localhost:5432/app',
-            JWT_SECRET: 'test-secret-test-secret-test-secret!',
-            APP_URL: 'http://app.test',
-            CORS_ORIGINS: 'http://front.test',
-            QUEUE_WORKERS: 'true',
-            REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
-          },
-        },
-      },
+      ...(process.env.VITEST_SMOKE === '1' ? [smoke] : []),
     ],
   },
 });
