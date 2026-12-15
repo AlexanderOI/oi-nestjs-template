@@ -46,7 +46,7 @@ const BAD_ID = 'The id is not a UUID';
 @ApiErrorResponse(429, GLOBAL_LIMIT)
 @Controller('companies')
 export class CompanyController {
-  constructor(private readonly companies: CompanyService) {}
+  constructor(private readonly companyService: CompanyService) {}
 
   @ApiOperation({
     summary: 'Create a company',
@@ -66,7 +66,7 @@ export class CompanyController {
     @CurrentUser() user: AuthUser,
     @Body() body: CreateCompanyDto,
   ): Promise<CompanyResponseDto> {
-    return this.companies.create(user, body);
+    return this.companyService.create(user, body);
   }
 
   @ApiOperation({
@@ -79,7 +79,7 @@ export class CompanyController {
   @RequirePermission('companies.view')
   @Get()
   list(@Query() query: ListCompaniesQueryDto): Promise<CompanyPageResponseDto> {
-    return this.companies.page(query.limit, query.after);
+    return this.companyService.page(query.limit, query.after);
   }
 
   // Before ':id', which would otherwise take 'mine' as an id.
@@ -92,7 +92,7 @@ export class CompanyController {
   @Can.Anyone()
   @Get('mine')
   mine(@CurrentUser() user: AuthUser): Promise<MyCompanyResponseDto[]> {
-    return this.companies.mine(user.id);
+    return this.companyService.mine(user.id);
   }
 
   @ApiOperation({ summary: 'A company (platform admin)' })
@@ -105,7 +105,7 @@ export class CompanyController {
   findOne(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CompanyResponseDto> {
-    return this.companies.findOne(id);
+    return this.companyService.findOne(id);
   }
 
   @ApiOperation({
@@ -140,7 +140,7 @@ export class CompanyController {
       });
     }
 
-    return this.companies.update(user.companyId, body);
+    return this.companyService.update(user.companyId, body);
   }
 
   @ApiOperation({
@@ -158,7 +158,7 @@ export class CompanyController {
   deactivate(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CompanyResponseDto> {
-    return this.companies.setActive(id, false);
+    return this.companyService.setActive(id, false);
   }
 
   @ApiOperation({ summary: 'Reactivate a company (platform admin)' })
@@ -172,6 +172,6 @@ export class CompanyController {
   reactivate(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CompanyResponseDto> {
-    return this.companies.setActive(id, true);
+    return this.companyService.setActive(id, true);
   }
 }

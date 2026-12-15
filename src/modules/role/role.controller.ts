@@ -52,7 +52,7 @@ function activeCompany(user: AuthUser): RoleCaller {
 @ApiErrorResponse(429, GLOBAL_LIMIT)
 @Controller('roles')
 export class RoleController {
-  constructor(private readonly roles: RoleService) {}
+  constructor(private readonly roleService: RoleService) {}
 
   @ApiOperation({
     summary: "The company's roles",
@@ -64,7 +64,7 @@ export class RoleController {
   @RequirePermission('roles.view')
   @Get()
   list(@CurrentUser() user: AuthUser): Promise<RoleResponseDto[]> {
-    return this.roles.list(activeCompany(user).companyId);
+    return this.roleService.list(activeCompany(user).companyId);
   }
 
   @ApiOperation({ summary: 'A role of the company' })
@@ -78,7 +78,7 @@ export class RoleController {
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<RoleResponseDto> {
-    return this.roles.findOne(activeCompany(user).companyId, id);
+    return this.roleService.findOne(activeCompany(user).companyId, id);
   }
 
   @ApiOperation({
@@ -99,7 +99,7 @@ export class RoleController {
     @CurrentUser() user: AuthUser,
     @Body() body: CreateRoleDto,
   ): Promise<RoleResponseDto> {
-    return this.roles.create(activeCompany(user), body);
+    return this.roleService.create(activeCompany(user), body);
   }
 
   @ApiOperation({
@@ -119,7 +119,7 @@ export class RoleController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: UpdateRoleDto,
   ): Promise<RoleResponseDto> {
-    return this.roles.update(activeCompany(user), id, body);
+    return this.roleService.update(activeCompany(user), id, body);
   }
 
   @ApiOperation({
@@ -138,6 +138,6 @@ export class RoleController {
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
-    return this.roles.delete(activeCompany(user), id);
+    return this.roleService.delete(activeCompany(user), id);
   }
 }

@@ -12,12 +12,12 @@ export class DatabaseHealthIndicator {
 
   constructor(
     @InjectDrizzle() private readonly db: NodePgDatabase,
-    private readonly indicator: HealthIndicatorService,
+    private readonly healthIndicatorService: HealthIndicatorService,
     @Inject(DATABASE_PING_TIMEOUT_MS) private readonly timeoutMs: number,
   ) {}
 
   async ping() {
-    const check = this.indicator.check('database');
+    const check = this.healthIndicatorService.check('database');
 
     try {
       await withTimeout(

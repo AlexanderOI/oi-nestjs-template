@@ -29,8 +29,8 @@ const NOT_A_MEMBER = {
 @Injectable()
 export class JwtAuth extends JwtBearerProvider<AuthUser> {
   constructor(
-    private readonly users: UserRepository,
-    private readonly roles: RoleRepository,
+    private readonly userRepository: UserRepository,
+    private readonly roleRepository: RoleRepository,
     registry: AuthenticationRegistry,
   ) {
     super();
@@ -49,7 +49,7 @@ export class JwtAuth extends JwtBearerProvider<AuthUser> {
   async validate({ sub, ver }: JwtClaims): Promise<AuthUser | null> {
     if (!sub) return null;
 
-    const found = await this.users.findTokenOwner(sub);
+    const found = await this.userRepository.findTokenOwner(sub);
     if (!found || (ver ?? 0) !== found.tokenVersion) return null;
 
     return {
@@ -75,7 +75,7 @@ export class JwtAuth extends JwtBearerProvider<AuthUser> {
     }
 
     const companyId = header.toLowerCase();
-    const access = await this.roles.companyAccess(user.id, companyId);
+    const access = await this.roleRepository.companyAccess(user.id, companyId);
     const member = access?.membershipStatus === 'active';
 
     if (!access || (!member && !user.isPlatformAdmin)) {

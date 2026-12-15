@@ -75,19 +75,19 @@ export class InvitationService {
 
   constructor(
     @InjectDrizzle() private readonly db: Database,
-    private readonly invitations: InvitationRepository,
-    private readonly companies: CompanyRepository,
-    private readonly roles: RoleRepository,
-    private readonly users: UserRepository,
+    private readonly invitationRepository: InvitationRepository,
+    private readonly companyRepository: CompanyRepository,
+    private readonly roleRepository: RoleRepository,
+    private readonly userRepository: UserRepository,
     private readonly passwordHasher: PasswordHasher,
-    private readonly tokens: TokenService,
+    private readonly tokenService: TokenService,
     private readonly mails: MailQueue,
     templates: MailTemplates,
-    config: ConfigService<EnvironmentVariables, true>,
+    configService: ConfigService<EnvironmentVariables, true>,
   ) {
     templates.register(INVITATION_TEMPLATE, InvitationMail);
 
-    const appUrl = config.get('APP_URL', { infer: true }).replace(/\/$/, '');
+    const appUrl = configService.get('APP_URL', { infer: true }).replace(/\/$/, '');
     this.acceptUrl = `${appUrl}/accept-invitation`;
   }
 
@@ -101,19 +101,19 @@ export class InvitationService {
     roleIds: string[] = [],
     grantor?: Grantor,
   ) {
-    const company = await this.companies.findById(companyId);
+    const company = await this.companyRepository.findById(companyId);
     if (!company) throw new NotFoundException('Company not found');
 
     const wanted = [...new Set(roleIds.map((id) => id.toLowerCase()))];
     const normalized = email.trim().toLowerCase();
 
     const created = await this.db.transaction(async (tx) => {
-      await this.roles.lockCompany(companyId, tx);
+      await this.roleRepository.lockCompany(companyId, tx);
       const pending =
-        (await this.invitations.pendingRoleIds(companyId, normalized, tx)) ??
+        (await this.invitationRepository.pendingRoleIds(companyId, normalized, tx)) ??
         [];
 
-      const found = await this.roles.lockForGrant(
+      const found = await this.roleRepository.lockForGrant(
         companyId,
         [...new Set([...wanted, ...pending])],
         tx,
@@ -160,10 +160,10 @@ export class InvitationService {
     tx: Transaction,
   ): Promise<CreatedInvitation> {
     const normalized = email.trim().toLowerCase();
-    const userId = await this.users.findIdByEmail(normalized, tx);
+    const userId = await this.userRepository.findIdByEmail(normalized, tx);
 
     if (userId) {
-      const status = await this.companies.membershipStatus(
+      const status = await this.companyRepository.membershipStatus(
         companyId,
         userId,
         tx,
@@ -187,14 +187,14 @@ export class InvitationService {
         });
       }
 
-      await this.companies.addMembership(
+      await this.companyRepository.addMembership(
         { companyId, userId, status: 'invited', invitedBy },
         tx,
       );
     }
 
     const token = randomBytes(32).toString('base64url');
-    const { expiresAt } = await this.invitations.replacePending(
+    const { expiresAt } = await this.invitationRepository.replacePending(
       {
         companyId,
         email: normalized,
@@ -212,13 +212,13 @@ export class InvitationService {
   // The same fields whether or not the email has an account; only roles still
   // in the company.
   async page(companyId: string, limit: number, after?: string) {
-    const { items, nextCursor } = await this.invitations.page(
+    const { items, nextCursor } = await this.invitationRepository.page(
       companyId,
       limit,
       after,
     );
 
-    const roles = await this.roles.names(companyId, [
+    const roles = await this.roleRepository.names(companyId, [
       ...new Set(items.flatMap((item) => item.roleIds)),
     ]);
 
@@ -243,8 +243,8 @@ export class InvitationService {
   // reason. Only an `invited` membership of its email is deleted.
   async cancel(companyId: string, invitationId: string, grantor: Grantor) {
     await this.db.transaction(async (tx) => {
-      await this.roles.lockCompany(companyId, tx);
-      const invitation = await this.invitations.lockPending(
+      await this.roleRepository.lockCompany(companyId, tx);
+      const invitation = await this.invitationRepository.lockPending(
         companyId,
         invitationId,
         tx,
@@ -254,14 +254,14 @@ export class InvitationService {
 
       assertMayAssign(
         grantor,
-        await this.roles.lockForGrant(companyId, invitation.roleIds, tx),
+        await this.roleRepository.lockForGrant(companyId, invitation.roleIds, tx),
       );
 
-      await this.invitations.delete(companyId, invitationId, tx);
-      const userId = await this.users.findIdByEmail(invitation.email, tx);
+      await this.invitationRepository.delete(companyId, invitationId, tx);
+      const userId = await this.userRepository.findIdByEmail(invitation.email, tx);
 
       if (userId) {
-        await this.companies.removeInvitedMembership(companyId, userId, tx);
+        await this.companyRepository.removeInvitedMembership(companyId, userId, tx);
       }
     });
   }
@@ -275,12 +275,12 @@ export class InvitationService {
     invitedBy: string,
     grantor: Grantor,
   ) {
-    const company = await this.companies.findById(companyId);
+    const company = await this.companyRepository.findById(companyId);
     if (!company) throw invitationNotFound();
 
     const created = await this.db.transaction(async (tx) => {
-      await this.roles.lockCompany(companyId, tx);
-      const invitation = await this.invitations.lockPending(
+      await this.roleRepository.lockCompany(companyId, tx);
+      const invitation = await this.invitationRepository.lockPending(
         companyId,
         invitationId,
         tx,
@@ -289,7 +289,7 @@ export class InvitationService {
 
       if (!invitation) throw invitationNotFound();
 
-      const found = await this.roles.lockForGrant(
+      const found = await this.roleRepository.lockForGrant(
         companyId,
         invitation.roleIds,
         tx,
@@ -317,7 +317,7 @@ export class InvitationService {
   // After the account's email changed: its invitations stay pending to the
   // address they were sent to.
   dropInvitedMemberships(userId: string, tx: Transaction) {
-    return this.companies.removeInvitedMemberships(userId, tx);
+    return this.companyRepository.removeInvitedMemberships(userId, tx);
   }
 
   // Rejects when the email cannot be queued (Redis down past the timeout).
@@ -333,15 +333,15 @@ export class InvitationService {
 
   // The token is checked first, so a bad one answers the same 400 whoever
   // asks and whatever else the body says.
-  async accept(body: AcceptInvitationDto, caller: AuthUser | null) {
+  async accept(body: AcceptInvitationDto, authUser: AuthUser | null) {
     const tokenHash = hashToken(body.token);
-    const invitation = await this.invitations.findPending(tokenHash);
+    const invitation = await this.invitationRepository.findPending(tokenHash);
     if (!invitation) throw invalidInvitation();
 
-    const userId = await this.users.findIdByEmail(invitation.email);
+    const userId = await this.userRepository.findIdByEmail(invitation.email);
 
     if (userId) {
-      return this.acceptAsMember(invitation, tokenHash, userId, caller);
+      return this.acceptAsMember(invitation, tokenHash, userId, authUser);
     }
 
     return this.acceptWithNewAccount(invitation, tokenHash, body);
@@ -351,10 +351,10 @@ export class InvitationService {
     invitation: PendingInvitation,
     tokenHash: string,
     userId: string,
-    caller: AuthUser | null,
+    authUser: AuthUser | null,
   ) {
-    if (!caller) throw signInRequired();
-    if (caller.id !== userId) {
+    if (!authUser) throw signInRequired();
+    if (authUser.id !== userId) {
       throw new ForbiddenException({
         statusCode: 403,
         error: 'Forbidden',
@@ -364,7 +364,7 @@ export class InvitationService {
     }
 
     await this.db.transaction(async (tx) => {
-      const claimed = await this.invitations.claim(
+      const claimed = await this.invitationRepository.claim(
         invitation.companyId,
         tokenHash,
         tx,
@@ -377,7 +377,7 @@ export class InvitationService {
       await this.join(invitation, userId, tx);
     });
 
-    const owner = await this.users.findTokenOwner(userId);
+    const owner = await this.userRepository.findTokenOwner(userId);
 
     return this.issue(invitation.companyId, userId, owner?.tokenVersion ?? 0);
   }
@@ -404,11 +404,11 @@ export class InvitationService {
     for (let attempt = 0; attempt < USERNAME_ATTEMPTS; attempt++) {
       const candidate = username
         ? username
-        : nextFreeUsername(base, await this.users.usernamesStartingWith(base));
+        : nextFreeUsername(base, await this.userRepository.usernamesStartingWith(base));
 
       try {
         const created = await this.db.transaction(async (tx) => {
-          const claimed = await this.invitations.claim(
+          const claimed = await this.invitationRepository.claim(
             invitation.companyId,
             tokenHash,
             tx,
@@ -418,7 +418,7 @@ export class InvitationService {
             throw invalidInvitation();
           }
 
-          const user = await this.users.createIfAbsent(
+          const user = await this.userRepository.createIfAbsent(
             {
               email: invitation.email,
               name: candidate,
@@ -430,7 +430,7 @@ export class InvitationService {
           );
 
           if (!user) {
-            if (await this.users.findIdByEmail(invitation.email, tx)) {
+            if (await this.userRepository.findIdByEmail(invitation.email, tx)) {
               throw signInRequired();
             }
             throw new UsernameCollision();
@@ -469,7 +469,7 @@ export class InvitationService {
     userId: string,
     tx: Transaction,
   ) {
-    const active = await this.companies.activateMembership(
+    const active = await this.companyRepository.activateMembership(
       invitation.companyId,
       userId,
       invitation.invitedBy,
@@ -478,7 +478,7 @@ export class InvitationService {
 
     if (!active) throw invalidInvitation();
 
-    await this.roles.grant(
+    await this.roleRepository.grant(
       invitation.companyId,
       userId,
       invitation.roleIds,
@@ -487,7 +487,7 @@ export class InvitationService {
   }
 
   private async issue(companyId: string, userId: string, tokenVersion: number) {
-    const tokens = await this.tokens.issue(userId, {
+    const tokens = await this.tokenService.issue(userId, {
       method: 'invitation',
       claims: { ver: tokenVersion },
     });

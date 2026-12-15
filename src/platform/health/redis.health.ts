@@ -11,12 +11,12 @@ export class RedisHealthIndicator {
 
   constructor(
     @Inject(REDIS_CLIENT) private readonly redis: RedisClient,
-    private readonly indicator: HealthIndicatorService,
+    private readonly healthIndicatorService: HealthIndicatorService,
     @Inject(REDIS_PING_TIMEOUT_MS) private readonly timeoutMs: number,
   ) {}
 
   async ping() {
-    const check = this.indicator.check('redis');
+    const check = this.healthIndicatorService.check('redis');
 
     try {
       await withTimeout(

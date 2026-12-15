@@ -46,33 +46,33 @@ function assertNotSelf(caller: MemberCaller, userId: string) {
 export class MemberService {
   constructor(
     @InjectDrizzle() private readonly db: Database,
-    private readonly members: MemberRepository,
-    private readonly roles: RoleRepository,
-    private readonly invitations: InvitationService,
-    private readonly auth: AuthService,
+    private readonly memberRepository: MemberRepository,
+    private readonly roleRepository: RoleRepository,
+    private readonly invitationService: InvitationService,
+    private readonly authService: AuthService,
   ) {}
 
   page(companyId: string, filter: MemberFilter) {
-    return this.members.page(companyId, filter);
+    return this.memberRepository.page(companyId, filter);
   }
 
   async findOne(companyId: string, userId: string): Promise<Member> {
-    const member = await this.members.findOne(companyId, userId);
+    const member = await this.memberRepository.findOne(companyId, userId);
     if (!member) throw notFound();
 
     return member;
   }
 
   pendingInvitations(companyId: string, limit: number, after?: string) {
-    return this.invitations.page(companyId, limit, after?.toLowerCase());
+    return this.invitationService.page(companyId, limit, after?.toLowerCase());
   }
 
   cancelInvitation(caller: MemberCaller, invitationId: string) {
-    return this.invitations.cancel(caller.companyId, invitationId, caller);
+    return this.invitationService.cancel(caller.companyId, invitationId, caller);
   }
 
   resendInvitation(caller: MemberCaller, invitationId: string) {
-    return this.invitations.resend(
+    return this.invitationService.resend(
       caller.companyId,
       invitationId,
       caller.id,
@@ -81,7 +81,7 @@ export class MemberService {
   }
 
   invite(caller: MemberCaller, email: string, roleIds: string[]) {
-    return this.invitations.invite(
+    return this.invitationService.invite(
       caller.companyId,
       email,
       caller.id,
@@ -99,13 +99,13 @@ export class MemberService {
     const { companyId } = caller;
 
     return this.db.transaction(async (tx) => {
-      await this.roles.lockCompany(companyId, tx);
-      const status = await this.members.lockStatus(companyId, userId, tx);
+      await this.roleRepository.lockCompany(companyId, tx);
+      const status = await this.memberRepository.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
 
-      const current = await this.roles.memberRoleIds(companyId, userId, tx);
+      const current = await this.roleRepository.memberRoleIds(companyId, userId, tx);
       const wanted = [...new Set(roleIds.map((id) => id.toLowerCase()))];
-      const found = await this.roles.lockForGrant(
+      const found = await this.roleRepository.lockForGrant(
         companyId,
         [...new Set([...current, ...wanted])],
         tx,
@@ -131,9 +131,9 @@ export class MemberService {
         await this.assertAnotherAdmin(companyId, userId, tx);
       }
 
-      await this.roles.replaceMemberRoles(companyId, userId, wanted, tx);
+      await this.roleRepository.replaceMemberRoles(companyId, userId, wanted, tx);
 
-      return (await this.members.findOne(companyId, userId, tx))!;
+      return (await this.memberRepository.findOne(companyId, userId, tx))!;
     });
   }
 
@@ -144,8 +144,8 @@ export class MemberService {
     const { companyId } = caller;
 
     return this.db.transaction(async (tx) => {
-      await this.roles.lockCompany(companyId, tx);
-      const status = await this.members.lockStatus(companyId, userId, tx);
+      await this.roleRepository.lockCompany(companyId, tx);
+      const status = await this.memberRepository.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
 
       if (status === 'active') {
@@ -155,10 +155,10 @@ export class MemberService {
           await this.assertAnotherAdmin(companyId, userId, tx);
         }
 
-        await this.members.setStatus(companyId, userId, 'disabled', tx);
+        await this.memberRepository.setStatus(companyId, userId, 'disabled', tx);
       }
 
-      return (await this.members.findOne(companyId, userId, tx))!;
+      return (await this.memberRepository.findOne(companyId, userId, tx))!;
     });
   }
 
@@ -167,15 +167,15 @@ export class MemberService {
     const { companyId } = caller;
 
     return this.db.transaction(async (tx) => {
-      const status = await this.members.lockStatus(companyId, userId, tx);
+      const status = await this.memberRepository.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
 
       if (status === 'disabled') {
         await this.heldRoles(caller, userId, tx);
-        await this.members.setStatus(companyId, userId, 'active', tx);
+        await this.memberRepository.setStatus(companyId, userId, 'active', tx);
       }
 
-      return (await this.members.findOne(companyId, userId, tx))!;
+      return (await this.memberRepository.findOne(companyId, userId, tx))!;
     });
   }
 
@@ -184,7 +184,7 @@ export class MemberService {
     const member = await this.findOne(caller.companyId, userId);
     await this.heldRoles(caller, userId);
 
-    this.auth.forgotPassword(member.email);
+    this.authService.forgotPassword(member.email);
   }
 
   // Turning a member off or on, or resetting their password, is refused to
@@ -194,9 +194,9 @@ export class MemberService {
     userId: string,
     db: Executor = this.db,
   ) {
-    const held = await this.roles.lockForGrant(
+    const held = await this.roleRepository.lockForGrant(
       caller.companyId,
-      await this.roles.memberRoleIds(caller.companyId, userId, db),
+      await this.roleRepository.memberRoleIds(caller.companyId, userId, db),
       db,
     );
 
@@ -210,7 +210,7 @@ export class MemberService {
     userId: string,
     tx: Transaction,
   ) {
-    if ((await this.members.otherActiveAdmins(companyId, userId, tx)) > 0) {
+    if ((await this.memberRepository.otherActiveAdmins(companyId, userId, tx)) > 0) {
       return;
     }
 

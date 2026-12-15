@@ -40,7 +40,7 @@ const HOUR_IN_MS = 60 * 60_000;
 @Can.Anyone()
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly authService: AuthService) {}
 
   @ApiOperation({
     summary: 'Create an account',
@@ -56,7 +56,7 @@ export class AuthController {
   @Throttle({ default: { limit: 10, ttl: HOUR_IN_MS } })
   @Post('sign-up')
   signUp(@Body() body: SignUpDto): Promise<UserResponseDto> {
-    return this.auth.signUp(body);
+    return this.authService.signUp(body);
   }
 
   @ApiOperation({
@@ -77,7 +77,7 @@ export class AuthController {
   @Post('sign-in')
   @HttpCode(200)
   signIn(@Body() body: SignInDto): Promise<TokensResponseDto> {
-    return this.auth.signIn(body);
+    return this.authService.signIn(body);
   }
 
   @ApiOperation({
@@ -96,7 +96,7 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(200)
   refresh(@Body() body: RefreshTokenDto): Promise<TokensResponseDto> {
-    return this.auth.refresh(body.refreshToken);
+    return this.authService.refresh(body.refreshToken);
   }
 
   @ApiOperation({ summary: 'Sign out: revoke a refresh token' })
@@ -110,7 +110,7 @@ export class AuthController {
   @Post('sign-out')
   @HttpCode(204)
   signOut(@Body() body: RefreshTokenDto) {
-    return this.auth.signOut(body.refreshToken);
+    return this.authService.signOut(body.refreshToken);
   }
 
   @ApiOperation({
@@ -125,7 +125,7 @@ export class AuthController {
   @Post('sign-out-all')
   @HttpCode(204)
   signOutAll(@CurrentUser() user: AuthUser) {
-    return this.auth.signOutEverywhere(user.id);
+    return this.authService.signOutEverywhere(user.id);
   }
 
   @ApiOperation({
@@ -163,7 +163,7 @@ export class AuthController {
   @Post('verify-email')
   @HttpCode(204)
   verifyEmail(@Body() body: TokenDto) {
-    return this.auth.verifyEmail(body.token);
+    return this.authService.verifyEmail(body.token);
   }
 
   @ApiOperation({
@@ -180,7 +180,7 @@ export class AuthController {
   @Post('verify-email/resend')
   @HttpCode(202)
   resendVerification(@CurrentUser() user: AuthUser) {
-    return this.auth.resendVerification(user);
+    return this.authService.resendVerification(user);
   }
 
   @ApiOperation({
@@ -196,7 +196,7 @@ export class AuthController {
   @Post('forgot-password')
   @HttpCode(202)
   forgotPassword(@Body() body: ForgotPasswordDto) {
-    this.auth.forgotPassword(body.email);
+    this.authService.forgotPassword(body.email);
   }
 
   @ApiOperation({
@@ -212,7 +212,7 @@ export class AuthController {
   @Post('reset-password')
   @HttpCode(204)
   resetPassword(@Body() body: ResetPasswordDto) {
-    return this.auth.resetPassword(body.token, body.password);
+    return this.authService.resetPassword(body.token, body.password);
   }
 
   @ApiOperation({
@@ -236,7 +236,7 @@ export class AuthController {
     @CurrentUser() user: AuthUser,
     @Body() body: ChangePasswordDto,
   ): Promise<TokensResponseDto> {
-    return this.auth.changePassword(
+    return this.authService.changePassword(
       user.id,
       body.currentPassword,
       body.newPassword,
@@ -268,7 +268,7 @@ export class AuthController {
     @CurrentUser() user: AuthUser,
     @Body() body: ChangeEmailDto,
   ): Promise<void> {
-    await this.auth.requestEmailChange(
+    await this.authService.requestEmailChange(
       user,
       body.newEmail,
       body.currentPassword,
@@ -299,6 +299,6 @@ export class AuthController {
     @CurrentUser() user: AuthUser,
     @Body() body: TokenDto,
   ): Promise<TokensResponseDto> {
-    return this.auth.confirmEmailChange(user, body.token);
+    return this.authService.confirmEmailChange(user, body.token);
   }
 }

@@ -16,7 +16,7 @@ export const VERIFY_EMAIL_TEMPLATE = 'verify-email';
 @Injectable()
 export class UserEmailVerificationHandler extends EmailVerificationHandler {
   constructor(
-    private readonly users: UserRepository,
+    private readonly userRepository: UserRepository,
     private readonly mails: MailQueue,
     registry: AuthenticationRegistry,
     templates: MailTemplates,
@@ -35,7 +35,7 @@ export class UserEmailVerificationHandler extends EmailVerificationHandler {
   }
 
   markVerified(userId: string, email: string) {
-    return this.users.markVerified(userId, email);
+    return this.userRepository.markVerified(userId, email);
   }
 
   isVerified(user: unknown) {

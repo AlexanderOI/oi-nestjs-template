@@ -60,27 +60,27 @@ export class AuthService {
 
   constructor(
     @InjectDrizzle() private readonly db: Database,
-    private readonly users: UserRepository,
-    private readonly companies: CompanyService,
-    private readonly invitations: InvitationService,
+    private readonly userRepository: UserRepository,
+    private readonly companyService: CompanyService,
+    private readonly invitationService: InvitationService,
     private readonly passwordHasher: PasswordHasher,
-    private readonly tokens: TokenService,
-    private readonly emailVerification: EmailVerificationService,
-    private readonly passwordReset: PasswordResetService,
-    private readonly config: ConfigService<EnvironmentVariables, true>,
+    private readonly tokenService: TokenService,
+    private readonly emailVerificationService: EmailVerificationService,
+    private readonly passwordResetService: PasswordResetService,
+    private readonly configService: ConfigService<EnvironmentVariables, true>,
     private readonly emailTokens: DrizzleEmailTokenStore,
     private readonly mails: MailQueue,
     templates: MailTemplates,
   ) {
     templates.register(CHANGE_EMAIL_TEMPLATE, ChangeEmailMail);
     templates.register(EMAIL_CHANGED_TEMPLATE, EmailChangedMail);
-    const appUrl = config.get('APP_URL', { infer: true }).replace(/\/$/, '');
+    const appUrl = this.configService.get('APP_URL', { infer: true }).replace(/\/$/, '');
     this.changeEmailUrl = `${appUrl}/change-email`;
   }
 
   // The user and their personal company (companies S5) commit together.
   async signUp({ email, name, password, username }: SignUpDto) {
-    if (!this.config.get('SIGNUP_ENABLED', { infer: true })) {
+    if (!this.configService.get('SIGNUP_ENABLED', { infer: true })) {
       throw new ForbiddenException({
         statusCode: 403,
         error: 'Forbidden',
@@ -92,12 +92,12 @@ export class AuthService {
     const passwordHash = await this.passwordHasher.hash(password);
     const user = await this.db
       .transaction(async (tx) => {
-        const user = await this.users.create(
+        const user = await this.userRepository.create(
           { email, name, password: passwordHash, username },
           tx,
         );
 
-        await this.companies.createPersonal(user, tx);
+        await this.companyService.createPersonal(user, tx);
         return user;
       })
       .catch((error: unknown) => {
@@ -107,7 +107,7 @@ export class AuthService {
         throw error;
       });
 
-    await this.emailVerification.send(user).catch((error: unknown) => {
+    await this.emailVerificationService.send(user).catch((error: unknown) => {
       this.logger.error('Could not queue the verification email', error);
     });
 
@@ -115,7 +115,7 @@ export class AuthService {
   }
 
   async signIn({ email, password }: SignInDto) {
-    const found = await this.users.findCredentials(email);
+    const found = await this.userRepository.findCredentials(email);
     const valid = await this.passwordHasher.verify(password, found?.password);
 
     if (!valid || !found) {
@@ -124,7 +124,7 @@ export class AuthService {
 
     if (
       !found.user.verified &&
-      this.config.get('REQUIRE_EMAIL_VERIFICATION', { infer: true })
+      this.configService.get('REQUIRE_EMAIL_VERIFICATION', { infer: true })
     ) {
       throw new ForbiddenException({
         statusCode: 403,
@@ -138,22 +138,22 @@ export class AuthService {
   }
 
   refresh(refreshToken: string) {
-    return this.tokens.refresh(refreshToken);
+    return this.tokenService.refresh(refreshToken);
   }
 
   async signOut(refreshToken: string) {
-    await this.tokens.revoke(refreshToken);
+    await this.tokenService.revoke(refreshToken);
   }
 
   // A pending email change dies with the sessions, as after a password change.
   async signOutEverywhere(userId: string) {
-    await this.users.bumpTokenVersion(userId);
-    await this.tokens.revokeAll(userId);
+    await this.userRepository.bumpTokenVersion(userId);
+    await this.tokenService.revokeAll(userId);
     await this.emailTokens.deleteUserEmailTokens(userId, 'email-change');
   }
 
   async verifyEmail(token: string) {
-    const verified = await this.emailVerification.verify(token);
+    const verified = await this.emailVerificationService.verify(token);
 
     if (!verified) {
       throw new BadRequestException('Invalid or expired verification link');
@@ -164,15 +164,15 @@ export class AuthService {
   // still be added once Redis is back. SMTP failures are retried by the job.
   async resendVerification(user: AuthUser) {
     if (user.verified) return;
-    await this.emailVerification.send(user);
+    await this.emailVerificationService.send(user);
   }
 
   forgotPassword(email: string) {
-    this.passwordReset.request(email);
+    this.passwordResetService.request(email);
   }
 
   async resetPassword(token: string, password: string) {
-    const result = await this.passwordReset.reset(token, password);
+    const result = await this.passwordResetService.reset(token, password);
 
     if (!result) {
       throw new BadRequestException('Invalid or expired reset link');
@@ -184,7 +184,7 @@ export class AuthService {
     currentPassword: string,
     newPassword: string,
   ) {
-    const stored = await this.users.findPassword(userId);
+    const stored = await this.userRepository.findPassword(userId);
     const valid = await this.passwordHasher.verify(currentPassword, stored);
 
     if (!valid) {
@@ -192,8 +192,8 @@ export class AuthService {
     }
 
     const passwordHash = await this.passwordHasher.hash(newPassword);
-    const tokenVersion = await this.users.updatePassword(userId, passwordHash);
-    await this.tokens.revokeAll(userId);
+    const tokenVersion = await this.userRepository.updatePassword(userId, passwordHash);
+    await this.tokenService.revokeAll(userId);
     await this.emailTokens.deleteUserEmailTokens(userId, 'email-change');
 
     return this.issue(userId, tokenVersion);
@@ -207,7 +207,7 @@ export class AuthService {
     newEmail: string,
     currentPassword: string,
   ) {
-    const stored = await this.users.findPassword(user.id);
+    const stored = await this.userRepository.findPassword(user.id);
     const valid = await this.passwordHasher.verify(currentPassword, stored);
 
     if (!valid) {
@@ -225,10 +225,10 @@ export class AuthService {
 
     const token = randomBytes(32).toString('base64url');
     const saved = await this.db.transaction(async (tx) => {
-      await this.users.lockForUpdate(user.id, tx);
+      await this.userRepository.lockForUpdate(user.id, tx);
       await this.emailTokens.deleteUserEmailTokens(user.id, 'email-change', tx);
 
-      if (await this.users.findIdByEmail(newEmail, tx)) return false;
+      if (await this.userRepository.findIdByEmail(newEmail, tx)) return false;
 
       const now = Date.now();
       await this.emailTokens.saveEmailToken(
@@ -282,10 +282,10 @@ export class AuthService {
           throw new BadRequestException(INVALID_EMAIL_CHANGE);
         }
 
-        const result = await this.users.changeEmail(user.id, record.email, tx);
+        const result = await this.userRepository.changeEmail(user.id, record.email, tx);
         if (!result) throw new BadRequestException(INVALID_EMAIL_CHANGE);
 
-        await this.invitations.dropInvitedMemberships(user.id, tx);
+        await this.invitationService.dropInvitedMemberships(user.id, tx);
 
         return { ...result, email: record.email };
       })
@@ -301,7 +301,7 @@ export class AuthService {
         throw error;
       });
 
-    await this.tokens.revokeAll(user.id);
+    await this.tokenService.revokeAll(user.id);
 
     await this.mails
       .send(
@@ -322,7 +322,7 @@ export class AuthService {
   }
 
   private issue(userId: string, tokenVersion: number) {
-    return this.tokens.issue(userId, {
+    return this.tokenService.issue(userId, {
       method: 'password',
       claims: { ver: tokenVersion },
     });

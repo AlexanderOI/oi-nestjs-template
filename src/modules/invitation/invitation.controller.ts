@@ -18,7 +18,7 @@ import { tooManyRequests } from '#/platform/openapi/error-descriptions';
 @ApiTags('invitations')
 @Controller('invitations')
 export class InvitationController {
-  constructor(private readonly invitations: InvitationService) {}
+  constructor(private readonly invitationService: InvitationService) {}
 
   // One route for both cases: the link does not say whether the email has an
   // account, so the client posts the token with whatever session it has.
@@ -55,6 +55,6 @@ export class InvitationController {
     @CurrentUser() user: AuthUser | null,
     @Body() body: AcceptInvitationDto,
   ): Promise<AcceptInvitationResponseDto> {
-    return this.invitations.accept(body, user);
+    return this.invitationService.accept(body, user);
   }
 }

@@ -10,10 +10,10 @@ export function workerProvider(processor: Type<WorkerHost>): Provider {
     provide: processor,
     inject: [ConfigService, ModuleRef],
     useFactory: (
-      config: ConfigService<EnvironmentVariables, true>,
+      configService: ConfigService<EnvironmentVariables, true>,
       moduleRef: ModuleRef,
     ) =>
-      config.get('QUEUE_WORKERS', { infer: true })
+      configService.get('QUEUE_WORKERS', { infer: true })
         ? moduleRef.create(processor)
         : null,
   };

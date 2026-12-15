@@ -43,11 +43,11 @@ export class CompanyService {
 
   constructor(
     @InjectDrizzle() private readonly db: Database,
-    private readonly companies: CompanyRepository,
-    private readonly roles: RoleRepository,
-    private readonly users: UserRepository,
-    private readonly invitations: InvitationService,
-    private readonly config: ConfigService<EnvironmentVariables, true>,
+    private readonly companyRepository: CompanyRepository,
+    private readonly roleRepository: RoleRepository,
+    private readonly userRepository: UserRepository,
+    private readonly invitationService: InvitationService,
+    private readonly configService: ConfigService<EnvironmentVariables, true>,
   ) {}
 
   async createPersonal(user: { id: string; username: string }, tx: Transaction) {
@@ -64,8 +64,8 @@ export class CompanyService {
 
   // The count runs after locking the creator's row, so concurrent creates by
   // one user queue behind each other and each sees the ones committed before.
-  async create(caller: AuthUser, { name, slug, adminEmail }: CreateCompanyDto) {
-    if (adminEmail !== undefined && !caller.isPlatformAdmin) {
+  async create(authUser: AuthUser, { name, slug, adminEmail }: CreateCompanyDto) {
+    if (adminEmail !== undefined && !authUser.isPlatformAdmin) {
       throw new ForbiddenException({
         statusCode: 403,
         error: 'Forbidden',
@@ -76,11 +76,11 @@ export class CompanyService {
     }
 
     const { company, invitation } = await this.db.transaction(async (tx) => {
-      if (!caller.isPlatformAdmin) {
-        await this.users.lockForUpdate(caller.id, tx);
-        const created = await this.companies.countCreatedBy(caller.id, tx);
+      if (!authUser.isPlatformAdmin) {
+        await this.userRepository.lockForUpdate(authUser.id, tx);
+        const created = await this.companyRepository.countCreatedBy(authUser.id, tx);
 
-        if (created >= this.config.get('MAX_COMPANIES_PER_USER', { infer: true })) {
+        if (created >= this.configService.get('MAX_COMPANIES_PER_USER', { infer: true })) {
           throw new ForbiddenException({
             statusCode: 403,
             error: 'Forbidden',
@@ -92,22 +92,22 @@ export class CompanyService {
 
       const company = await this.insert(
         slug ? { name, slug } : { name, base: slugify(name) },
-        caller.id,
+        authUser.id,
         tx,
       );
 
       let invitation: CreatedInvitation | null = null;
 
       if (adminEmail === undefined) {
-        await this.makeAdmin(company.id, caller.id, tx);
+        await this.makeAdmin(company.id, authUser.id, tx);
       } else {
-        const adminRole = await this.roles.createSystemAdmin(company.id, tx);
-        invitation = await this.invitations.create(
+        const adminRole = await this.roleRepository.createSystemAdmin(company.id, tx);
+        invitation = await this.invitationService.create(
           {
             companyId: company.id,
             companyName: company.name,
             email: adminEmail,
-            invitedBy: caller.id,
+            invitedBy: authUser.id,
             roleIds: [adminRole],
           },
           tx,
@@ -118,7 +118,7 @@ export class CompanyService {
     });
 
     if (invitation) {
-      await this.invitations.send(invitation).catch((error: unknown) => {
+      await this.invitationService.send(invitation).catch((error: unknown) => {
         this.logger.error('Could not queue the invitation email', error);
       });
     }
@@ -127,7 +127,7 @@ export class CompanyService {
   }
 
   async update(id: string, changes: UpdateCompanyDto) {
-    const company = await this.companies
+    const company = await this.companyRepository
       .update(id, changes)
       .catch((error: unknown) => {
         if (error instanceof SlugTakenError) throw slugTaken();
@@ -140,35 +140,35 @@ export class CompanyService {
   }
 
   page(limit: number, after?: string) {
-    return this.companies.page(limit, after);
+    return this.companyRepository.page(limit, after);
   }
 
   async findOne(id: string) {
-    const company = await this.companies.findById(id);
+    const company = await this.companyRepository.findById(id);
     if (!company) throw notFound();
 
     return company;
   }
 
   async setActive(id: string, active: boolean) {
-    const company = await this.companies.setActive(id, active);
+    const company = await this.companyRepository.setActive(id, active);
     if (!company) throw notFound();
 
     return company;
   }
 
   mine(userId: string) {
-    return this.roles.memberCompanies(userId);
+    return this.roleRepository.memberCompanies(userId);
   }
 
   private async makeAdmin(companyId: string, userId: string, tx: Transaction) {
-    const adminRole = await this.roles.createSystemAdmin(companyId, tx);
-    await this.companies.addMembership(
+    const adminRole = await this.roleRepository.createSystemAdmin(companyId, tx);
+    await this.companyRepository.addMembership(
       { companyId, userId, status: 'active' },
       tx,
     );
 
-    await this.roles.grant(companyId, userId, [adminRole], tx);
+    await this.roleRepository.grant(companyId, userId, [adminRole], tx);
   }
 
   // An explicit slug that is taken is a 409; a derived one gets the next
@@ -179,7 +179,7 @@ export class CompanyService {
     tx: Transaction,
   ): Promise<Company> {
     if ('slug' in target) {
-      const company = await this.companies.insertIfSlugFree(
+      const company = await this.companyRepository.insertIfSlugFree(
         { name: target.name, slug: target.slug, createdBy },
         tx,
       );
@@ -192,10 +192,10 @@ export class CompanyService {
     for (let attempt = 0; attempt < SLUG_ATTEMPTS; attempt++) {
       const slug = nextFreeSlug(
         target.base,
-        await this.companies.slugsLike(target.base, tx),
+        await this.companyRepository.slugsLike(target.base, tx),
       );
 
-      const company = await this.companies.insertIfSlugFree(
+      const company = await this.companyRepository.insertIfSlugFree(
         { name: target.name, slug, createdBy },
         tx,
       );

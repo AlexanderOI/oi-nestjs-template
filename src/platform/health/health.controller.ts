@@ -15,7 +15,7 @@ import { RedisHealthIndicator } from '#/platform/health/redis.health';
 @Controller()
 export class HealthController {
   constructor(
-    private readonly health: HealthCheckService,
+    private readonly healthCheckService: HealthCheckService,
     private readonly database: DatabaseHealthIndicator,
     private readonly redis: RedisHealthIndicator,
   ) {}
@@ -28,7 +28,7 @@ export class HealthController {
   @Get('health')
   @HealthCheck()
   live() {
-    return this.health.check([]);
+    return this.healthCheckService.check([]);
   }
 
   @ApiOperation({
@@ -39,7 +39,7 @@ export class HealthController {
   @Get('ready')
   @HealthCheck()
   ready() {
-    return this.health.check([
+    return this.healthCheckService.check([
       () => this.database.ping(),
       () => this.redis.ping(),
     ]);

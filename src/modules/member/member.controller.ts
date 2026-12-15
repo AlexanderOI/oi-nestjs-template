@@ -76,7 +76,7 @@ function caller(user: AuthUser): MemberCaller {
 @ApiErrorResponse(429, GLOBAL_LIMIT)
 @Controller('users')
 export class MemberController {
-  constructor(private readonly members: MemberService) {}
+  constructor(private readonly memberService: MemberService) {}
 
   @ApiOperation({
     summary: "The company's members",
@@ -92,7 +92,7 @@ export class MemberController {
     @CurrentUser() user: AuthUser,
     @Query() query: ListMembersQueryDto,
   ): Promise<MemberPageResponseDto> {
-    return this.members.page(caller(user).companyId, query);
+    return this.memberService.page(caller(user).companyId, query);
   }
 
   // Before ':userId', which would take 'invitations' as an id.
@@ -110,7 +110,7 @@ export class MemberController {
     @CurrentUser() user: AuthUser,
     @Query() query: ListInvitationsQueryDto,
   ): Promise<PendingInvitationPageResponseDto> {
-    return this.members.pendingInvitations(
+    return this.memberService.pendingInvitations(
       caller(user).companyId,
       query.limit,
       query.after,
@@ -142,7 +142,7 @@ export class MemberController {
     @CurrentUser() user: AuthUser,
     @Param('invitationId', ParseUUIDPipe) invitationId: string,
   ): Promise<void> {
-    return this.members.cancelInvitation(caller(user), invitationId.toLowerCase());
+    return this.memberService.cancelInvitation(caller(user), invitationId.toLowerCase());
   }
 
   @ApiOperation({
@@ -174,7 +174,7 @@ export class MemberController {
     @CurrentUser() user: AuthUser,
     @Param('invitationId', ParseUUIDPipe) invitationId: string,
   ): Promise<InvitationResponseDto> {
-    return this.members.resendInvitation(caller(user), invitationId.toLowerCase());
+    return this.memberService.resendInvitation(caller(user), invitationId.toLowerCase());
   }
 
   @ApiOperation({ summary: 'A member of the company' })
@@ -188,7 +188,7 @@ export class MemberController {
     @CurrentUser() user: AuthUser,
     @Param('userId', ParseUUIDPipe) userId: string,
   ): Promise<MemberResponseDto> {
-    return this.members.findOne(caller(user).companyId, userId.toLowerCase());
+    return this.memberService.findOne(caller(user).companyId, userId.toLowerCase());
   }
 
   @ApiOperation({
@@ -218,7 +218,7 @@ export class MemberController {
     @CurrentUser() user: AuthUser,
     @Body() body: InviteMemberDto,
   ): Promise<InvitationResponseDto> {
-    return this.members.invite(caller(user), body.email, body.roleIds);
+    return this.memberService.invite(caller(user), body.email, body.roleIds);
   }
 
   @ApiOperation({
@@ -247,7 +247,7 @@ export class MemberController {
     @Param('userId', ParseUUIDPipe) userId: string,
     @Body() body: MemberRolesDto,
   ): Promise<MemberResponseDto> {
-    return this.members.setRoles(caller(user), userId.toLowerCase(), body.roleIds);
+    return this.memberService.setRoles(caller(user), userId.toLowerCase(), body.roleIds);
   }
 
   @ApiOperation({
@@ -267,7 +267,7 @@ export class MemberController {
     @CurrentUser() user: AuthUser,
     @Param('userId', ParseUUIDPipe) userId: string,
   ): Promise<MemberResponseDto> {
-    return this.members.deactivate(caller(user), userId.toLowerCase());
+    return this.memberService.deactivate(caller(user), userId.toLowerCase());
   }
 
   @ApiOperation({
@@ -285,7 +285,7 @@ export class MemberController {
     @CurrentUser() user: AuthUser,
     @Param('userId', ParseUUIDPipe) userId: string,
   ): Promise<MemberResponseDto> {
-    return this.members.reactivate(caller(user), userId.toLowerCase());
+    return this.memberService.reactivate(caller(user), userId.toLowerCase());
   }
 
   @ApiOperation({
@@ -306,6 +306,6 @@ export class MemberController {
     @CurrentUser() user: AuthUser,
     @Param('userId', ParseUUIDPipe) userId: string,
   ): Promise<void> {
-    return this.members.passwordReset(caller(user), userId.toLowerCase());
+    return this.memberService.passwordReset(caller(user), userId.toLowerCase());
   }
 }

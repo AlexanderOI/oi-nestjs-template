@@ -15,7 +15,7 @@ export const RESET_PASSWORD_TEMPLATE = 'reset-password';
 @Injectable()
 export class UserPasswordResetHandler extends PasswordResetHandler {
   constructor(
-    private readonly users: UserRepository,
+    private readonly userRepository: UserRepository,
     private readonly mails: MailQueue,
     registry: AuthenticationRegistry,
     templates: MailTemplates,
@@ -26,7 +26,7 @@ export class UserPasswordResetHandler extends PasswordResetHandler {
   }
 
   async findUser(email: string) {
-    const found = await this.users.findCredentials(email);
+    const found = await this.userRepository.findCredentials(email);
     return found
       ? {
           id: found.user.id,
@@ -46,6 +46,6 @@ export class UserPasswordResetHandler extends PasswordResetHandler {
   }
 
   async updatePassword(userId: string, passwordHash: string) {
-    await this.users.updatePassword(userId, passwordHash);
+    await this.userRepository.updatePassword(userId, passwordHash);
   }
 }
