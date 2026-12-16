@@ -34,6 +34,7 @@ import {
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { MailQueue } from '#/platform/mail/mail.queue';
 import { MailTemplates } from '#/platform/mail/mail.templates';
+import type { PageWindow } from '#/platform/pagination/pagination';
 
 export const INVITATION_TEMPLATE = 'invitation';
 const TTL_MS = 72 * 60 * 60_000;
@@ -211,11 +212,10 @@ export class InvitationService {
 
   // The same fields whether or not the email has an account; only roles still
   // in the company.
-  async page(companyId: string, limit: number, after?: string) {
-    const { items, nextCursor } = await this.invitationRepository.page(
+  async page(companyId: string, window: PageWindow) {
+    const { items, nextCursor, total } = await this.invitationRepository.page(
       companyId,
-      limit,
-      after,
+      window,
     );
 
     const roles = await this.roleRepository.names(companyId, [
@@ -235,6 +235,7 @@ export class InvitationService {
         createdAt: item.createdAt,
       })),
       nextCursor,
+      total,
     };
   }
 

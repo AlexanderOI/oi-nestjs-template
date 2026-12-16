@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PageResponseDto } from '#/platform/pagination/page-response.dto';
 import {
   MEMBER_STATUSES,
   type MemberStatus,
@@ -37,17 +38,7 @@ export class MemberResponseDto {
   isAdmin: boolean;
 }
 
-export class MemberPageResponseDto {
-  items: MemberResponseDto[];
-
-  @ApiProperty({
-    type: String,
-    format: 'uuid',
-    nullable: true,
-    description: 'Pass as `after` for the next page; null on the last one',
-  })
-  nextCursor: string | null;
-}
+export class MemberPageResponseDto extends PageResponseDto(MemberResponseDto) {}
 
 export class InvitationResponseDto {
   @ApiProperty({ format: 'email' })

@@ -35,6 +35,7 @@ This file holds the rules for every task. Before working in an area, read its gu
 - Only repositories (and `src/modules/auth/stores/`) run Drizzle queries. They throw domain errors (`<feature>.errors.ts`), never `HttpException`; the service maps them.
 - A write that spans repositories runs in one transaction opened by the service, which passes `tx` down. Never queue a job, send an email or call out inside a transaction: do it after it commits.
 - Errors: throw Nest `HttpException`s; the global `AllExceptionsFilter` builds the single body `{ statusCode, error, message, code? }`, where `code` is stable for clients to branch on. Anything else answers a 500 without details.
+- Paginated lists use `src/platform/pagination/` (`PaginationQueryDto`, `pageWindow()`, `toPage()`, `PageResponseDto()`): cursor `after` or `page`, and `{ items, nextCursor, total }`; see `docs/architecture.md`, Pagination.
 - App-wide HTTP setup (middleware, CORS, global settings) goes in `src/configure-app.ts`, never only in `main.ts`: the tests don't run `main.ts`.
 - Every env var is declared and validated in `src/platform/config/env.validation.ts` and read with `ConfigService<EnvironmentVariables, true>` and `config.get('NAME', { infer: true })`; no `process.env` in `src/` (only the logger in `main.ts`). Log with `new Logger(MyClass.name)`.
 

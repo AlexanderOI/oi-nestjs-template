@@ -17,6 +17,7 @@ import type { Database, Executor, Transaction } from '#/database';
 import { memberships } from '#/modules/company/company.schema';
 import { membershipRoles, roles } from '#/modules/role/role.schema';
 import { users } from '#/modules/user/user.schema';
+import { type PageWindow, toPage } from '#/platform/pagination/pagination';
 
 export interface Member {
   userId: string;
@@ -32,8 +33,6 @@ export const MEMBER_STATUSES = ['active', 'disabled'] as const;
 export type MemberStatus = (typeof MEMBER_STATUSES)[number];
 
 export interface MemberFilter {
-  limit: number;
-  after?: string;
   q?: string;
   status?: MemberStatus;
 }
@@ -56,36 +55,41 @@ const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&');
 export class MemberRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  async page(companyId: string, { limit, after, q, status }: MemberFilter) {
+  async page(companyId: string, window: PageWindow, { q, status }: MemberFilter) {
+    const { limit, after, offset } = window;
     const pattern = q ? `%${escapeLike(q)}%` : undefined;
-    const rows = await this.db
-      .select(columns)
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(
-        and(
-          eq(memberships.companyId, companyId),
-          isMember,
-          status ? eq(memberships.status, status) : undefined,
-          after ? gt(memberships.userId, after) : undefined,
-          pattern
-            ? or(
-                ilike(users.name, pattern),
-                ilike(users.email, pattern),
-                ilike(users.username, pattern),
-              )
-            : undefined,
-        ),
-      )
-      .orderBy(asc(memberships.userId))
-      .limit(limit + 1);
+    const filter = and(
+      eq(memberships.companyId, companyId),
+      isMember,
+      status ? eq(memberships.status, status) : undefined,
+      pattern
+        ? or(
+            ilike(users.name, pattern),
+            ilike(users.email, pattern),
+            ilike(users.username, pattern),
+          )
+        : undefined,
+    );
 
-    const page = rows.slice(0, limit);
+    const [rows, [{ total }]] = await Promise.all([
+      this.db
+        .select(columns)
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(and(filter, after ? gt(memberships.userId, after) : undefined))
+        .orderBy(asc(memberships.userId))
+        .limit(limit + 1)
+        .offset(offset),
+      this.db
+        .select({ total: count() })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(filter),
+    ]);
 
-    return {
-      items: await this.withRoles(companyId, page, this.db),
-      nextCursor: rows.length > limit ? rows[limit - 1].userId : null,
-    };
+    const page = toPage(rows, window, total, (row) => row.userId);
+
+    return { ...page, items: await this.withRoles(companyId, page.items, this.db) };
   }
 
   async findOne(

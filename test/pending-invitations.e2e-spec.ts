@@ -102,6 +102,7 @@ describe('Pending invitations (e2e)', () => {
     (await as(http().get(`/users/invitations?${query}`), by).expect(200)).body as {
       items: { invitationId: string; email: string }[];
       nextCursor: string | null;
+      total: number;
     };
 
   const cancel = (by: SignedUpUser, id: string) =>
@@ -208,6 +209,23 @@ describe('Pending invitations (e2e)', () => {
       expect(first.nextCursor).toBe(all[1]);
       const second = await list(owner, `limit=2&after=${first.nextCursor}`);
       expect(second.items.map((i) => i.invitationId)).toEqual(all.slice(2, 4));
+    });
+
+    it('jumps to a page with `page`, and gives the total either way', async () => {
+      const all = await list(owner);
+      const ids = all.items.map((i) => i.invitationId);
+      expect(all.total).toBe(ids.length);
+
+      const second = await list(owner, 'limit=2&page=2');
+      expect(second.items.map((i) => i.invitationId)).toEqual(ids.slice(2, 4));
+      expect(second.total).toBe(ids.length);
+
+      const both = await as(
+        http().get(`/users/invitations?page=1&after=${ids[0]}`),
+        owner,
+      ).expect(400);
+      expect(both.body.code).toBe('pagination_conflict');
+      await as(http().get('/users/invitations?page=0'), owner).expect(400);
     });
 
     it('validates the query, and needs users.view in the company', async () => {
@@ -461,7 +479,7 @@ describe('Pending invitations (e2e)', () => {
 
       for (const email of emails) {
         const found = await as(http().get('/users').query({ q: email }), owner).expect(200);
-        expect(found.body).toEqual({ items: [], nextCursor: null });
+        expect(found.body).toEqual({ items: [], nextCursor: null, total: 0 });
       }
       const all = (await as(http().get('/users?limit=100'), owner).expect(200)).body.items.map(
         (m: { email: string }) => m.email,

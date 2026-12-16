@@ -10,7 +10,6 @@ import { AuthService } from '#/modules/auth/auth.service';
 import { InvitationService } from '#/modules/invitation/invitation.service';
 import {
   type Member,
-  type MemberFilter,
   MemberRepository,
 } from '#/modules/member/member.repository';
 import {
@@ -19,6 +18,9 @@ import {
   invalidRoles,
 } from '#/modules/role/utils/escalation';
 import { RoleRepository } from '#/modules/role/role.repository';
+import type { ListMembersQueryDto } from '#/modules/member/dto/list-members-query.dto';
+import type { PaginationQueryDto } from '#/platform/pagination/pagination-query.dto';
+import { pageWindow } from '#/platform/pagination/pagination';
 
 export interface MemberCaller extends Grantor {
   id: string;
@@ -52,8 +54,8 @@ export class MemberService {
     private readonly authService: AuthService,
   ) {}
 
-  page(companyId: string, filter: MemberFilter) {
-    return this.memberRepository.page(companyId, filter);
+  page(companyId: string, query: ListMembersQueryDto) {
+    return this.memberRepository.page(companyId, pageWindow(query), query);
   }
 
   async findOne(companyId: string, userId: string): Promise<Member> {
@@ -63,8 +65,8 @@ export class MemberService {
     return member;
   }
 
-  pendingInvitations(companyId: string, limit: number, after?: string) {
-    return this.invitationService.page(companyId, limit, after?.toLowerCase());
+  pendingInvitations(companyId: string, query: PaginationQueryDto) {
+    return this.invitationService.page(companyId, pageWindow(query));
   }
 
   cancelInvitation(caller: MemberCaller, invitationId: string) {

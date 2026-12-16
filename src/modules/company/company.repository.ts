@@ -3,6 +3,7 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, asc, count, eq, gt, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { isUniqueViolation } from '#/platform/database/errors';
+import { type PageWindow, toPage } from '#/platform/pagination/pagination';
 import {
   companies,
   memberships,
@@ -73,18 +74,21 @@ export class CompanyRepository {
     return company ?? null;
   }
 
-  async page(limit: number, after?: string) {
-    const rows = await this.db
-      .select(columns)
-      .from(companies)
-      .where(after ? gt(companies.id, after) : undefined)
-      .orderBy(asc(companies.id))
-      .limit(limit + 1);
+  async page(window: PageWindow) {
+    const { limit, after, offset } = window;
 
-    return {
-      items: rows.slice(0, limit),
-      nextCursor: rows.length > limit ? rows[limit - 1].id : null,
-    };
+    const [rows, [{ total }]] = await Promise.all([
+      this.db
+        .select(columns)
+        .from(companies)
+        .where(after ? gt(companies.id, after) : undefined)
+        .orderBy(asc(companies.id))
+        .limit(limit + 1)
+        .offset(offset),
+      this.db.select({ total: count() }).from(companies),
+    ]);
+
+    return toPage(rows, window, total, (row) => row.id);
   }
 
   async update(

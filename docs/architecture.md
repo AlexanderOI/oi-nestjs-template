@@ -8,6 +8,7 @@ How the code is organized and how to add to it. The rules every task must follow
 - [Where new code goes](#where-new-code-goes)
 - [Adding a feature](#adding-a-feature)
 - [Repositories and transactions](#repositories-and-transactions)
+- [Pagination](#pagination)
 - [Tables and migrations](#tables-and-migrations)
 - [Errors](#errors)
 - [OpenAPI](#openapi)
@@ -97,6 +98,18 @@ Cover the feature with an e2e test using `createTestApp()`. A company-scoped fea
 - Never queue a job or call out inside the transaction: do it after it commits.
 - Repositories throw domain errors, never HTTP exceptions (see [Errors](#errors)). `isUniqueViolation()` (`#/platform/database/errors`) tells a unique-constraint error apart.
 
+## Pagination
+
+Every paginated list uses `src/platform/pagination/`, ordered by its id column, cursor and page number both:
+
+- **Query**: `@Query() query: PaginationQueryDto` (`limit`, `after`, `page`). A list with filters extends it: `class ListMembersQueryDto extends PaginationQueryDto` adds `q` and `status`.
+- **Service**: `pageWindow(query)` turns it into a `PageWindow` (`{ limit, after, offset }`) and throws 400 `pagination_conflict` when both `page` and `after` come; it passes the window to the repository with the filters apart.
+- **Repository**: one `page(window, ...)` method runs the page (`where` with `gt(id, after)`, `orderBy(asc(id))`, `.limit(limit + 1)`, `.offset(offset)`) and the `count()` with the same filters but no cursor, in parallel, and returns `toPage(rows, window, total, (row) => row.id)`.
+- **Response**: `class NotePageResponseDto extends PageResponseDto(NoteResponseDto) {}`, the `{ items, nextCursor, total }` body.
+- **OpenAPI**: `@ApiErrorResponse(400, INVALID_PAGINATION)` (`#/platform/openapi/error-descriptions`), joined to the route's other 400 reasons.
+
+`src/modules/company/` (`GET /companies`) is the reference.
+
 ## Tables and migrations
 
 1. Add the tables to the module's `<feature>.schema.ts`. Schema files import each other and `platform/database/utils/columns` with relative `.js` paths, not `#/`: drizzle-kit and `bun scripts/` load them outside the app, where `#/` resolves to `dist/`.
@@ -135,7 +148,7 @@ Every endpoint is documented; a new one gets:
 
 - its controller's tag (`@ApiTags('<feature>')`) and `@ApiOperation({ summary })`, plus a `description` only for what isn't obvious (rate limits, env flags, what a 202 means, which tokens stop working);
 - its success response with the status it really answers and a response class for the body (`@ApiOkResponse({ type: NoteResponseDto })`, a `*-response.dto.ts` in the module's `dto/`, mirroring what the service returns; annotate the handler's return type with it so the compiler checks it), or `@ApiNoContentResponse()` / `@ApiAcceptedResponse()`;
-- its error responses as the route really answers them, with `@ApiErrorResponse(status, description)` (`#/platform/openapi/api-error-response`, the `ErrorResponse` body): 400 when it validates a body, 401 when it needs a token, 403/404/409 from its rules, 429 (every route not under `@SkipThrottle()`). Reuse the shared descriptions: the generic ones (`NO_TOKEN`, `GLOBAL_LIMIT`, `VALIDATION_FAILED`, `EMAIL_NOT_QUEUED`, `tooManyRequests()`) from `#/platform/openapi/error-descriptions`, the company ones (`NO_COMPANY`, `BAD_ID`, `forbidden()`) from `#/modules/authorization/utils/error-descriptions`; keep only a module's own texts local;
+- its error responses as the route really answers them, with `@ApiErrorResponse(status, description)` (`#/platform/openapi/api-error-response`, the `ErrorResponse` body): 400 when it validates a body, 401 when it needs a token, 403/404/409 from its rules, 429 (every route not under `@SkipThrottle()`). Reuse the shared descriptions: the generic ones (`NO_TOKEN`, `GLOBAL_LIMIT`, `VALIDATION_FAILED`, `INVALID_PAGINATION`, `EMAIL_NOT_QUEUED`, `tooManyRequests()`) from `#/platform/openapi/error-descriptions`, the company ones (`NO_COMPANY`, `BAD_ID`, `forbidden()`) from `#/modules/authorization/utils/error-descriptions`; keep only a module's own texts local;
 - `@ApiBearerAuth()` when it requires a token (not on `@Public()` routes).
 
 The document's title, description and version are `API_INFO` in `src/configure-app.ts`, passed to `setupOpenApi()` and to `scripts/openapi-export.ts`; `platform/openapi/` holds no app text. `createOpenApiDocument()` builds the document for both `/docs-json` and `docs/openapi.json`. That file is committed and generated, never edited by hand: `bun run openapi:export` (it runs `nest build`, then `node scripts/openapi-export.ts`: bun doesn't resolve the `#/*` imports of `dist/`) regenerates it without a database, Redis or `.env`; commit it with the change. `bun run openapi:check` exits 1 when it is stale, and `test/openapi.e2e-spec.ts` fails when it no longer lists the app's routes, tags, summaries, status codes and bearer auth.

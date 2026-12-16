@@ -6,6 +6,9 @@ export const NO_TOKEN =
 export const GLOBAL_LIMIT =
   'Too many requests: THROTTLE_LIMIT per minute (default 100)';
 
+export const INVALID_PAGINATION =
+  'Invalid `limit`, `after` or `page`, or both `page` and `after` (`code: pagination_conflict`)';
+
 export const EMAIL_NOT_QUEUED = 'The email could not be queued';
 
 export const tooManyRequests = (limit: number, per: 'minute' | 'hour') =>

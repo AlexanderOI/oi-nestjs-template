@@ -74,7 +74,7 @@ Roles:
 - The platform admin has no limit and may send `adminEmail`: the company's Admin is then invited (`InvitationService.create()` inside the creation transaction), and the platform admin does not become a member.
 - Slugs are 3-50 lowercase letters, digits and inner hyphens: a taken explicit slug is 409 `slug_taken`, a derived one gets the next free suffix (`INSERT ... ON CONFLICT DO NOTHING`, retried).
 - `PATCH /companies/:id` needs `company.edit` with `X-Company-Id` equal to `:id` (else 403 `company_mismatch`).
-- `GET /companies/mine` lists the caller's active memberships in active companies. The platform admin lists (`GET /companies`, cursor `after`), reads, deactivates and reactivates companies.
+- `GET /companies/mine` lists the caller's active memberships in active companies. The platform admin lists (`GET /companies`, paginated), reads, deactivates and reactivates companies.
 
 ## Invitations and memberships
 

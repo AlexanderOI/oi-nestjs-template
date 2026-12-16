@@ -1,38 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
-import {
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Max,
-  MaxLength,
-  Min,
-} from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import {
   MEMBER_STATUSES,
   type MemberStatus,
 } from '#/modules/member/member.repository';
+import { PaginationQueryDto } from '#/platform/pagination/pagination-query.dto';
 
-export class ListMembersQueryDto {
-  @ApiProperty({ required: false, minimum: 1, maximum: 100, default: 20 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100)
-  limit: number = 20;
-
-  @ApiProperty({
-    required: false,
-    format: 'uuid',
-    description: 'The `nextCursor` of the previous page',
-  })
-  @IsOptional()
-  @IsUUID()
-  after?: string;
-
+export class ListMembersQueryDto extends PaginationQueryDto {
   @ApiProperty({
     required: false,
     maxLength: 100,

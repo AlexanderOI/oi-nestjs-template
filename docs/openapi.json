@@ -193,11 +193,16 @@
             "format": "uuid",
             "nullable": true,
             "type": "string"
+          },
+          "total": {
+            "description": "How many items the list has in all",
+            "type": "number"
           }
         },
         "required": [
+          "items",
           "nextCursor",
-          "items"
+          "total"
         ],
         "type": "object"
       },
@@ -417,11 +422,16 @@
             "format": "uuid",
             "nullable": true,
             "type": "string"
+          },
+          "total": {
+            "description": "How many items the list has in all",
+            "type": "number"
           }
         },
         "required": [
+          "items",
           "nextCursor",
-          "items"
+          "total"
         ],
         "type": "object"
       },
@@ -555,11 +565,16 @@
             "format": "uuid",
             "nullable": true,
             "type": "string"
+          },
+          "total": {
+            "description": "How many items the list has in all",
+            "type": "number"
           }
         },
         "required": [
+          "items",
           "nextCursor",
-          "items"
+          "total"
         ],
         "type": "object"
       },
@@ -1852,7 +1867,7 @@
     },
     "/companies": {
       "get": {
-        "description": "Ordered by id; pass `nextCursor` as `after` for the next page.",
+        "description": "Ordered by id; pass `nextCursor` as `after` for the next page, or `page` to jump to a page; `total` counts every company. Pages by `page` may repeat or skip companies created or removed meanwhile; `after` does not.",
         "operationId": "CompanyController_list",
         "parameters": [
           {
@@ -1867,13 +1882,23 @@
             }
           },
           {
-            "description": "The `nextCursor` of the previous page",
+            "description": "The `nextCursor` of the previous page; not with `page`",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "description": "Jumps to this page (1-based); not with `after`",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "number"
             }
           }
         ],
@@ -1896,7 +1921,7 @@
                 }
               }
             },
-            "description": "Invalid `limit` or `after`"
+            "description": "Invalid `limit`, `after` or `page`, or both `page` and `after` (`code: pagination_conflict`)"
           },
           "401": {
             "content": {
@@ -3298,7 +3323,7 @@
     },
     "/users": {
       "get": {
-        "description": "Active and disabled members, ordered by user id; pass `nextCursor` as `after` for the next page. Someone invited is not a member until they accept, whether or not their email has an account: see GET /users/invitations.",
+        "description": "Active and disabled members, ordered by user id; pass `nextCursor` as `after` for the next page, or `page` to jump to a page; `total` counts the members matching the filters. Someone invited is not a member until they accept, whether or not their email has an account: see GET /users/invitations.",
         "operationId": "MemberController_list",
         "parameters": [
           {
@@ -3313,13 +3338,23 @@
             }
           },
           {
-            "description": "The `nextCursor` of the previous page",
+            "description": "The `nextCursor` of the previous page; not with `page`",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "description": "Jumps to this page (1-based); not with `after`",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "number"
             }
           },
           {
@@ -3374,7 +3409,7 @@
                 }
               }
             },
-            "description": "Invalid query, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+            "description": "Invalid `limit`, `after` or `page`, or both `page` and `after` (`code: pagination_conflict`), an invalid filter, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
           },
           "401": {
             "content": {
@@ -3517,7 +3552,7 @@
     },
     "/users/invitations": {
       "get": {
-        "description": "Not accepted and not expired, to emails with or without an account (the same fields either way), ordered by invitation id; pass `nextCursor` as `after` for the next page.",
+        "description": "Not accepted and not expired, to emails with or without an account (the same fields either way), ordered by invitation id; pass `nextCursor` as `after` for the next page, or `page` to jump to a page; `total` counts every pending invitation.",
         "operationId": "MemberController_invitations",
         "parameters": [
           {
@@ -3532,13 +3567,23 @@
             }
           },
           {
-            "description": "The `nextCursor` of the previous page",
+            "description": "The `nextCursor` of the previous page; not with `page`",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "description": "Jumps to this page (1-based); not with `after`",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "number"
             }
           },
           {
@@ -3571,7 +3616,7 @@
                 }
               }
             },
-            "description": "Invalid query, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+            "description": "Invalid `limit`, `after` or `page`, or both `page` and `after` (`code: pagination_conflict`), or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
           },
           "401": {
             "content": {

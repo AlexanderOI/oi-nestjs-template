@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, eq, exists, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, exists, gt, isNull, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { companies } from '#/modules/company/company.schema';
 import { invitations } from '#/modules/invitation/invitation.schema';
 import { users } from '#/modules/user/user.schema';
+import { type PageWindow, toPage } from '#/platform/pagination/pagination';
 
 export interface PendingInvitation {
   id: string;
@@ -68,33 +69,31 @@ export class InvitationRepository {
     return row;
   }
 
-  async page(companyId: string, limit: number, after?: string) {
-    const rows: ListedInvitation[] = await this.db
-      .select({
-        id: invitations.id,
-        email: invitations.email,
-        roleIds: invitations.roleIds,
-        expiresAt: invitations.expiresAt,
-        createdAt: invitations.createdAt,
-        invitedById: users.id,
-        invitedByName: users.name,
-      })
-      .from(invitations)
-      .leftJoin(users, eq(users.id, invitations.invitedBy))
-      .where(
-        and(
-          eq(invitations.companyId, companyId),
-          live(),
-          after ? gt(invitations.id, after) : undefined,
-        ),
-      )
-      .orderBy(asc(invitations.id))
-      .limit(limit + 1);
+  async page(companyId: string, window: PageWindow) {
+    const { limit, after, offset } = window;
+    const filter = and(eq(invitations.companyId, companyId), live());
 
-    return {
-      items: rows.slice(0, limit),
-      nextCursor: rows.length > limit ? rows[limit - 1].id : null,
-    };
+    const [rows, [{ total }]] = await Promise.all([
+      this.db
+        .select({
+          id: invitations.id,
+          email: invitations.email,
+          roleIds: invitations.roleIds,
+          expiresAt: invitations.expiresAt,
+          createdAt: invitations.createdAt,
+          invitedById: users.id,
+          invitedByName: users.name,
+        })
+        .from(invitations)
+        .leftJoin(users, eq(users.id, invitations.invitedBy))
+        .where(and(filter, after ? gt(invitations.id, after) : undefined))
+        .orderBy(asc(invitations.id))
+        .limit(limit + 1)
+        .offset(offset),
+      this.db.select({ total: count() }).from(invitations).where(filter),
+    ]);
+
+    return toPage<ListedInvitation>(rows, window, total, (row) => row.id);
   }
 
   // Locked until `tx` ends; `expired: true` also finds an expired one.

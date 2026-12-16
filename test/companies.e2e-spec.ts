@@ -507,6 +507,74 @@ describe('Companies (e2e)', () => {
       expect(body.code).toBe('slug_taken');
     });
 
+    it('lets the platform admin jump to a page with `page`, and gives the total either way', async () => {
+      const admin = await signUp();
+      await makePlatformAdmin(admin.id);
+      await signUp();
+      await signUp();
+      const auth = (req: request.Test) =>
+        req.set('Authorization', `Bearer ${admin.token}`);
+      const byId = (
+        await db
+          .select({ id: companies.id })
+          .from(companies)
+          .orderBy(asc(companies.id))
+      ).map((c) => c.id);
+
+      const second = await auth(http().get('/companies?limit=2&page=2')).expect(
+        200,
+      );
+      expect(second.body.items.map((c: { id: string }) => c.id)).toEqual(
+        byId.slice(2, 4),
+      );
+      expect(second.body.total).toBe(byId.length);
+      expect(second.body.nextCursor).toBe(
+        byId.length > 4 ? byId[3] : null,
+      );
+
+      const first = await auth(http().get('/companies?limit=2&page=1')).expect(
+        200,
+      );
+      expect(first.body.items.map((c: { id: string }) => c.id)).toEqual(
+        byId.slice(0, 2),
+      );
+
+      const past = await auth(
+        http().get(`/companies?limit=2&page=${byId.length + 1}`),
+      ).expect(200);
+      expect(past.body).toEqual({
+        items: [],
+        nextCursor: null,
+        total: byId.length,
+      });
+
+      const cursor = await auth(http().get('/companies?limit=2')).expect(200);
+      expect(cursor.body.total).toBe(byId.length);
+    });
+
+    it('rejects `page` together with `after`, and an invalid `page`', async () => {
+      const admin = await signUp();
+      await makePlatformAdmin(admin.id);
+      const auth = (req: request.Test) =>
+        req.set('Authorization', `Bearer ${admin.token}`);
+
+      const both = await auth(
+        http().get(
+          '/companies?page=2&after=00000000-0000-4000-8000-000000000000',
+        ),
+      ).expect(400);
+      expect(both.body).toEqual({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: 'Send either `page` or `after`, not both',
+        code: 'pagination_conflict',
+      });
+
+      for (const page of ['0', '-1', '1.5', 'abc']) {
+        await auth(http().get(`/companies?page=${page}`)).expect(400);
+      }
+    });
+
     it('lets the platform admin list, read, deactivate and reactivate companies', async () => {
       const admin = await signUp();
       await makePlatformAdmin(admin.id);

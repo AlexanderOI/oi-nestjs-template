@@ -24,6 +24,8 @@ import { nextFreeSlug, slugify } from '#/modules/company/utils/slug';
 import { RoleRepository } from '#/modules/role/role.repository';
 import { UserRepository } from '#/modules/user/user.repository';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
+import type { PaginationQueryDto } from '#/platform/pagination/pagination-query.dto';
+import { pageWindow } from '#/platform/pagination/pagination';
 
 const SLUG_ATTEMPTS = 5;
 
@@ -139,8 +141,8 @@ export class CompanyService {
     return company;
   }
 
-  page(limit: number, after?: string) {
-    return this.companyRepository.page(limit, after);
+  page(query: PaginationQueryDto) {
+    return this.companyRepository.page(pageWindow(query));
   }
 
   async findOne(id: string) {

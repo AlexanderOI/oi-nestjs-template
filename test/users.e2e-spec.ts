@@ -167,6 +167,34 @@ describe('Company members (e2e)', () => {
       expect(second.body.items[0].userId > first.body.nextCursor).toBe(true);
     });
 
+    it('jumps to a page with `page`, and gives the total of the filtered list', async () => {
+      const all = (
+        await as(http().get('/users?limit=100'), editor).expect(200)
+      ).body as { items: { userId: string }[]; total: number };
+      const ids = all.items.map((m) => m.userId);
+      expect(all.total).toBe(ids.length);
+      expect(ids.length).toBeGreaterThan(3);
+
+      const second = await as(http().get('/users?limit=2&page=2'), editor).expect(200);
+      expect(second.body.items.map((m: { userId: string }) => m.userId)).toEqual(
+        ids.slice(2, 4),
+      );
+      expect(second.body.total).toBe(ids.length);
+
+      const searched = await as(
+        http().get('/users').query({ q: 'MANAGER', page: 1 }),
+        editor,
+      ).expect(200);
+      expect(searched.body.total).toBe(1);
+
+      const both = await as(
+        http().get(`/users?page=1&after=${ids[0]}`),
+        editor,
+      ).expect(400);
+      expect(both.body.code).toBe('pagination_conflict');
+      await as(http().get('/users?page=0'), editor).expect(400);
+    });
+
     it('filters by status and searches name, email and username ignoring case', async () => {
       await as(http().get('/users?status=invited'), editor).expect(400);
       const disabled = await as(http().get('/users?status=active'), editor).expect(200);
