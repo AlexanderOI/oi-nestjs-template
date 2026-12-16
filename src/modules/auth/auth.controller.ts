@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
 import { CurrentUser, Public } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
   ApiAcceptedResponse,
   ApiBearerAuth,
+  ApiBody,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
@@ -22,6 +23,7 @@ import { SignInDto } from '#/modules/auth/dto/sign-in.dto';
 import { SignUpDto } from '#/modules/auth/dto/sign-up.dto';
 import { TokenDto } from '#/modules/auth/dto/token.dto';
 import { TokensResponseDto } from '#/modules/auth/dto/tokens-response.dto';
+import { UpdateProfileDto } from '#/modules/auth/dto/update-profile.dto';
 import { UserResponseDto } from '#/modules/auth/dto/user-response.dto';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { ApiCompanyHeader } from '#/modules/authorization/company-header';
@@ -149,6 +151,32 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: AuthUser): AuthUserResponseDto {
     return user;
+  }
+
+  @ApiOperation({
+    summary: 'Edit your own name and username',
+    description:
+      'Answers the profile as `GET /auth/me` does. Only the fields sent change; an empty body or unchanged values change nothing. A username is stored lowercased. Unknown fields (`email`, …) are 400: the email changes with `POST /auth/change-email`. Tokens keep working, and the personal company keeps its name.',
+  })
+  @ApiBody({ type: UpdateProfileDto, required: false })
+  @ApiOkResponse({
+    description: 'The signed-in user, updated',
+    type: AuthUserResponseDto,
+  })
+  @ApiErrorResponse(400, VALIDATION_FAILED)
+  @ApiErrorResponse(401, NO_TOKEN)
+  @ApiErrorResponse(
+    409,
+    'The username is taken (`code: username_taken`); nothing changed',
+  )
+  @ApiErrorResponse(429, GLOBAL_LIMIT)
+  @ApiBearerAuth()
+  @Patch('me')
+  updateProfile(
+    @CurrentUser() user: AuthUser,
+    @Body() body: UpdateProfileDto,
+  ): Promise<AuthUserResponseDto> {
+    return this.authService.updateProfile(user, body);
   }
 
   @ApiOperation({ summary: 'Verify the email with the token from its link' })

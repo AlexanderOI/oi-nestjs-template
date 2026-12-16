@@ -79,7 +79,7 @@ At the root of the folder:
 
 In subfolders:
 
-- `dto/`: class-validator DTOs and `*-response.dto.ts` (the global `ValidationPipe` uses `whitelist` and `transform`).
+- `dto/`: class-validator DTOs and `*-response.dto.ts` (the global `ValidationPipe` uses `whitelist`, `forbidNonWhitelisted` and `transform`: a body or query field the DTO does not declare answers 400 `property <name> should not exist`).
 - `mails/`: the feature's emails, if any.
 - `utils/`: helpers that are not a provider (pure functions, shared constants), including those other modules import (`role/utils/escalation.ts`, `company/utils/slug.ts`, `user/utils/username.ts`).
 - `decorators/`: decorators other modules apply, one per file (`user/decorators/username.decorator.ts`, the username rule DTOs share), never declared inside a DTO file.

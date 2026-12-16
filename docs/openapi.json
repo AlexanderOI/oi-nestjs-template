@@ -975,6 +975,19 @@
         },
         "type": "object"
       },
+      "UpdateProfileDto": {
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "username": {
+            "pattern": "^[a-z0-9_]{3,30}$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "UpdateRoleDto": {
         "properties": {
           "description": {
@@ -1259,7 +1272,7 @@
                 }
               }
             },
-            "description": "Invalid body: `message` lists the problems"
+            "description": "Invalid body, or a field it does not declare: `message` lists the problems"
           },
           "401": {
             "content": {
@@ -1330,7 +1343,7 @@
                 }
               }
             },
-            "description": "Invalid body: `message` lists the problems"
+            "description": "Invalid body, or a field it does not declare: `message` lists the problems"
           },
           "429": {
             "content": {
@@ -1426,6 +1439,82 @@
         "tags": [
           "auth"
         ]
+      },
+      "patch": {
+        "description": "Answers the profile as `GET /auth/me` does. Only the fields sent change; an empty body or unchanged values change nothing. A username is stored lowercased. Unknown fields (`email`, …) are 400: the email changes with `POST /auth/change-email`. Tokens keep working, and the personal company keeps its name.",
+        "operationId": "AuthController_updateProfile",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfileDto"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthUserResponseDto"
+                }
+              }
+            },
+            "description": "The signed-in user, updated"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body, or a field it does not declare: `message` lists the problems"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The username is taken (`code: username_taken`); nothing changed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit your own name and username",
+        "tags": [
+          "auth"
+        ]
       }
     },
     "/auth/refresh": {
@@ -1462,7 +1551,7 @@
                 }
               }
             },
-            "description": "Invalid body: `message` lists the problems"
+            "description": "Invalid body, or a field it does not declare: `message` lists the problems"
           },
           "401": {
             "content": {
@@ -1571,7 +1660,7 @@
                 }
               }
             },
-            "description": "Invalid body: `message` lists the problems"
+            "description": "Invalid body, or a field it does not declare: `message` lists the problems"
           },
           "401": {
             "content": {
@@ -1636,7 +1725,7 @@
                 }
               }
             },
-            "description": "Invalid body: `message` lists the problems"
+            "description": "Invalid body, or a field it does not declare: `message` lists the problems"
           },
           "429": {
             "content": {
@@ -1730,7 +1819,7 @@
                 }
               }
             },
-            "description": "Invalid body: `message` lists the problems"
+            "description": "Invalid body, or a field it does not declare: `message` lists the problems"
           },
           "403": {
             "content": {
@@ -1997,7 +2086,7 @@
                 }
               }
             },
-            "description": "Invalid body: `message` lists the problems"
+            "description": "Invalid body, or a field it does not declare: `message` lists the problems"
           },
           "401": {
             "content": {

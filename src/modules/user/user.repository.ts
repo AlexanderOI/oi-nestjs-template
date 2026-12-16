@@ -4,7 +4,10 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { isUniqueViolation } from '#/platform/database/errors';
 import { users, type NewUser, type User } from '#/modules/user/user.schema';
-import { DuplicateUserError } from '#/modules/user/user.errors';
+import {
+  DuplicateUserError,
+  UsernameTakenError,
+} from '#/modules/user/user.errors';
 
 const publicColumns = {
   id: users.id,
@@ -184,6 +187,27 @@ export class UserRepository {
     } catch (error) {
       if (isUniqueViolation(error)) {
         throw new DuplicateUserError({ cause: error });
+      }
+
+      throw error;
+    }
+  }
+
+  async updateProfile(
+    id: string,
+    changes: Partial<Pick<NewUser, 'name' | 'username'>>,
+  ): Promise<User | null> {
+    try {
+      const [user] = await this.db
+        .update(users)
+        .set(changes)
+        .where(eq(users.id, id))
+        .returning(publicColumns);
+
+      return user ?? null;
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new UsernameTakenError({ cause: error });
       }
 
       throw error;

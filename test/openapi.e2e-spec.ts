@@ -71,6 +71,10 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     statuses: ['200', '400', '401', '403', '429'],
     bearer: true,
   },
+  'patch /auth/me': {
+    statuses: ['200', '400', '401', '409', '429'],
+    bearer: true,
+  },
   'post /auth/verify-email': { statuses: ['204', '400', '429'], bearer: false },
   'post /auth/verify-email/resend': {
     statuses: ['202', '401', '429', '500'],

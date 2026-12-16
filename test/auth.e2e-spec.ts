@@ -1,10 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { e2eHelpers, type TestApp } from './support/e2e-helpers.js';
 import { createTestApp } from './support/test-app.js';
 
 describe('Auth (e2e)', () => {
   let app: INestApplication<App>;
+  let db: TestApp['db'];
   let close: () => Promise<void>;
 
   const ana = {
@@ -15,7 +17,7 @@ describe('Auth (e2e)', () => {
   };
 
   beforeAll(async () => {
-    ({ app, close } = await createTestApp());
+    ({ app, db, close } = await createTestApp());
   });
 
   afterAll(() => close());
@@ -74,15 +76,16 @@ describe('Auth (e2e)', () => {
       }).expect(400);
     });
 
-    it('drops fields that are not in the DTO', async () => {
+    it('rejects fields that are not in the DTO, creating no account', async () => {
       const res = await signUp({
         ...ana,
         email: 'eve@example.com',
         username: 'eve',
         verified: true,
-      }).expect(201);
+      }).expect(400);
 
-      expect(res.body.verified).toBe(false);
+      expect(res.body.message).toEqual(['property verified should not exist']);
+      await signIn({ email: 'eve@example.com', password: ana.password }).expect(401);
     });
   });
 
@@ -134,6 +137,118 @@ describe('Auth (e2e)', () => {
 
       expect(res.body).toMatchObject({ email: ana.email, username: 'ana' });
       expect(res.body).not.toHaveProperty('password');
+    });
+  });
+
+  // frontend-readiness T2 (S1): each user edits their own name and username.
+  describe('PATCH /auth/me', () => {
+    const { signUp: signUpAndIn } = e2eHelpers(() => ({ app, db }));
+    const patchMe = (token: string) =>
+      request(app.getHttpServer())
+        .patch('/auth/me')
+        .set('Authorization', `Bearer ${token}`);
+    const profileOf = async (token: string) =>
+      (await me().set('Authorization', `Bearer ${token}`).expect(200)).body;
+
+    it('changes the name and answers the profile as GET /auth/me shows it', async () => {
+      const bea = await signUpAndIn('bea');
+      const before = await profileOf(bea.token);
+
+      const res = await patchMe(bea.token)
+        .send({ name: '  Bea Smith ' })
+        .expect(200);
+
+      expect(res.body).toEqual({ ...before, name: 'Bea Smith' });
+      expect(await profileOf(bea.token)).toEqual(res.body);
+    });
+
+    // The same access token keeps working: the token version is not bumped.
+    it('stores a new username lowercased, and the access token keeps working', async () => {
+      const cid = await signUpAndIn('cid');
+
+      const res = await patchMe(cid.token)
+        .send({ username: 'CID_New' })
+        .expect(200);
+
+      expect(res.body).toMatchObject({ username: 'cid_new', name: 'cid' });
+      expect(await profileOf(cid.token)).toMatchObject({
+        username: 'cid_new',
+        name: 'cid',
+      });
+    });
+
+    it("answers 409 username_taken for another user's username and changes nothing", async () => {
+      await signUpAndIn('dora');
+      const eli = await signUpAndIn('eli');
+      const before = await profileOf(eli.token);
+
+      const res = await patchMe(eli.token)
+        .send({ name: 'Eli New', username: 'DORA' })
+        .expect(409);
+
+      expect(res.body).toEqual({
+        statusCode: 409,
+        error: 'Conflict',
+        message: 'Username already registered',
+        code: 'username_taken',
+      });
+      expect(await profileOf(eli.token)).toEqual(before);
+    });
+
+    it.each([
+      ['an invalid username', { username: 'a b' }],
+      ['a too short username', { username: 'ab' }],
+      ['an empty name', { name: '   ' }],
+      ['a null name', { name: null }],
+      ['a name over 100 characters', { name: 'x'.repeat(101) }],
+      ['an unknown field (email)', { email: 'new@example.com' }],
+      [
+        'an unknown field next to a valid one',
+        { name: 'New Name', email: 'new@example.com' },
+      ],
+    ])('rejects %s with 400 and changes nothing', async (_case, body) => {
+      const user = await signUpAndIn();
+      const before = await profileOf(user.token);
+
+      const res = await patchMe(user.token).send(body).expect(400);
+
+      expect(res.body).toMatchObject({ statusCode: 400, error: 'Bad Request' });
+      expect(await profileOf(user.token)).toEqual(before);
+    });
+
+    it('names the unknown field in the 400', async () => {
+      const user = await signUpAndIn();
+
+      const res = await patchMe(user.token)
+        .send({ email: 'new@example.com' })
+        .expect(400);
+
+      expect(res.body.message).toEqual(['property email should not exist']);
+    });
+
+    it('answers an empty body, or the current values, with 200 and the current profile', async () => {
+      const gus = await signUpAndIn('gus');
+      const before = await profileOf(gus.token);
+
+      expect((await patchMe(gus.token).send({}).expect(200)).body).toEqual(
+        before,
+      );
+      expect((await patchMe(gus.token).expect(200)).body).toEqual(before);
+      expect(
+        (
+          await patchMe(gus.token)
+            .send({ name: 'gus', username: 'GUS' })
+            .expect(200)
+        ).body,
+      ).toEqual(before);
+      expect(await profileOf(gus.token)).toEqual(before);
+    });
+
+    it('returns 401 without a token', async () => {
+      await request(app.getHttpServer())
+        .patch('/auth/me')
+        .send({ name: 'Nobody' })
+        .expect(401);
     });
   });
 

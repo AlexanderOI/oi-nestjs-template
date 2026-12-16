@@ -646,7 +646,7 @@ describe('Permissions and roles (e2e)', () => {
       expect(await rows()).toEqual(before);
     });
 
-    it('S2: ignores isSystem and companyId in the body', async () => {
+    it('S2: rejects isSystem and companyId in the body, storing nothing', async () => {
       const stranger = await signUp('body_stranger');
       const theirs = await http()
         .get('/companies/mine')
@@ -656,27 +656,43 @@ describe('Permissions and roles (e2e)', () => {
       const stored = async (roleId: string) =>
         (
           await db
-            .select({ companyId: roles.companyId, isSystem: roles.isSystem })
+            .select({
+              companyId: roles.companyId,
+              isSystem: roles.isSystem,
+              name: roles.name,
+            })
             .from(roles)
             .where(eq(roles.id, roleId))
         )[0];
+      const named = (name: string) =>
+        db.select({ id: roles.id }).from(roles).where(eq(roles.name, name));
 
-      const { body } = await createRole(owner, {
+      const rejected = await createRole(owner, {
         name: 'Smuggled',
         permissions: [],
         isSystem: true,
         companyId: otherCompanyId,
-      }).expect(201);
-      expect(body).toMatchObject({ isSystem: false, permissions: [] });
-      expect(body).not.toHaveProperty('companyId');
-      expect(await stored(body.id)).toEqual({ companyId, isSystem: false });
+      }).expect(400);
+      expect(rejected.body.message).toEqual(
+        expect.arrayContaining([
+          'property isSystem should not exist',
+          'property companyId should not exist',
+        ]),
+      );
+      expect(await named('Smuggled')).toEqual([]);
 
-      const patched = await as(http().patch(`/roles/${body.id}`), owner)
+      const { body } = await createRole(owner, {
+        name: 'Plain',
+        permissions: [],
+      }).expect(201);
+      await as(http().patch(`/roles/${body.id}`), owner)
         .send({ name: 'Smuggled again', isSystem: true, companyId: otherCompanyId })
-        .expect(200);
-      expect(patched.body).toMatchObject({ name: 'Smuggled again', isSystem: false });
-      expect(await stored(body.id)).toEqual({ companyId, isSystem: false });
-      // Still editable and deletable: it never became a system role.
+        .expect(400);
+      expect(await stored(body.id)).toEqual({
+        companyId,
+        isSystem: false,
+        name: 'Plain',
+      });
       await as(http().delete(`/roles/${body.id}`), owner).expect(204);
     });
 

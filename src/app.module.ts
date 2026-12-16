@@ -36,7 +36,11 @@ import { AllExceptionsFilter } from '#/platform/errors/all-exceptions.filter';
   providers: [
     {
       provide: APP_PIPE,
-      useValue: new ValidationPipe({ whitelist: true, transform: true }),
+      useValue: new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
     },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
   ],

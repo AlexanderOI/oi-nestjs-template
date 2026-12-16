@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { asc, count, eq } from 'drizzle-orm';
 import type request from 'supertest';
 import type { App } from 'supertest/types.js';
-import { companies, membershipRoles, memberships, roles, users } from '#/schema';
+import { companies, membershipRoles, memberships, roles } from '#/schema';
 import { CompanyService } from '#/modules/company/company.service';
 import { EnvironmentVariables } from '#/platform/config/env.validation';
 import { e2eHelpers, type TestApp } from './support/e2e-helpers.js';
@@ -161,11 +161,11 @@ describe('Companies (e2e)', () => {
 
     it('keeps the company name when the username changes afterwards', async () => {
       const dan = await signUp('dan_co');
-      // No route changes a username yet: change it in the database.
-      await db
-        .update(users)
-        .set({ username: 'dan_renamed' })
-        .where(eq(users.id, dan.id));
+      await http()
+        .patch('/auth/me')
+        .set('Authorization', `Bearer ${dan.token}`)
+        .send({ username: 'dan_renamed' })
+        .expect(200);
 
       const { body } = await myCompanies(dan.token).expect(200);
       expect(body).toEqual([

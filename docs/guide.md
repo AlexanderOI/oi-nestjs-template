@@ -4,7 +4,7 @@ Details for using, running and deploying this API. Start with the [README](../RE
 
 ## Contents
 
-- [Companies, roles and members](#companies-roles-and-members): [`X-Company-Id`](#the-active-company-x-company-id), [endpoints](#endpoints), [pagination](#pagination), [changing your own email](#changing-your-own-email), [invitations](#invitations), [rules](#rules), [error codes](#error-codes), [environment](#environment), [pending](#pending)
+- [Companies, roles and members](#companies-roles-and-members): [`X-Company-Id`](#the-active-company-x-company-id), [endpoints](#endpoints), [pagination](#pagination), [your own profile](#your-own-profile), [changing your own email](#changing-your-own-email), [invitations](#invitations), [rules](#rules), [error codes](#error-codes), [environment](#environment), [pending](#pending)
 - [Background jobs (BullMQ + Redis)](#background-jobs-bullmq--redis)
 - [API docs (OpenAPI)](#api-docs-openapi)
 - [Database (PostgreSQL + Drizzle)](#database-postgresql--drizzle)
@@ -62,6 +62,12 @@ Members (another company's user id is 404):
 
 Company admins change only what belongs to the company (roles and membership status): no route here edits a member's name, username, email or password. Each user does that for themselves with `/auth/me`, `/auth/change-password` and `/auth/change-email`.
 
+### Your own profile
+
+| Route | Needs | |
+| --- | --- | --- |
+| `PATCH /auth/me` `{ name?, username? }` | signed in, no header | answers the profile as `GET /auth/me` does. Only the fields sent change: `name` 1-100 characters (trimmed), `username` with the sign-up rule (3-30 lowercase letters, digits or `_`, stored lowercased). An empty body or the current values change nothing. Another account's username is 409 `username_taken`; any other field (`email`, ...) is 400. Tokens keep working, and the personal company keeps its name |
+
 ### Changing your own email
 
 | Route | Needs | |
@@ -92,6 +98,8 @@ The client posts the token to `POST /invitations/accept`:
 
 Every error has the same body (`statusCode`, `error`, `message`, and for these a stable `code` to branch on):
 
+A body or query field the route does not declare is a 400 too (`message: ["property <name> should not exist"]`), never silently dropped: clients must not add extra fields or query parameters (cache busters included).
+
 | Code | Status | Meaning |
 | --- | --- | --- |
 | `company_required` | 400 | the route needs `X-Company-Id` |
@@ -107,7 +115,7 @@ Every error has the same body (`statusCode`, `error`, `message`, and for these a
 | `password_required` | 400 | accepting for a new email without `password` |
 | `sign_in_required` | 401 | the invited email has an account: sign in as it first |
 | `invitation_email_mismatch` | 403 | signed in as another email than the invited one |
-| `username_taken` | 409 | the `username` chosen when accepting is taken |
+| `username_taken` | 409 | the `username` chosen when accepting, or sent to `PATCH /auth/me`, is taken |
 | `already_member` | 409 | inviting (or resending to) an email that is already an active member |
 | `member_disabled` | 409 | inviting (or resending to) a deactivated member: reactivate them instead |
 | `invalid_roles` | 400 | a role id that is not of the company |

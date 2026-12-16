@@ -4,3 +4,10 @@ export class DuplicateUserError extends Error {
     this.name = 'DuplicateUserError';
   }
 }
+
+export class UsernameTakenError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('Username already registered', options);
+    this.name = 'UsernameTakenError';
+  }
+}

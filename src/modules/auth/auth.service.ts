@@ -19,6 +19,7 @@ import type { Database } from '#/database';
 import type { SignInDto } from '#/modules/auth/dto/sign-in.dto';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import type { SignUpDto } from '#/modules/auth/dto/sign-up.dto';
+import type { UpdateProfileDto } from '#/modules/auth/dto/update-profile.dto';
 import { ChangeEmailMail } from '#/modules/auth/mails/change-email.mail';
 import { EmailChangedMail } from '#/modules/auth/mails/email-changed.mail';
 import { linkMailJobId } from '#/modules/auth/mails/mail-job-id';
@@ -28,7 +29,10 @@ import { MailQueue } from '#/platform/mail/mail.queue';
 import { MailTemplates } from '#/platform/mail/mail.templates';
 import { CompanyService } from '#/modules/company/company.service';
 import { InvitationService } from '#/modules/invitation/invitation.service';
-import { DuplicateUserError } from '#/modules/user/user.errors';
+import {
+  DuplicateUserError,
+  UsernameTakenError,
+} from '#/modules/user/user.errors';
 import { UserRepository } from '#/modules/user/user.repository';
 
 export const CHANGE_EMAIL_TEMPLATE = 'change-email';
@@ -319,6 +323,34 @@ export class AuthService {
       });
 
     return this.issue(user.id, changed.tokenVersion);
+  }
+
+  async updateProfile(
+    user: AuthUser,
+    { name, username }: UpdateProfileDto = {},
+  ): Promise<AuthUser> {
+    const changes = {
+      ...(name !== undefined && name !== user.name && { name }),
+      ...(username !== undefined && username !== user.username && { username }),
+    };
+
+    if (Object.keys(changes).length === 0) return user;
+
+    const updated = await this.userRepository
+      .updateProfile(user.id, changes)
+      .catch((error: unknown) => {
+        if (error instanceof UsernameTakenError) {
+          throw new ConflictException({
+            statusCode: 409,
+            error: 'Conflict',
+            message: error.message,
+            code: 'username_taken',
+          });
+        }
+        throw error;
+      });
+
+    return { ...user, ...updated };
   }
 
   private issue(userId: string, tokenVersion: number) {

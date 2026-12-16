@@ -1,4 +1,5 @@
-export const VALIDATION_FAILED = 'Invalid body: `message` lists the problems';
+export const VALIDATION_FAILED =
+  'Invalid body, or a field it does not declare: `message` lists the problems';
 
 export const NO_TOKEN =
   'Missing, invalid or expired access token (`code: missing_credentials` when there is none)';

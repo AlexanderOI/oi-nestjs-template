@@ -212,6 +212,11 @@ describe('Company members (e2e)', () => {
       expect(await search('nobody-here')).toEqual([]);
     });
 
+    it('rejects a query parameter the route does not declare', async () => {
+      const { body } = await as(http().get('/users?_=1'), editor).expect(400);
+      expect(body.message).toEqual(['property _ should not exist']);
+    });
+
     it('validates the query, and needs users.view', async () => {
       await as(http().get('/users?status=gone'), editor).expect(400);
       await as(http().get('/users?limit=0'), editor).expect(400);
