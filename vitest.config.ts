@@ -2,6 +2,7 @@ import {
   defineConfig,
   type TestProjectInlineConfiguration,
 } from 'vitest/config';
+import { e2eEnv } from './test/support/e2e-env.js';
 
 // Opt-in (bun run test:smoke sets VITEST_SMOKE=1): the real app against the
 // Redis at REDIS_URL. Without it, a plain `vitest run` runs only unit and e2e.
@@ -49,18 +50,14 @@ export default defineConfig({
         test: {
           name: 'e2e',
           include: ['**/*.e2e-spec.ts'],
-          // pg connects lazily: tests that do not query need no running PostgreSQL.
-          env: {
-            DATABASE_URL:
-              process.env.DATABASE_URL ??
-              'postgres://postgres:postgres@localhost:5432/app',
-            JWT_SECRET: 'test-secret-test-secret-test-secret!',
-            APP_URL: 'http://app.test',
-            CORS_ORIGINS: 'http://front.test,http://admin.test',
-            // No worker connects to Redis; createTestApp's `queues` are fakes.
-            QUEUE_WORKERS: 'false',
-            REDIS_URL: 'redis://localhost:6379',
-          },
+          env: e2eEnv,
+          setupFiles: ['test/setup-e2e.ts'],
+          // Each file boots PGlite and the app in its beforeAll. With one worker
+          // per core, every file boots at once and a boot takes ~15 s (over the
+          // 10 s default); a quarter of the cores keeps it near 2-3 s and gives
+          // the shortest run. The 30 s hook timeout is margin for slower machines.
+          maxWorkers: '25%',
+          hookTimeout: 30_000,
         },
       },
       ...(process.env.VITEST_SMOKE === '1' ? [smoke] : []),
