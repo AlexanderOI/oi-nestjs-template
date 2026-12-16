@@ -81,7 +81,8 @@ In subfolders:
 
 - `dto/`: class-validator DTOs and `*-response.dto.ts` (the global `ValidationPipe` uses `whitelist` and `transform`).
 - `mails/`: the feature's emails, if any.
-- `utils/`: helpers that are not a provider (pure functions, shared constants), including those other modules import (`role/utils/escalation.ts`, `company/utils/slug.ts`). `user/username.ts` sits at the root instead; new helpers go in `utils/`.
+- `utils/`: helpers that are not a provider (pure functions, shared constants), including those other modules import (`role/utils/escalation.ts`, `company/utils/slug.ts`, `user/utils/username.ts`).
+- `decorators/`: decorators other modules apply, one per file (`user/decorators/username.decorator.ts`, the username rule DTOs share), never declared inside a DTO file.
 - A folder for a group of providers of one kind when there are several (`auth/handlers/`, `auth/stores/`).
 
 At most one controller and one repository per module folder. A second resource with its own routes (`/permissions` next to `/roles`) or its own tables (`invitations` next to `companies`) is a feature of its own: its own folder and module, depending on the other only through what it exports.

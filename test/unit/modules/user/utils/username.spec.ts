@@ -2,7 +2,7 @@ import {
   nextFreeUsername,
   USERNAME_PATTERN,
   usernameFromEmail,
-} from '#/modules/user/username';
+} from '#/modules/user/utils/username';
 
 describe('username', () => {
   it.each([

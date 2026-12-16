@@ -30,7 +30,7 @@ import { UserRepository } from '#/modules/user/user.repository';
 import {
   nextFreeUsername,
   usernameFromEmail,
-} from '#/modules/user/username';
+} from '#/modules/user/utils/username';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { MailQueue } from '#/platform/mail/mail.queue';
 import { MailTemplates } from '#/platform/mail/mail.templates';
