@@ -178,6 +178,76 @@ describe('Invitations (e2e)', () => {
       .expect(200);
   });
 
+  // frontend-readiness L19 (T4 advisory R1-001): login CSRF.
+  describe('from an Origin outside CORS_ORIGINS', () => {
+    const pendingInvitation = async (companyId: string) =>
+      (
+        await db
+          .select({ acceptedAt: invitations.acceptedAt })
+          .from(invitations)
+          .where(eq(invitations.companyId, companyId))
+      )[0];
+
+    it('answers 403 origin_not_allowed, changing nothing: the invitation stays pending and usable', async () => {
+      const email = `cross.site+${++seq}@example.com`;
+      const { companyId } = await createFor(email);
+      const token = invitationToken(email);
+      const before = await rows();
+
+      const res = await accept({ token, password: 'secret-123' })
+        .set('Origin', 'http://evil.test')
+        .expect(403);
+
+      expect(res.body).toEqual({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'Origin not allowed to use the refresh_token cookie',
+        code: 'origin_not_allowed',
+      });
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await rows()).toEqual(before);
+      expect(await pendingInvitation(companyId)).toEqual({ acceptedAt: null });
+      await accept({ token, password: 'secret-123' })
+        .set('Origin', 'http://front.test')
+        .expect(200);
+    });
+
+    it('with X-Auth-Transport: body accepts, returning the refresh token in the body', async () => {
+      const email = `cross.body+${++seq}@example.com`;
+      const { companyId } = await createFor(email);
+
+      const res = await accept({
+        token: invitationToken(email),
+        password: 'secret-123',
+      })
+        .set('Origin', 'http://evil.test')
+        .set('X-Auth-Transport', 'body')
+        .expect(200);
+
+      expect(res.body).toEqual({
+        companyId,
+        accessToken: expect.any(String),
+        expiresIn: 900,
+        refreshToken: expect.any(String),
+      });
+      expect(res.headers['set-cookie']).toBeUndefined();
+    });
+  });
+
+  it('sets the cookie from an Origin in CORS_ORIGINS', async () => {
+    const email = `allowed.site+${++seq}@example.com`;
+    await createFor(email);
+
+    const res = await accept({
+      token: invitationToken(email),
+      password: 'secret-123',
+    })
+      .set('Origin', 'http://admin.test')
+      .expect(200);
+
+    expect(refreshCookieOf(res)!.attributes).toEqual(REFRESH_COOKIE_ATTRIBUTES);
+  });
+
   it('sets no cookie when it refuses the invitation', async () => {
     const res = await accept({
       token: 'x'.repeat(43),

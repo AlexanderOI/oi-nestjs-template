@@ -36,8 +36,10 @@ const ORIGIN_NOT_ALLOWED = {
  * (unless the client sends X-Auth-Transport: body and no cookie: a token that
  * came from the httpOnly cookie never reaches the body) and clears it on sign-out
  * or a refused refresh. A browser attaches the cookie to requests from any
- * site, so refresh and sign-out accept it only without an Origin (server-side
- * calls such as Next.js SSR) or from one in CORS_ORIGINS.
+ * site, and a cross-site page could plant its own session in it (login CSRF),
+ * so a request that reads or would set the cookie is refused before the
+ * handler runs unless it has no Origin (server-side calls such as Next.js SSR)
+ * or one in CORS_ORIGINS.
  */
 @Injectable()
 export class RefreshCookieInterceptor implements NestInterceptor {
@@ -70,7 +72,7 @@ export class RefreshCookieInterceptor implements NestInterceptor {
     const request = context.switchToHttp().getRequest<Request>();
     const response = context.switchToHttp().getResponse<Response>();
 
-    if (mode === 'rotate' || mode === 'revoke') {
+    if (this.readsCookie(mode, request) || this.setsCookie(mode, request)) {
       this.assertAllowedOrigin(request);
     }
 
@@ -91,14 +93,27 @@ export class RefreshCookieInterceptor implements NestInterceptor {
     );
   }
 
+  private readsCookie(mode: RefreshCookieMode, request: Request) {
+    return (
+      (mode === 'rotate' || mode === 'revoke') &&
+      readRefreshCookie(request) !== undefined
+    );
+  }
+
+  private setsCookie(mode: RefreshCookieMode, request: Request) {
+    return (
+      (mode === 'issue' || mode === 'rotate') && !this.answersInBody(request)
+    );
+  }
+
+  private answersInBody(request: Request) {
+    return wantsTokensInBody(request) && !readRefreshCookie(request);
+  }
+
   private assertAllowedOrigin(request: Request) {
     const origin = request.get('Origin');
 
-    if (
-      readRefreshCookie(request) &&
-      origin !== undefined &&
-      !this.allowedOrigins.includes(origin)
-    ) {
+    if (origin !== undefined && !this.allowedOrigins.includes(origin)) {
       throw new ForbiddenException(ORIGIN_NOT_ALLOWED);
     }
   }
@@ -108,7 +123,7 @@ export class RefreshCookieInterceptor implements NestInterceptor {
     request: Request,
     response: Response,
   ) {
-    if (wantsTokensInBody(request) && !readRefreshCookie(request)) {
+    if (this.answersInBody(request)) {
       return tokens;
     }
 

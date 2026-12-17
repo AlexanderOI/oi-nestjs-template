@@ -1,3 +1,4 @@
+import type { NestApplicationOptions } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
@@ -15,7 +16,7 @@ export const API_INFO: OpenApiInfo = {
   description: [
     'Accounts and authentication (sign-up, sign-in, JWT access and refresh tokens, email verification, password reset) and health checks.',
     '',
-    'Every route requires a bearer access token (`Authorization: Bearer <accessToken>`) unless it shows no lock. Errors share one body, `ErrorResponse`; `code`, when present, is stable for clients to branch on.',
+    'Every route requires a bearer access token (`Authorization: Bearer <accessToken>`) unless it shows no lock. Errors share one body, `ErrorResponse`; `code`, when present, is stable for clients to branch on. Request bodies are JSON, except the multipart uploads.',
     '',
     'The refresh token travels in the httpOnly `refresh_token` cookie (Path `/auth`): browsers send requests with `credentials: "include"`. Clients without cookies send `X-Auth-Transport: body` and get `refreshToken` in the body instead.',
   ].join('\n'),
@@ -28,6 +29,13 @@ export const API_INFO: OpenApiInfo = {
     },
   ],
 };
+
+// Create the app with them: Nest would otherwise also parse urlencoded bodies,
+// which a cross-site HTML form can send with no CORS preflight. configureApp()
+// registers the JSON parser alone; multipart uploads parse their own bodies.
+export const APP_OPTIONS = {
+  bodyParser: false,
+} as const satisfies NestApplicationOptions;
 
 // Call it before app.init() / app.listen(). Without TRUST_PROXY, behind a proxy
 // every client shares the proxy's IP (and rate limit). Idle keep-alive
@@ -47,6 +55,7 @@ export function configureApp(app: NestExpressApplication) {
 
   app.use(helmet());
   app.use(cookieParser());
+  app.useBodyParser('json');
 
   const origins = config.get('CORS_ORIGINS', { infer: true });
 

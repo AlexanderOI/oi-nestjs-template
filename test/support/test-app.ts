@@ -12,7 +12,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '#/app.module';
-import { configureApp } from '#/configure-app';
+import { APP_OPTIONS, configureApp } from '#/configure-app';
 import { relations } from '#/database';
 import { MAIL_QUEUE } from '#/platform/mail/mail.constants';
 import { MailJobs } from '#/platform/mail/mail.jobs';
@@ -122,7 +122,7 @@ export async function createTestApp({
 
   const nestApp = (
     await builder.compile()
-  ).createNestApplication<NestExpressApplication>();
+  ).createNestApplication<NestExpressApplication>(APP_OPTIONS);
   configureApp(nestApp);
   await nestApp.init();
   for (const { name, handler } of queues) {

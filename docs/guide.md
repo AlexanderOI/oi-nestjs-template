@@ -139,7 +139,7 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 | `file_too_large` | 413 | the uploaded file is over the route's limit; nothing is stored |
 | `unsupported_file_type` | 415 | the uploaded file's bytes are not one of the route's types (the name and declared type are ignored); nothing is stored |
 | `missing_refresh_token` | 401 | `POST /auth/refresh` or `/auth/sign-out` with neither the `refresh_token` cookie nor `refreshToken` |
-| `origin_not_allowed` | 403 | `POST /auth/refresh` or `/auth/sign-out` with the `refresh_token` cookie and an `Origin` outside `CORS_ORIGINS`; nothing changes |
+| `origin_not_allowed` | 403 | an `Origin` outside `CORS_ORIGINS` on `POST /auth/refresh` or `/auth/sign-out` with the `refresh_token` cookie, or on a route that would set it (`sign-in`, `refresh`, `change-password`, `change-email/confirm`, `/invitations/accept`) without `X-Auth-Transport: body`; nothing changes |
 
 ### Environment
 
@@ -175,7 +175,9 @@ The API serves any client: a browser app (Next.js with SSR first, then TanStack 
 | `POST /auth/sign-out` | the cookie, or without it `{ refreshToken }` | cleared |
 | `POST /auth/sign-out-all` | the bearer token | cleared |
 
-With neither cookie nor `refreshToken`, both answer 401 `missing_refresh_token`. A browser sends the cookie on requests from any site, so when the token comes from the cookie and the request has an `Origin` header outside `CORS_ORIGINS`, they answer 403 `origin_not_allowed` and change nothing. A request without `Origin` (a server, Next.js SSR) is accepted: list in `CORS_ORIGINS` every origin of your frontend, including one served from the API's own host.
+With neither cookie nor `refreshToken`, both answer 401 `missing_refresh_token`. A browser sends the cookie on requests from any site, so when the token comes from the cookie and the request has an `Origin` header outside `CORS_ORIGINS`, they answer 403 `origin_not_allowed` and change nothing. The same rule applies when the cookie would be set: sign-in, refresh, change-password, change-email/confirm and `/invitations/accept` from such an `Origin` answer 403 `origin_not_allowed` before doing anything, so another site cannot sign the browser into its own account. A request without `Origin` (a server, Next.js SSR) is accepted: list in `CORS_ORIGINS` every origin of your frontend, including one served from the API's own host.
+
+The API reads only JSON bodies (`Content-Type: application/json`), besides the multipart upload routes: a form-encoded body (`application/x-www-form-urlencoded`) is never parsed, so a route sees no fields (sign-in, for example, answers 400 with its validation messages).
 
 From the browser, every call to `/auth/*` goes with `credentials: 'include'` (`fetch`) or `withCredentials: true` (axios), or the browser neither stores nor sends the cookie; CORS already allows credentials for `CORS_ORIGINS`. When a call answers 401, call `POST /auth/refresh` once (no body) and retry with the new access token; if refresh answers 401 too, the session is over: sign in again. Two tabs refreshing at once spend the same token, which counts as a reuse and ends the session: let one request refresh and the others wait for it.
 
@@ -185,7 +187,7 @@ A server component or route handler has no browser cookies of its own: it forwar
 
 ### Clients without cookies
 
-A mobile app, a CLI or a server that keeps its own tokens sends `X-Auth-Transport: body` to sign-in, refresh, change-password, change-email/confirm and `/invitations/accept`: they then return `{ accessToken, expiresIn, refreshToken }` and set no cookie. It sends `{ refreshToken }` to `/auth/refresh` and `/auth/sign-out` (with or without the header). The `Origin` check does not apply to a token in the body: no browser sends it by itself. A request that sends the `refresh_token` cookie always gets the new token in the cookie, header or not, so page scripts never see a token that was httpOnly; when both the cookie and `refreshToken` come, the cookie is used.
+A mobile app, a CLI or a server that keeps its own tokens sends `X-Auth-Transport: body` to sign-in, refresh, change-password, change-email/confirm and `/invitations/accept`: they then return `{ accessToken, expiresIn, refreshToken }` and set no cookie. It sends `{ refreshToken }` to `/auth/refresh` and `/auth/sign-out` (with or without the header). The `Origin` check does not apply to these requests while they send no cookie: they neither use nor set it. A request that sends the `refresh_token` cookie always gets the new token in the cookie, header or not, so page scripts never see a token that was httpOnly; when both the cookie and `refreshToken` come, the cookie is used.
 
 ### Domains
 

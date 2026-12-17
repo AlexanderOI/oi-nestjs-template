@@ -16,7 +16,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '#/app.module';
 import { VerifyEmailMail } from '#/modules/auth/mails/verify-email.mail';
-import { configureApp } from '#/configure-app';
+import { APP_OPTIONS, configureApp } from '#/configure-app';
 import { relations } from '#/database';
 import { MAIL_QUEUE } from '#/platform/mail/mail.constants';
 import { MailQueue } from '#/platform/mail/mail.queue';
@@ -81,7 +81,8 @@ describe('Queues on a real Redis (smoke)', () => {
       .overrideProvider(ThrottlerGuard)
       .useValue({ canActivate: () => true })
       .compile();
-    const nestApp = moduleRef.createNestApplication<NestExpressApplication>();
+    const nestApp =
+      moduleRef.createNestApplication<NestExpressApplication>(APP_OPTIONS);
     configureApp(nestApp);
     await nestApp.init();
     app = nestApp as unknown as INestApplication<App>;

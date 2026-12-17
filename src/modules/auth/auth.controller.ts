@@ -45,6 +45,7 @@ import {
   MAX_AVATAR_SIZE,
 } from '#/modules/auth/utils/avatar';
 import {
+  ORIGIN_NOT_ALLOWED_DESCRIPTION,
   REFRESH_COOKIE_CLEARED,
   REFRESH_COOKIE_SET,
 } from '#/modules/auth/utils/refresh-cookie';
@@ -62,9 +63,6 @@ import { PUBLIC_DISK } from '#/platform/storage/storage.config';
 import { UploadFile } from '#/platform/storage/upload-file.decorator';
 
 const HOUR_IN_MS = 60 * 60_000;
-
-const ORIGIN_NOT_ALLOWED =
-  'The `refresh_token` cookie came with an `Origin` outside `CORS_ORIGINS` (`code: origin_not_allowed`); nothing changed';
 
 const MISSING_REFRESH_TOKEN =
   'Neither the `refresh_token` cookie nor `refreshToken` (`code: missing_refresh_token`)';
@@ -95,7 +93,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Sign in with email and password',
     description:
-      'Returns an access token (15 minutes) in the body and a refresh token (30 days) in the httpOnly `refresh_token` cookie; with `X-Auth-Transport: body`, in the body and no cookie. With `REQUIRE_EMAIL_VERIFICATION=true` an unverified account gets 403 `email_not_verified`.',
+      'Returns an access token (15 minutes) in the body and a refresh token (30 days) in the httpOnly `refresh_token` cookie; with `X-Auth-Transport: body`, in the body and no cookie. When it sets the cookie, an `Origin` header must be in `CORS_ORIGINS`; server-side calls (Next.js SSR) send none. With `REQUIRE_EMAIL_VERIFICATION=true` an unverified account gets 403 `email_not_verified`.',
   })
   @ApiOkResponse({
     description: 'Signed in',
@@ -106,7 +104,7 @@ export class AuthController {
   @ApiErrorResponse(401, 'Invalid email or password')
   @ApiErrorResponse(
     403,
-    'Email not verified (`code: email_not_verified`), only with `REQUIRE_EMAIL_VERIFICATION=true`',
+    `Email not verified (\`code: email_not_verified\`), only with \`REQUIRE_EMAIL_VERIFICATION=true\`; or ${ORIGIN_NOT_ALLOWED_DESCRIPTION}`,
   )
   @ApiErrorResponse(429, tooManyRequests(5, 'minute'))
   @Public()
@@ -121,7 +119,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Exchange a refresh token for a new pair',
     description:
-      'Reads the `refresh_token` cookie, or without it `refreshToken` from the body. Refresh tokens are single use: the one sent stops working, and the new one goes to the cookie (with `X-Auth-Transport: body`, to the body). A refused token clears the cookie. With the cookie, an `Origin` header must be in `CORS_ORIGINS`; server-side calls (Next.js SSR) send none.',
+      'Reads the `refresh_token` cookie, or without it `refreshToken` from the body. Refresh tokens are single use: the one sent stops working, and the new one goes to the cookie (with `X-Auth-Transport: body`, to the body). A refused token clears the cookie. Unless it sends `X-Auth-Transport: body` and no cookie, an `Origin` header must be in `CORS_ORIGINS`; server-side calls (Next.js SSR) send none.',
   })
   @ApiOkResponse({
     description: 'A new token pair',
@@ -133,7 +131,7 @@ export class AuthController {
     401,
     `Invalid, expired, revoked or already used refresh token (the cookie is cleared), or ${MISSING_REFRESH_TOKEN}`,
   )
-  @ApiErrorResponse(403, ORIGIN_NOT_ALLOWED)
+  @ApiErrorResponse(403, ORIGIN_NOT_ALLOWED_DESCRIPTION)
   @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
@@ -158,7 +156,7 @@ export class AuthController {
   })
   @ApiErrorResponse(400, VALIDATION_FAILED)
   @ApiErrorResponse(401, MISSING_REFRESH_TOKEN)
-  @ApiErrorResponse(403, ORIGIN_NOT_ALLOWED)
+  @ApiErrorResponse(403, ORIGIN_NOT_ALLOWED_DESCRIPTION)
   @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
@@ -351,7 +349,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Change the password',
     description:
-      "Bumps the user's token version and revokes every refresh token: tokens issued before stop working; use the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body).",
+      "Bumps the user's token version and revokes every refresh token: tokens issued before stop working; use the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body). When it sets the cookie, an `Origin` header must be in `CORS_ORIGINS`.",
   })
   @ApiOkResponse({
     description: 'A new token pair',
@@ -362,7 +360,7 @@ export class AuthController {
   @ApiErrorResponse(401, NO_TOKEN)
   @ApiErrorResponse(
     403,
-    'Current password is incorrect (`code: invalid_current_password`)',
+    `Current password is incorrect (\`code: invalid_current_password\`); or ${ORIGIN_NOT_ALLOWED_DESCRIPTION}`,
   )
   @ApiErrorResponse(429, tooManyRequests(5, 'minute'))
   @ApiBearerAuth()
@@ -416,7 +414,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Confirm the new email with the token from its link',
     description:
-      'Signed in as the account that asked: the link alone grants no session. Sets the email and marks it verified, emails a notice (no link) to the old address, bumps the token version and revokes every refresh token: every session ends but this one, which continues with the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body).',
+      'Signed in as the account that asked: the link alone grants no session. Sets the email and marks it verified, emails a notice (no link) to the old address, bumps the token version and revokes every refresh token: every session ends but this one, which continues with the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body). When it sets the cookie, an `Origin` header must be in `CORS_ORIGINS`.',
   })
   @ApiOkResponse({
     description: 'A new token pair',
@@ -428,6 +426,7 @@ export class AuthController {
     'Invalid body, or an unknown, used, expired or replaced link, or one of another account (`code: invalid_email_change`)',
   )
   @ApiErrorResponse(401, NO_TOKEN)
+  @ApiErrorResponse(403, ORIGIN_NOT_ALLOWED_DESCRIPTION)
   @ApiErrorResponse(
     409,
     'The address was registered since the request (`code: email_taken`); nothing changed',

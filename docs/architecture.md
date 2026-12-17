@@ -22,7 +22,7 @@ How the code is organized and how to add to it. The rules every task must follow
 ```
 src/
   main.ts                  creates the app with createLogger(), listens on PORT
-  configure-app.ts         helmet, CORS, cookie-parser, trust proxy, OpenAPI docs, shutdown hooks; main.ts and tests both call it
+  configure-app.ts         helmet, CORS, cookie-parser, the JSON body parser, trust proxy, OpenAPI docs, shutdown hooks; main.ts and tests both call it, creating the app with APP_OPTIONS (no urlencoded parser)
   app.module.ts            root module: imports platform and feature modules, passes the relations to DatabaseModule
   schema.ts                every table, re-exported from each module's <feature>.schema.ts (drizzle-kit reads it)
   database.ts              relations, and the Database, Transaction and Executor types, built from schema.ts
@@ -40,7 +40,7 @@ src/
     utils/                 helpers shared by platform folders: withTimeout()
   modules/                 business, one folder per feature
     auth/                  sign-up/in, JWT + refresh tokens, email verification, password reset, email change; auth.schema.ts (token tables)
-      refresh-cookie.interceptor.ts  moves the refresh token to the refresh_token cookie, clears it, checks Origin
+      refresh-cookie.interceptor.ts  moves the refresh token to the refresh_token cookie, clears it, checks Origin when reading or setting it
       decorators/          @UsesRefreshCookie(mode), @RefreshCookie()
       utils/               refresh-cookie.ts (cookie name, options, set/clear/read), avatar.ts
       dto/ handlers/ mails/ stores/

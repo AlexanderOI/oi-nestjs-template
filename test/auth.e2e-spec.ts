@@ -839,6 +839,215 @@ describe('Auth (e2e)', () => {
     });
   });
 
+  // frontend-readiness L19 (T4 advisory R1-001): a cross-site page must not
+  // plant its own refresh token in the victim's cookie (login CSRF).
+  describe('issuing the refresh_token cookie from another Origin', () => {
+    const { signUp: signUpAndIn } = e2eHelpers(() => ({ app, db }));
+    const EVIL = 'http://evil.test';
+    const ORIGIN_NOT_ALLOWED = {
+      statusCode: 403,
+      error: 'Forbidden',
+      message: 'Origin not allowed to use the refresh_token cookie',
+      code: 'origin_not_allowed',
+    };
+    const post = (path: string, body: object, origin?: string) => {
+      const req = request(app.getHttpServer()).post(path);
+      return (origin ? req.set('Origin', origin) : req).send(body);
+    };
+    const userRow = async (id: string) =>
+      (
+        await db
+          .select({
+            email: users.email,
+            password: users.password,
+            tokenVersion: users.tokenVersion,
+          })
+          .from(users)
+          .where(eq(users.id, id))
+      )[0];
+    const bodyTokens = async (email: string) =>
+      (
+        await signIn({ email, password: 'secret-123' })
+          .set('X-Auth-Transport', 'body')
+          .expect(200)
+      ).body as { accessToken: string; refreshToken: string };
+
+    it('sign-in answers 403 origin_not_allowed, issuing nothing', async () => {
+      const before = await refreshTokenRows();
+
+      const res = await post(
+        '/auth/sign-in',
+        { email: ana.email, password: ana.password },
+        EVIL,
+      ).expect(403);
+
+      expect(res.body).toEqual(ORIGIN_NOT_ALLOWED);
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await refreshTokenRows()).toBe(before);
+    });
+
+    it('refresh with a body token answers 403, rotating nothing: the token still works', async () => {
+      const { refreshToken } = await bodyTokens(ana.email);
+      const before = await refreshTokenRows();
+
+      const res = await post('/auth/refresh', { refreshToken }, EVIL).expect(
+        403,
+      );
+
+      expect(res.body).toEqual(ORIGIN_NOT_ALLOWED);
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await refreshTokenRows()).toBe(before);
+      await post('/auth/refresh', { refreshToken })
+        .set('X-Auth-Transport', 'body')
+        .expect(200);
+    });
+
+    it('change-password answers 403, changing nothing', async () => {
+      const fay = await signUpAndIn('fay_origin');
+      const stored = await userRow(fay.id);
+      const before = await refreshTokenRows();
+
+      const res = await post(
+        '/auth/change-password',
+        { currentPassword: 'secret-123', newPassword: 'new-secret-456' },
+        EVIL,
+      )
+        .set('Authorization', `Bearer ${fay.token}`)
+        .expect(403);
+
+      expect(res.body).toEqual(ORIGIN_NOT_ALLOWED);
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await userRow(fay.id)).toEqual(stored);
+      expect(await refreshTokenRows()).toBe(before);
+      await me().set('Authorization', `Bearer ${fay.token}`).expect(200);
+    });
+
+    it('change-email/confirm answers 403, changing nothing: the link still works', async () => {
+      const gus = await signUpAndIn('gus_origin');
+      const asGus = (path: string, body: object, origin?: string) =>
+        post(path, body, origin).set('Authorization', `Bearer ${gus.token}`);
+      await asGus('/auth/change-email', {
+        newEmail: 'gus.new@example.com',
+        currentPassword: 'secret-123',
+      }).expect(202);
+      const token = mailbox
+        .assertSent({ to: 'gus.new@example.com' })
+        .link('/change-email')
+        .searchParams.get('token')!;
+      const stored = await userRow(gus.id);
+      const before = await refreshTokenRows();
+
+      const res = await asGus(
+        '/auth/change-email/confirm',
+        { token },
+        EVIL,
+      ).expect(403);
+
+      expect(res.body).toEqual(ORIGIN_NOT_ALLOWED);
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await userRow(gus.id)).toEqual(stored);
+      expect(await refreshTokenRows()).toBe(before);
+      await asGus('/auth/change-email/confirm', { token }).expect(200);
+    });
+
+    it.each([
+      ['an Origin in CORS_ORIGINS', 'http://front.test'],
+      ['no Origin', undefined],
+    ])('sign-in and refresh set the cookie with %s', async (_case, origin) => {
+      const signedIn = await post(
+        '/auth/sign-in',
+        { email: ana.email, password: ana.password },
+        origin,
+      ).expect(200);
+      const { refreshToken } = await bodyTokens(ana.email);
+
+      const refreshed = await post(
+        '/auth/refresh',
+        { refreshToken },
+        origin,
+      ).expect(200);
+
+      for (const res of [signedIn, refreshed]) {
+        expect(res.body).toEqual({
+          accessToken: expect.any(String),
+          expiresIn: 900,
+        });
+        expect(refreshCookieOf(res)!.attributes).toEqual(
+          REFRESH_COOKIE_ATTRIBUTES,
+        );
+      }
+    });
+
+    it('with X-Auth-Transport: body still answers any Origin, in the body and with no cookie', async () => {
+      const hal = await signUpAndIn('hal_origin');
+
+      const signedIn = await post(
+        '/auth/sign-in',
+        { email: hal.email, password: 'secret-123' },
+        EVIL,
+      )
+        .set('X-Auth-Transport', 'body')
+        .expect(200);
+      const changed = await post(
+        '/auth/change-password',
+        { currentPassword: 'secret-123', newPassword: 'new-secret-456' },
+        EVIL,
+      )
+        .set('Authorization', `Bearer ${hal.token}`)
+        .set('X-Auth-Transport', 'body')
+        .expect(200);
+
+      for (const res of [signedIn, changed]) {
+        expect(Object.keys(res.body).sort()).toEqual([
+          'accessToken',
+          'expiresIn',
+          'refreshToken',
+        ]);
+        expect(res.headers['set-cookie']).toBeUndefined();
+      }
+    });
+  });
+
+  // frontend-readiness L19: the API reads only JSON bodies (and multipart
+  // uploads), so a plain cross-site HTML form cannot post to it.
+  describe('a urlencoded body', () => {
+    // No parser reads the body, so validation sees no fields at all.
+    const URLENCODED_SIGN_IN = {
+      statusCode: 400,
+      error: 'Bad Request',
+      message: [
+        'email must be an email',
+        'password must be shorter than or equal to 128 characters',
+        'password should not be empty',
+        'password must be a string',
+      ],
+    };
+
+    it('does not sign in: the form fields are never read', async () => {
+      const before = await refreshTokenRows();
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/sign-in')
+        .type('form')
+        .send({ email: ana.email, password: ana.password });
+
+      expect({ status: res.status, body: res.body }).toEqual({
+        status: 400,
+        body: URLENCODED_SIGN_IN,
+      });
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await refreshTokenRows()).toBe(before);
+    });
+
+    it('the same credentials as JSON sign in', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/sign-in')
+        .type('json')
+        .send({ email: ana.email, password: ana.password })
+        .expect(200);
+    });
+  });
+
   // Clients without cookies (mobile, CLI) send X-Auth-Transport: body.
   describe('POST /auth/refresh and /auth/sign-out with the token in the body', () => {
     const refresh = (refreshToken: string) =>

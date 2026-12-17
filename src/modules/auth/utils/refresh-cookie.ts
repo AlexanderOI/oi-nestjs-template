@@ -20,6 +20,8 @@ export const REFRESH_COOKIE_SET = {
   },
 };
 
+export const ORIGIN_NOT_ALLOWED_DESCRIPTION = `An \`Origin\` outside \`CORS_ORIGINS\` on a request that sends the \`${REFRESH_COOKIE}\` cookie or would get it (\`code: origin_not_allowed\`; not with \`${AUTH_TRANSPORT_HEADER}: body\` and no cookie); nothing changed`;
+
 export const REFRESH_COOKIE_CLEARED = {
   'Set-Cookie': {
     description: `\`${REFRESH_COOKIE}\` cleared (Max-Age=0)`,

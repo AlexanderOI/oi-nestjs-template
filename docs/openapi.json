@@ -1075,7 +1075,7 @@
   },
   "info": {
     "contact": {},
-    "description": "Accounts and authentication (sign-up, sign-in, JWT access and refresh tokens, email verification, password reset) and health checks.\n\nEvery route requires a bearer access token (`Authorization: Bearer <accessToken>`) unless it shows no lock. Errors share one body, `ErrorResponse`; `code`, when present, is stable for clients to branch on.\n\nThe refresh token travels in the httpOnly `refresh_token` cookie (Path `/auth`): browsers send requests with `credentials: \"include\"`. Clients without cookies send `X-Auth-Transport: body` and get `refreshToken` in the body instead.",
+    "description": "Accounts and authentication (sign-up, sign-in, JWT access and refresh tokens, email verification, password reset) and health checks.\n\nEvery route requires a bearer access token (`Authorization: Bearer <accessToken>`) unless it shows no lock. Errors share one body, `ErrorResponse`; `code`, when present, is stable for clients to branch on. Request bodies are JSON, except the multipart uploads.\n\nThe refresh token travels in the httpOnly `refresh_token` cookie (Path `/auth`): browsers send requests with `credentials: \"include\"`. Clients without cookies send `X-Auth-Transport: body` and get `refreshToken` in the body instead.",
     "title": "Nest template API",
     "version": "1.0"
   },
@@ -1164,7 +1164,7 @@
     },
     "/auth/change-email/confirm": {
       "post": {
-        "description": "Signed in as the account that asked: the link alone grants no session. Sets the email and marks it verified, emails a notice (no link) to the old address, bumps the token version and revokes every refresh token: every session ends but this one, which continues with the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body).",
+        "description": "Signed in as the account that asked: the link alone grants no session. Sets the email and marks it verified, emails a notice (no link) to the old address, bumps the token version and revokes every refresh token: every session ends but this one, which continues with the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body). When it sets the cookie, an `Origin` header must be in `CORS_ORIGINS`.",
         "operationId": "AuthController_confirmEmailChange",
         "parameters": [
           {
@@ -1229,6 +1229,16 @@
             },
             "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An `Origin` outside `CORS_ORIGINS` on a request that sends the `refresh_token` cookie or would get it (`code: origin_not_allowed`; not with `X-Auth-Transport: body` and no cookie); nothing changed"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -1263,7 +1273,7 @@
     },
     "/auth/change-password": {
       "post": {
-        "description": "Bumps the user's token version and revokes every refresh token: tokens issued before stop working; use the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body).",
+        "description": "Bumps the user's token version and revokes every refresh token: tokens issued before stop working; use the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body). When it sets the cookie, an `Origin` header must be in `CORS_ORIGINS`.",
         "operationId": "AuthController_changePassword",
         "parameters": [
           {
@@ -1336,7 +1346,7 @@
                 }
               }
             },
-            "description": "Current password is incorrect (`code: invalid_current_password`)"
+            "description": "Current password is incorrect (`code: invalid_current_password`); or An `Origin` outside `CORS_ORIGINS` on a request that sends the `refresh_token` cookie or would get it (`code: origin_not_allowed`; not with `X-Auth-Transport: body` and no cookie); nothing changed"
           },
           "429": {
             "content": {
@@ -1706,7 +1716,7 @@
     },
     "/auth/refresh": {
       "post": {
-        "description": "Reads the `refresh_token` cookie, or without it `refreshToken` from the body. Refresh tokens are single use: the one sent stops working, and the new one goes to the cookie (with `X-Auth-Transport: body`, to the body). A refused token clears the cookie. With the cookie, an `Origin` header must be in `CORS_ORIGINS`; server-side calls (Next.js SSR) send none.",
+        "description": "Reads the `refresh_token` cookie, or without it `refreshToken` from the body. Refresh tokens are single use: the one sent stops working, and the new one goes to the cookie (with `X-Auth-Transport: body`, to the body). A refused token clears the cookie. Unless it sends `X-Auth-Transport: body` and no cookie, an `Origin` header must be in `CORS_ORIGINS`; server-side calls (Next.js SSR) send none.",
         "operationId": "AuthController_refresh",
         "parameters": [
           {
@@ -1779,7 +1789,7 @@
                 }
               }
             },
-            "description": "The `refresh_token` cookie came with an `Origin` outside `CORS_ORIGINS` (`code: origin_not_allowed`); nothing changed"
+            "description": "An `Origin` outside `CORS_ORIGINS` on a request that sends the `refresh_token` cookie or would get it (`code: origin_not_allowed`; not with `X-Auth-Transport: body` and no cookie); nothing changed"
           },
           "429": {
             "content": {
@@ -1851,7 +1861,7 @@
     },
     "/auth/sign-in": {
       "post": {
-        "description": "Returns an access token (15 minutes) in the body and a refresh token (30 days) in the httpOnly `refresh_token` cookie; with `X-Auth-Transport: body`, in the body and no cookie. With `REQUIRE_EMAIL_VERIFICATION=true` an unverified account gets 403 `email_not_verified`.",
+        "description": "Returns an access token (15 minutes) in the body and a refresh token (30 days) in the httpOnly `refresh_token` cookie; with `X-Auth-Transport: body`, in the body and no cookie. When it sets the cookie, an `Origin` header must be in `CORS_ORIGINS`; server-side calls (Next.js SSR) send none. With `REQUIRE_EMAIL_VERIFICATION=true` an unverified account gets 403 `email_not_verified`.",
         "operationId": "AuthController_signIn",
         "parameters": [
           {
@@ -1924,7 +1934,7 @@
                 }
               }
             },
-            "description": "Email not verified (`code: email_not_verified`), only with `REQUIRE_EMAIL_VERIFICATION=true`"
+            "description": "Email not verified (`code: email_not_verified`), only with `REQUIRE_EMAIL_VERIFICATION=true`; or An `Origin` outside `CORS_ORIGINS` on a request that sends the `refresh_token` cookie or would get it (`code: origin_not_allowed`; not with `X-Auth-Transport: body` and no cookie); nothing changed"
           },
           "429": {
             "content": {
@@ -1998,7 +2008,7 @@
                 }
               }
             },
-            "description": "The `refresh_token` cookie came with an `Origin` outside `CORS_ORIGINS` (`code: origin_not_allowed`); nothing changed"
+            "description": "An `Origin` outside `CORS_ORIGINS` on a request that sends the `refresh_token` cookie or would get it (`code: origin_not_allowed`; not with `X-Auth-Transport: body` and no cookie); nothing changed"
           },
           "429": {
             "content": {
@@ -3030,7 +3040,7 @@
     },
     "/invitations/accept": {
       "post": {
-        "description": "The bearer token is optional. When the invited email has no account, `password` is required: the account is created with the email verified, joins the company and gets a token pair (no personal company). When it has one, the caller must be signed in as that email: the membership is activated and the password is not changed. Either way the refresh token goes in the httpOnly `refresh_token` cookie (with `X-Auth-Transport: body`, in the body and no cookie). Links are single use and expire in 72 h; a newer invitation to the same email replaces the older.",
+        "description": "The bearer token is optional. When the invited email has no account, `password` is required: the account is created with the email verified, joins the company and gets a token pair (no personal company). When it has one, the caller must be signed in as that email: the membership is activated and the password is not changed. Either way the refresh token goes in the httpOnly `refresh_token` cookie (with `X-Auth-Transport: body`, in the body and no cookie); when it sets the cookie, an `Origin` header must be in `CORS_ORIGINS`. Links are single use and expire in 72 h; a newer invitation to the same email replaces the older.",
         "operationId": "InvitationController_accept",
         "parameters": [
           {
@@ -3103,7 +3113,7 @@
                 }
               }
             },
-            "description": "Signed in as another email (`code: invitation_email_mismatch`)"
+            "description": "Signed in as another email (`code: invitation_email_mismatch`); or An `Origin` outside `CORS_ORIGINS` on a request that sends the `refresh_token` cookie or would get it (`code: origin_not_allowed`; not with `X-Auth-Transport: body` and no cookie); nothing changed"
           },
           "409": {
             "content": {
