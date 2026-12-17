@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import type { InMemoryMailTransport } from '@nestjs/mail';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
 import type request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { ALL_COMPANY_PERMISSIONS } from '#/modules/authorization/permissions';
@@ -11,6 +11,7 @@ import {
   type SignedUpUser,
   type TestApp,
 } from './support/e2e-helpers.js';
+import { walkPages } from './support/pagination.js';
 import { createTestApp } from './support/test-app.js';
 
 // users-roles-crud S3 (members part), S4 (members of the company) and S5
@@ -102,6 +103,33 @@ describe('Company members (e2e)', () => {
   const member = (user: SignedUpUser, by = owner) =>
     as(http().get(`/users/${user.id}`), by).expect(200).then((res) => res.body);
 
+  // The member ids in the order GET /users promises for `sort`: the field
+  // (name and email ignoring case), then the user id, both in its direction.
+  const memberIds = async (sort: string, where?: SQL) => {
+    const by = sort.startsWith('-') ? desc : asc;
+    const field = sort.replace('-', '');
+    const key =
+      field === 'name'
+        ? sql`lower(${users.name})`
+        : field === 'email'
+          ? sql`lower(${users.email})`
+          : memberships.createdAt;
+    return (
+      await db
+        .select({ userId: memberships.userId })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(
+          and(
+            eq(memberships.companyId, companyId),
+            ne(memberships.status, 'invited'),
+            where,
+          ),
+        )
+        .orderBy(by(key), by(memberships.userId))
+    ).map((row) => row.userId);
+  };
+
   beforeAll(async () => {
     ({ app, db, mailbox, close } = await createTestApp());
     owner = await signUp('owner');
@@ -128,7 +156,7 @@ describe('Company members (e2e)', () => {
   afterAll(() => close());
 
   describe('GET /users', () => {
-    it('lists the members with their status and roles, paginated by user id', async () => {
+    it('lists the members with their status and roles, newest first', async () => {
       const invited = await signUp('invited_list');
       await invite(owner, invited.email, [editorsId]).expect(201);
 
@@ -155,7 +183,8 @@ describe('Company members (e2e)', () => {
       // The platform admin is not a member.
       expect(byId[root.id]).toBeUndefined();
       const ids = body.items.map((m: { userId: string }) => m.userId);
-      expect(ids).toEqual([...ids].sort((x: string, y: string) => (x < y ? -1 : 1)));
+      const newestFirst = await memberIds('-createdAt');
+      expect(ids).toEqual(newestFirst);
 
       const first = await as(http().get('/users?limit=2'), editor).expect(200);
       expect(first.body.items).toHaveLength(2);
@@ -164,7 +193,9 @@ describe('Company members (e2e)', () => {
         http().get(`/users?limit=2&after=${first.body.nextCursor}`),
         editor,
       ).expect(200);
-      expect(second.body.items[0].userId > first.body.nextCursor).toBe(true);
+      expect(second.body.items.map((m: { userId: string }) => m.userId)).toEqual(
+        newestFirst.slice(2, 4),
+      );
     });
 
     it('jumps to a page with `page`, and gives the total of the filtered list', async () => {
@@ -637,6 +668,133 @@ describe('Company members (e2e)', () => {
       ]);
       expect(off.map((r) => r.status).filter((s) => s === 200)).toHaveLength(1);
       expect(await admins()).toBe(1);
+    });
+  });
+
+  // frontend-readiness S4 (T5): newest first by default, `sort` by the
+  // membership's createdAt, the name or the email, `q` and `status` as before;
+  // `after` stays the user id of the last member.
+  describe('GET /users sort and search', () => {
+    const list = (query: Record<string, string | number>, by = editor) =>
+      as(http().get('/users').query(query), by);
+
+    beforeAll(async () => {
+      for (const [user, name] of [
+        [manager, 'Zed Manager'],
+        [deputy, 'aaron Deputy'],
+        [editor, 'Mia Editor'],
+      ] as const) {
+        await http()
+          .patch('/auth/me')
+          .set('Authorization', `Bearer ${user.token}`)
+          .send({ name })
+          .expect(200);
+      }
+    });
+
+    it('lists newest first by default: the member who joined last is on top', async () => {
+      const latest = await join('latest_sort', [editorsId]);
+
+      const { body } = await list({ limit: 1 }).expect(200);
+
+      expect(body.items).toEqual([
+        {
+          userId: latest.id,
+          email: latest.email,
+          name: latest.username,
+          username: latest.username,
+          status: 'active',
+          roles: [{ id: editorsId, name: 'Editors' }],
+          isAdmin: false,
+        },
+      ]);
+      expect(body.nextCursor).toBe(latest.id);
+      expect(body.total).toBe((await memberIds('-createdAt')).length);
+    });
+
+    it.each(['createdAt', '-createdAt', 'name', '-name', 'email', '-email'])(
+      'orders by sort=%s and walks every page by cursor without repeating or skipping',
+      async (sort) => {
+        const expected = await memberIds(sort);
+
+        const walked = await walkPages<{ userId: string }>(
+          (after) => list({ limit: 2, sort, ...(after ? { after } : {}) }),
+          (m) => m.userId,
+        );
+
+        expect(walked.ids).toEqual(expected);
+        expect(new Set(walked.ids).size).toBe(expected.length);
+        expect(walked.pages).toBe(Math.ceil(expected.length / 2));
+        expect(new Set(walked.totals)).toEqual(new Set([expected.length]));
+      },
+    );
+
+    it('orders by name and email differently when they differ', async () => {
+      const byName = await memberIds('name');
+
+      expect(byName.indexOf(deputy.id)).toBe(0);
+      expect(byName.indexOf(manager.id)).toBe(byName.length - 1);
+      expect(await memberIds('email')).not.toEqual(byName);
+    });
+
+    it('jumps to a page with `page` in the sorted order', async () => {
+      const expected = await memberIds('-email');
+
+      const { body } = await list({ limit: 2, page: 2, sort: '-email' }).expect(200);
+
+      expect(body.items.map((m: { userId: string }) => m.userId)).toEqual(expected.slice(2, 4));
+      expect(body.nextCursor).toBe(expected[3]);
+      expect(body.total).toBe(expected.length);
+    });
+
+    it('searches with q and filters by status in the sorted order, by cursor', async () => {
+      const found = await list({ q: ' EDITOR ', sort: '-name', status: 'active' }).expect(200);
+      expect(found.body.items.map((m: { userId: string }) => m.userId)).toContain(editor.id);
+      expect(found.body.items.every((m: { name: string; email: string }) =>
+        `${m.name} ${m.email}`.toLowerCase().includes('editor'),
+      )).toBe(true);
+
+      // Every member's email is @example.com: q keeps them all, status the active ones.
+      const expected = await memberIds('name', eq(memberships.status, 'active'));
+      const walked = await walkPages<{ userId: string }>(
+        (after) =>
+          list({ q: 'EXAMPLE.com', sort: 'name', status: 'active', limit: 2, ...(after ? { after } : {}) }),
+        (m) => m.userId,
+      );
+      expect(walked.ids).toEqual(expected);
+      expect(new Set(walked.totals)).toEqual(new Set([expected.length]));
+    });
+
+    it('rejects a field it does not sort by', async () => {
+      for (const sort of ['username', 'status', '-userId']) {
+        const { body } = await list({ sort }).expect(400);
+        expect(body).toEqual({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: [
+            'sort must be one of the following values: createdAt, -createdAt, name, -name, email, -email',
+          ],
+        });
+      }
+    });
+
+    it('answers 400 invalid_cursor for an `after` that is not a member of the company', async () => {
+      const invited = await signUp('invited_cursor');
+      await invite(owner, invited.email).expect(201);
+
+      for (const after of [UNKNOWN_USER, root.id, invited.id]) {
+        const { body } = await list({ after, sort: 'name' }).expect(400);
+        expect(body).toEqual({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: '`after` is not an item of this list',
+          code: 'invalid_cursor',
+        });
+      }
+
+      // A member left out by the filters still marks the position.
+      const page = await list({ after: owner.id, q: 'nobody-matches' }).expect(200);
+      expect(page.body).toEqual({ items: [], nextCursor: null, total: 0 });
     });
   });
 });

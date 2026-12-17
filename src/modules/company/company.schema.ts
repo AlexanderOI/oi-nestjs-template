@@ -23,7 +23,10 @@ export const companies = pgTable(
     }),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
-  (t) => [index('companies_created_by_idx').on(t.createdBy)],
+  (t) => [
+    index('companies_created_by_idx').on(t.createdBy),
+    index('companies_created_at_id_idx').on(t.createdAt, t.id),
+  ],
 );
 
 export const MEMBERSHIP_STATUSES = ['invited', 'active', 'disabled'] as const;
@@ -49,6 +52,11 @@ export const memberships = pgTable(
   (t) => [
     primaryKey({ columns: [t.companyId, t.userId] }),
     index('memberships_user_id_idx').on(t.userId),
+    index('memberships_company_id_created_at_user_id_idx').on(
+      t.companyId,
+      t.createdAt,
+      t.userId,
+    ),
     check(
       'memberships_status_check',
       sql`${t.status} in ('invited', 'active', 'disabled')`,

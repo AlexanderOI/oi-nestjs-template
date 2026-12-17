@@ -1,11 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
-import { asc, count, eq } from 'drizzle-orm';
+import { asc, count, desc, eq, ilike, type SQL, sql } from 'drizzle-orm';
 import type request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { companies, membershipRoles, memberships, roles } from '#/schema';
 import { CompanyService } from '#/modules/company/company.service';
 import { EnvironmentVariables } from '#/platform/config/env.validation';
 import { e2eHelpers, type TestApp } from './support/e2e-helpers.js';
+import { walkPages } from './support/pagination.js';
 import { createTestApp } from './support/test-app.js';
 
 // The default MAX_COMPANIES_PER_USER: the e2e environment does not set it.
@@ -35,6 +36,23 @@ describe('Companies (e2e)', () => {
       .post('/companies')
       .set('Authorization', `Bearer ${token}`)
       .send(body);
+
+  // Every company id in the order GET /companies promises for `sort`: the
+  // field (the name ignoring case), then the id, both in its direction.
+  const companyIds = async (sort: string, where?: SQL) => {
+    const by = sort.startsWith('-') ? desc : asc;
+    const key =
+      sort.replace('-', '') === 'name'
+        ? sql`lower(${companies.name})`
+        : companies.createdAt;
+    return (
+      await db
+        .select({ id: companies.id })
+        .from(companies)
+        .where(where)
+        .orderBy(by(key), by(companies.id))
+    ).map((c) => c.id);
+  };
 
   describe('S5: sign-up creates a personal company', () => {
     it('creates the company, its system Admin role and an active Admin membership', async () => {
@@ -514,12 +532,7 @@ describe('Companies (e2e)', () => {
       await signUp();
       const auth = (req: request.Test) =>
         req.set('Authorization', `Bearer ${admin.token}`);
-      const byId = (
-        await db
-          .select({ id: companies.id })
-          .from(companies)
-          .orderBy(asc(companies.id))
-      ).map((c) => c.id);
+      const byId = await companyIds('-createdAt');
 
       const second = await auth(http().get('/companies?limit=2&page=2')).expect(
         200,
@@ -583,14 +596,9 @@ describe('Companies (e2e)', () => {
       const auth = (req: request.Test) =>
         req.set('Authorization', `Bearer ${admin.token}`);
 
-      // The documented contract: ordered by id, `nextCursor` is the id of the
+      // The documented contract: newest first, `nextCursor` is the id of the
       // page's last item and `after` resumes right after it.
-      const byId = (
-        await db
-          .select({ id: companies.id })
-          .from(companies)
-          .orderBy(asc(companies.id))
-      ).map((c) => c.id);
+      const byId = await companyIds('-createdAt');
       const page = await auth(http().get('/companies?limit=2')).expect(200);
       expect(page.body.items.map((c: { id: string }) => c.id)).toEqual(
         byId.slice(0, 2),
@@ -715,6 +723,149 @@ describe('Companies (e2e)', () => {
       });
       expect(body.map((c: { id: string }) => c.id)).not.toContain(disabled);
       expect(body).toHaveLength(2);
+    });
+  });
+
+  // frontend-readiness S4 (T5): newest first by default, `sort` by createdAt
+  // or name, `q` by name; `after` stays the id of the last item.
+  describe('S4: GET /companies sort and search', () => {
+    let admin: Awaited<ReturnType<typeof signUp>>;
+    const list = (query: Record<string, string | number>) =>
+      http()
+        .get('/companies')
+        .query(query)
+        .set('Authorization', `Bearer ${admin.token}`);
+
+    beforeAll(async () => {
+      admin = await platformAdmin();
+      for (const name of ['Zeta Sort', 'alpha sort', 'Alpha Sort', 'Mid_Sort 50%']) {
+        await createCompany(admin.token, { name }).expect(201);
+      }
+    });
+
+    it('lists newest first by default, the last company created on top', async () => {
+      const { body } = await createCompany(admin.token, { name: 'Newest Sort' }).expect(201);
+
+      const first = await list({ limit: 2 }).expect(200);
+
+      expect(first.body.items[0]).toEqual({
+        id: body.id,
+        name: 'Newest Sort',
+        slug: body.slug,
+        active: true,
+        createdAt: body.createdAt,
+      });
+      const expected = await companyIds('-createdAt');
+      expect(first.body.items.map((c: { id: string }) => c.id)).toEqual(expected.slice(0, 2));
+      expect(first.body.nextCursor).toBe(expected[1]);
+      expect(first.body.total).toBe(expected.length);
+      expect((await list({ limit: 100, sort: '-createdAt' }).expect(200)).body).toEqual(
+        (await list({ limit: 100 }).expect(200)).body,
+      );
+    });
+
+    it.each(['createdAt', '-createdAt', 'name', '-name'])(
+      'orders by sort=%s and walks every page by cursor without repeating or skipping',
+      async (sort) => {
+        const expected = await companyIds(sort);
+
+        const walked = await walkPages<{ id: string }>(
+          (after) => list({ limit: 3, sort, ...(after ? { after } : {}) }),
+          (c) => c.id,
+        );
+
+        expect(walked.ids).toEqual(expected);
+        expect(new Set(walked.ids).size).toBe(expected.length);
+        expect(walked.pages).toBe(Math.ceil(expected.length / 3));
+        expect(new Set(walked.totals)).toEqual(new Set([expected.length]));
+      },
+    );
+
+    it('jumps to a page with `page` in the sorted order', async () => {
+      const expected = await companyIds('-name');
+
+      const { body } = await list({ limit: 3, page: 2, sort: '-name' }).expect(200);
+
+      expect(body.items.map((c: { id: string }) => c.id)).toEqual(expected.slice(3, 6));
+      expect(body.nextCursor).toBe(expected[5]);
+      expect(body.total).toBe(expected.length);
+    });
+
+    it('searches the name ignoring case, with the total of the matches', async () => {
+      const alphas = await companyIds('name', ilike(companies.name, 'alpha sort'));
+      expect(alphas).toHaveLength(2);
+
+      const found = await list({ q: '  ALPHA sort ', sort: 'name' }).expect(200);
+      expect(found.body).toMatchObject({ nextCursor: null, total: 2 });
+      expect(found.body.items.map((c: { id: string }) => c.id)).toEqual(alphas);
+
+      const sorts = await companyIds('-name', ilike(companies.name, '%sort%'));
+      const walked = await walkPages<{ id: string }>(
+        (after) => list({ q: 'Sort', sort: '-name', limit: 2, ...(after ? { after } : {}) }),
+        (c) => c.id,
+      );
+      expect(walked.ids).toEqual(sorts);
+      expect(new Set(walked.totals)).toEqual(new Set([sorts.length]));
+
+      // LIKE wildcards are literal.
+      const literal = await list({ q: '_sort 50%' }).expect(200);
+      expect(literal.body.items.map((c: { name: string }) => c.name)).toEqual(['Mid_Sort 50%']);
+      expect((await list({ q: '%' }).expect(200)).body.items).toHaveLength(1);
+      expect((await list({ q: 'no such company' }).expect(200)).body).toEqual({
+        items: [],
+        nextCursor: null,
+        total: 0,
+      });
+      expect((await list({ q: '   ', limit: 1 }).expect(200)).body.total).toBe(
+        (await companyIds('createdAt')).length,
+      );
+    });
+
+    it('rejects a field it does not sort by, and a q over 100 characters', async () => {
+      for (const sort of ['email', 'slug', '+name', 'name,-createdAt']) {
+        const { body } = await list({ sort }).expect(400);
+        expect(body).toEqual({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: [
+            'sort must be one of the following values: createdAt, -createdAt, name, -name',
+          ],
+        });
+      }
+
+      const long = await list({ q: 'a'.repeat(101) }).expect(400);
+      expect(long.body.message).toEqual(['q must be shorter than or equal to 100 characters']);
+    });
+
+    it('answers 400 invalid_cursor for an `after` that is no company', async () => {
+      const INVALID_CURSOR = {
+        statusCode: 400,
+        error: 'Bad Request',
+        message: '`after` is not an item of this list',
+        code: 'invalid_cursor',
+      };
+
+      for (const after of ['00000000-0000-4000-8000-000000000000', admin.id]) {
+        const { body } = await list({ after, sort: 'name' }).expect(400);
+        expect(body).toEqual(INVALID_CURSOR);
+      }
+
+      const both = await list({ after: admin.id, page: 2 }).expect(400);
+      expect(both.body.code).toBe('pagination_conflict');
+    });
+
+    it('keeps the indexes the default order reads', async () => {
+      const { rows: indexes } = await db.execute<{ indexdef: string }>(
+        sql`select indexdef from pg_indexes where indexname in ('companies_created_at_id_idx', 'memberships_company_id_created_at_user_id_idx', 'invitations_company_id_created_at_id_idx') order by indexname`,
+      );
+
+      expect(indexes.map((index) => index.indexdef)).toEqual([
+        expect.stringContaining('ON public.companies USING btree (created_at, id)'),
+        expect.stringContaining('ON public.invitations USING btree (company_id, created_at, id)'),
+        expect.stringContaining(
+          'ON public.memberships USING btree (company_id, created_at, user_id)',
+        ),
+      ]);
     });
   });
 });

@@ -378,6 +378,37 @@ describe('OpenAPI document (e2e)', () => {
     }
   });
 
+  // frontend-readiness S4 (T5): every list documents its sort fields and q.
+  it('documents sort and q on the paginated lists', () => {
+    const committed = JSON.parse(
+      readFileSync(
+        resolve(import.meta.dirname, '../docs/openapi.json'),
+        'utf8',
+      ),
+    ) as { paths: Paths };
+    const sorts = (...fields: string[]) => fields.flatMap((f) => [f, `-${f}`]);
+
+    for (const document of [live, committed]) {
+      for (const [path, fields, extra] of [
+        ['/companies', sorts('createdAt', 'name'), []],
+        ['/users', sorts('createdAt', 'name', 'email'), ['status']],
+        ['/users/invitations', sorts('createdAt', 'email'), []],
+      ] as const) {
+        const op = document.paths[path].get as Operation & {
+          parameters: { name: string; in: string; required?: boolean; schema?: { enum?: string[]; default?: string } }[];
+        };
+        const query = op.parameters.filter((p) => p.in === 'query');
+        expect(query.map((p) => p.name).sort(), path).toEqual(
+          ['after', 'limit', 'page', 'q', 'sort', ...extra].sort(),
+        );
+        expect(query.find((p) => p.name === 'sort'), path).toMatchObject({
+          required: false,
+          schema: { enum: fields, default: '-createdAt' },
+        });
+      }
+    }
+  });
+
   // Fails when docs/openapi.json is stale: run `bun run openapi:export`.
   it('matches the committed docs/openapi.json', () => {
     const committed = JSON.parse(

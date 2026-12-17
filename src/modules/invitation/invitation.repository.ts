@@ -1,11 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, count, eq, exists, gt, isNull, sql } from 'drizzle-orm';
+import { and, count, eq, exists, gt, isNull, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { companies } from '#/modules/company/company.schema';
 import { invitations } from '#/modules/invitation/invitation.schema';
 import { users } from '#/modules/user/user.schema';
-import { type PageWindow, toPage } from '#/platform/pagination/pagination';
+import {
+  InvalidCursorError,
+  type PageWindow,
+  toPage,
+} from '#/platform/pagination/pagination';
+import { keyset, orderBy } from '#/platform/pagination/utils/keyset';
+import { contains } from '#/platform/pagination/utils/search';
+
+export const INVITATION_SORTS = ['createdAt', 'email'] as const;
+export type InvitationSort = (typeof INVITATION_SORTS)[number];
 
 export interface PendingInvitation {
   id: string;
@@ -31,6 +40,11 @@ const live = () =>
 
 const pending = (tokenHash: string) =>
   and(eq(invitations.tokenHash, tokenHash), live());
+
+const sortKeys = {
+  createdAt: invitations.createdAt,
+  email: invitations.email,
+};
 
 @Injectable()
 export class InvitationRepository {
@@ -69,11 +83,24 @@ export class InvitationRepository {
     return row;
   }
 
-  async page(companyId: string, window: PageWindow) {
-    const { limit, after, offset } = window;
-    const filter = and(eq(invitations.companyId, companyId), live());
+  // `after` may be an invitation of the company accepted or expired since the
+  // previous page: it still marks the position. Any other id, another
+  // company's included, is InvalidCursorError.
+  async page(companyId: string, window: PageWindow<InvitationSort>) {
+    const { limit, after, offset, sort, q } = window;
+    const key = sortKeys[sort.field];
+    const filter = and(
+      eq(invitations.companyId, companyId),
+      live(),
+      q ? contains(invitations.email, q) : undefined,
+    );
+    const afterItem = (id: string) =>
+      this.db
+        .select({ key, id: invitations.id })
+        .from(invitations)
+        .where(and(eq(invitations.companyId, companyId), eq(invitations.id, id)));
 
-    const [rows, [{ total }]] = await Promise.all([
+    const [rows, [{ total }], found] = await Promise.all([
       this.db
         .select({
           id: invitations.id,
@@ -86,12 +113,22 @@ export class InvitationRepository {
         })
         .from(invitations)
         .leftJoin(users, eq(users.id, invitations.invitedBy))
-        .where(and(filter, after ? gt(invitations.id, after) : undefined))
-        .orderBy(asc(invitations.id))
+        .where(
+          and(
+            filter,
+            after
+              ? keyset(key, invitations.id, sort.direction, afterItem(after))
+              : undefined,
+          ),
+        )
+        .orderBy(...orderBy(key, invitations.id, sort.direction))
         .limit(limit + 1)
         .offset(offset),
       this.db.select({ total: count() }).from(invitations).where(filter),
+      after ? afterItem(after) : [],
     ]);
+
+    if (after && found.length === 0) throw new InvalidCursorError();
 
     return toPage<ListedInvitation>(rows, window, total, (row) => row.id);
   }

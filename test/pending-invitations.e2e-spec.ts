@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import type { InMemoryMailTransport } from '@nestjs/mail';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
 import type request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { ALL_COMPANY_PERMISSIONS } from '#/modules/authorization/permissions';
@@ -11,6 +11,7 @@ import {
   type SignedUpUser,
   type TestApp,
 } from './support/e2e-helpers.js';
+import { walkPages } from './support/pagination.js';
 import { createTestApp } from './support/test-app.js';
 
 // email-change-invitations S3: pending invitations are listed and cancelled
@@ -108,6 +109,27 @@ describe('Pending invitations (e2e)', () => {
   const cancel = (by: SignedUpUser, id: string) =>
     as(http().delete(`/users/invitations/${id}`), by);
 
+  // The pending invitation ids in the order GET /users/invitations promises
+  // for `sort`: the field, then the id, both in its direction.
+  const invitationIds = async (sort: string, where?: SQL) => {
+    const by = sort.startsWith('-') ? desc : asc;
+    const key = sort.replace('-', '') === 'email' ? invitations.email : invitations.createdAt;
+    return (
+      await db
+        .select({ id: invitations.id })
+        .from(invitations)
+        .where(
+          and(
+            eq(invitations.companyId, companyId),
+            isNull(invitations.acceptedAt),
+            gt(invitations.expiresAt, sql`now()`),
+            where,
+          ),
+        )
+        .orderBy(by(key), by(invitations.id))
+    ).map((row) => row.id);
+  };
+
   const resend = (by: SignedUpUser, id: string) =>
     as(http().post(`/users/invitations/${id}/resend`), by);
 
@@ -200,9 +222,9 @@ describe('Pending invitations (e2e)', () => {
       });
     });
 
-    it('pages by invitation id with limit and after', async () => {
+    it('pages newest first with limit and after', async () => {
       const all = (await list(owner)).items.map((i) => i.invitationId);
-      expect(all).toEqual([...all].sort());
+      expect(all).toEqual(await invitationIds('-createdAt'));
       expect(all.length).toBeGreaterThan(2);
       const first = await list(owner, 'limit=2');
       expect(first.items.map((i) => i.invitationId)).toEqual(all.slice(0, 2));
@@ -699,6 +721,134 @@ describe('Pending invitations (e2e)', () => {
       await as(http().delete(`/roles/${lacking}`), owner).expect(204);
       await resend(manager, id).expect(200);
       expect(await roleIds()).toEqual([editorsId]);
+    });
+  });
+
+  // frontend-readiness S4 (T5): newest first by default, `sort` by createdAt
+  // or email, `q` by email; `after` stays the id of the last invitation.
+  describe('GET /users/invitations sort and search', () => {
+    const sortList = (query: Record<string, string | number>, by = editor) =>
+      as(http().get('/users/invitations').query(query), by);
+
+    beforeAll(async () => {
+      for (const email of ['zz.sort@example.com', 'aa.sort@example.com', 'mm_sort%@example.com']) {
+        await invite(owner, email).expect(201);
+      }
+    });
+
+    it('lists the last invitation sent first, a resent one moving to the top', async () => {
+      const oldest = (await invitationIds('createdAt'))[0];
+
+      await resend(owner, oldest).expect(200);
+      const { body } = await sortList({ limit: 1 }).expect(200);
+
+      expect(body.items.map((i: { invitationId: string }) => i.invitationId)).toEqual([oldest]);
+      expect(body.nextCursor).toBe(oldest);
+      const newestFirst = await invitationIds('-createdAt');
+      expect(body.total).toBe(newestFirst.length);
+      expect((await list(editor)).items.map((i) => i.invitationId)).toEqual(newestFirst);
+    });
+
+    it.each(['createdAt', '-createdAt', 'email', '-email'])(
+      'orders by sort=%s and walks every page by cursor without repeating or skipping',
+      async (sort) => {
+        const expected = await invitationIds(sort);
+
+        const walked = await walkPages<{ invitationId: string }>(
+          (after) => sortList({ limit: 2, sort, ...(after ? { after } : {}) }),
+          (i) => i.invitationId,
+        );
+
+        expect(walked.ids).toEqual(expected);
+        expect(new Set(walked.ids).size).toBe(expected.length);
+        expect(walked.pages).toBe(Math.ceil(expected.length / 2));
+        expect(new Set(walked.totals)).toEqual(new Set([expected.length]));
+      },
+    );
+
+    it('jumps to a page with `page` in the sorted order', async () => {
+      const expected = await invitationIds('email');
+
+      const { body } = await sortList({ limit: 2, page: 2, sort: 'email' }).expect(200);
+
+      expect(body.items.map((i: { invitationId: string }) => i.invitationId)).toEqual(
+        expected.slice(2, 4),
+      );
+      expect(body.nextCursor).toBe(expected[3]);
+      expect(body.total).toBe(expected.length);
+    });
+
+    it('searches the email ignoring case, with the total of the matches', async () => {
+      const found = await sortList({ q: ' .SORT@ ', sort: '-email' }).expect(200);
+      expect(found.body).toMatchObject({ nextCursor: null, total: 2 });
+      expect(found.body.items.map((i: { email: string }) => i.email)).toEqual([
+        'zz.sort@example.com',
+        'aa.sort@example.com',
+      ]);
+
+      const sorts = await invitationIds('email', sql`${invitations.email} like '%sort%'`);
+      expect(sorts).toHaveLength(3);
+      const walked = await walkPages<{ invitationId: string }>(
+        (after) => sortList({ q: 'SORT', sort: 'email', limit: 1, ...(after ? { after } : {}) }),
+        (i) => i.invitationId,
+      );
+      expect(walked.ids).toEqual(sorts);
+      expect(new Set(walked.totals)).toEqual(new Set([3]));
+
+      const literal = await sortList({ q: '_sort%' }).expect(200);
+      expect(literal.body.items.map((i: { email: string }) => i.email)).toEqual([
+        'mm_sort%@example.com',
+      ]);
+      expect((await sortList({ q: 'nobody' }).expect(200)).body).toEqual({
+        items: [],
+        nextCursor: null,
+        total: 0,
+      });
+    });
+
+    it('rejects a field it does not sort by', async () => {
+      for (const sort of ['name', 'expiresAt', '-id']) {
+        const { body } = await sortList({ sort }).expect(400);
+        expect(body).toEqual({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: [
+            'sort must be one of the following values: createdAt, -createdAt, email, -email',
+          ],
+        });
+      }
+    });
+
+    it('answers 400 invalid_cursor for an `after` that is no invitation of the company', async () => {
+      const other = await signUp('other_cursor');
+      const otherCompany = await companyOf(other);
+      await invite(other, 'other.cursor@example.com', [], otherCompany).expect(201);
+      const elsewhere = await invitationId('other.cursor@example.com', otherCompany);
+
+      for (const after of [UNKNOWN, elsewhere, owner.id]) {
+        const { body } = await sortList({ after }).expect(400);
+        expect(body).toEqual({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: '`after` is not an item of this list',
+          code: 'invalid_cursor',
+        });
+      }
+    });
+
+    it('resumes after an invitation accepted since the previous page', async () => {
+      const expected = await invitationIds('email');
+      const first = await sortList({ limit: 1, sort: 'email' }).expect(200);
+      const cursor = first.body.nextCursor as string;
+      expect(cursor).toBe(expected[0]);
+
+      await db.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, cursor));
+      const next = await sortList({ limit: 100, sort: 'email', after: cursor }).expect(200);
+
+      expect(next.body.items.map((i: { invitationId: string }) => i.invitationId)).toEqual(
+        expected.slice(1),
+      );
+      expect(next.body.total).toBe(expected.length - 1);
     });
   });
 });

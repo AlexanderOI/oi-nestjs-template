@@ -1,9 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, count, eq, gt, sql } from 'drizzle-orm';
+import { and, count, eq, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { isUniqueViolation } from '#/platform/database/errors';
-import { type PageWindow, toPage } from '#/platform/pagination/pagination';
+import {
+  InvalidCursorError,
+  type PageWindow,
+  toPage,
+} from '#/platform/pagination/pagination';
+import { keyset, orderBy } from '#/platform/pagination/utils/keyset';
+import { contains } from '#/platform/pagination/utils/search';
+import type { CompanySort } from '#/modules/company/dto/list-companies-query.dto';
 import {
   companies,
   memberships,
@@ -26,6 +33,11 @@ export interface Company {
   active: boolean;
   createdAt: Date;
 }
+
+const sortKeys = {
+  createdAt: companies.createdAt,
+  name: sql`lower(${companies.name})`,
+};
 
 @Injectable()
 export class CompanyRepository {
@@ -74,19 +86,36 @@ export class CompanyRepository {
     return company ?? null;
   }
 
-  async page(window: PageWindow) {
-    const { limit, after, offset } = window;
+  async page(window: PageWindow<CompanySort>) {
+    const { limit, after, offset, sort, q } = window;
+    const key = sortKeys[sort.field];
+    const filter = q ? contains(companies.name, q) : undefined;
+    const afterItem = (id: string) =>
+      this.db
+        .select({ key, id: companies.id })
+        .from(companies)
+        .where(eq(companies.id, id));
 
-    const [rows, [{ total }]] = await Promise.all([
+    const [rows, [{ total }], found] = await Promise.all([
       this.db
         .select(columns)
         .from(companies)
-        .where(after ? gt(companies.id, after) : undefined)
-        .orderBy(asc(companies.id))
+        .where(
+          and(
+            filter,
+            after
+              ? keyset(key, companies.id, sort.direction, afterItem(after))
+              : undefined,
+          ),
+        )
+        .orderBy(...orderBy(key, companies.id, sort.direction))
         .limit(limit + 1)
         .offset(offset),
-      this.db.select({ total: count() }).from(companies),
+      this.db.select({ total: count() }).from(companies).where(filter),
+      after ? afterItem(after) : [],
     ]);
+
+    if (after && found.length === 0) throw new InvalidCursorError();
 
     return toPage(rows, window, total, (row) => row.id);
   }

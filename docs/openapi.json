@@ -2099,7 +2099,7 @@
     },
     "/companies": {
       "get": {
-        "description": "Ordered by id; pass `nextCursor` as `after` for the next page, or `page` to jump to a page; `total` counts every company. Pages by `page` may repeat or skip companies created or removed meanwhile; `after` does not.",
+        "description": "Newest first unless `sort` says otherwise (`createdAt` or `name`, ignoring case; `-` for descending); `q` keeps the companies whose name contains it, ignoring case. Pass `nextCursor` as `after`, with the same `sort` and `q`, for the next page, or `page` to jump to a page; `total` counts the companies matching `q`. Pages by `page` may repeat or skip companies created or removed meanwhile; `after` does not.",
         "operationId": "CompanyController_list",
         "parameters": [
           {
@@ -2114,7 +2114,7 @@
             }
           },
           {
-            "description": "The `nextCursor` of the previous page; not with `page`",
+            "description": "The `nextCursor` of the previous page, with the same `sort` and `q`; not with `page`",
             "in": "query",
             "name": "after",
             "required": false,
@@ -2131,6 +2131,32 @@
             "schema": {
               "minimum": 1,
               "type": "number"
+            }
+          },
+          {
+            "description": "The field to order by, ascending; with a leading `-`, descending. Ties go by id",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "-createdAt",
+              "enum": [
+                "createdAt",
+                "-createdAt",
+                "name",
+                "-name"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Part of the name, ignoring case",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
             }
           }
         ],
@@ -2153,7 +2179,7 @@
                 }
               }
             },
-            "description": "Invalid `limit`, `after` or `page`, or both `page` and `after` (`code: pagination_conflict`)"
+            "description": "Invalid `limit`, `after`, `page`, `sort` or `q`, both `page` and `after` (`code: pagination_conflict`), or an `after` that is not an item of the list (`code: invalid_cursor`)"
           },
           "401": {
             "content": {
@@ -3647,7 +3673,7 @@
     },
     "/users": {
       "get": {
-        "description": "Active and disabled members, ordered by user id; pass `nextCursor` as `after` for the next page, or `page` to jump to a page; `total` counts the members matching the filters. Someone invited is not a member until they accept, whether or not their email has an account: see GET /users/invitations.",
+        "description": "Active and disabled members, the newest memberships first unless `sort` says otherwise (`createdAt` of the membership, `name` or `email`, ignoring case; `-` for descending). Pass `nextCursor` (a user id) as `after`, with the same `sort` and filters, for the next page, or `page` to jump to a page; `total` counts the members matching the filters. Someone invited is not a member until they accept, whether or not their email has an account: see GET /users/invitations.",
         "operationId": "MemberController_list",
         "parameters": [
           {
@@ -3662,7 +3688,7 @@
             }
           },
           {
-            "description": "The `nextCursor` of the previous page; not with `page`",
+            "description": "The `nextCursor` of the previous page, with the same `sort` and `q`; not with `page`",
             "in": "query",
             "name": "after",
             "required": false,
@@ -3679,6 +3705,24 @@
             "schema": {
               "minimum": 1,
               "type": "number"
+            }
+          },
+          {
+            "description": "The field to order by, ascending; with a leading `-`, descending. Ties go by id",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "-createdAt",
+              "enum": [
+                "createdAt",
+                "-createdAt",
+                "name",
+                "-name",
+                "email",
+                "-email"
+              ],
+              "type": "string"
             }
           },
           {
@@ -3733,7 +3777,7 @@
                 }
               }
             },
-            "description": "Invalid `limit`, `after` or `page`, or both `page` and `after` (`code: pagination_conflict`), an invalid filter, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+            "description": "Invalid `limit`, `after`, `page`, `sort` or `q`, both `page` and `after` (`code: pagination_conflict`), or an `after` that is not an item of the list (`code: invalid_cursor`), an invalid filter, or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
           },
           "401": {
             "content": {
@@ -3876,7 +3920,7 @@
     },
     "/users/invitations": {
       "get": {
-        "description": "Not accepted and not expired, to emails with or without an account (the same fields either way), ordered by invitation id; pass `nextCursor` as `after` for the next page, or `page` to jump to a page; `total` counts every pending invitation.",
+        "description": "Not accepted and not expired, to emails with or without an account (the same fields either way), the last sent first unless `sort` says otherwise (`createdAt` or `email`; `-` for descending); `q` keeps the emails that contain it, ignoring case. Pass `nextCursor` (an invitation id) as `after`, with the same `sort` and `q`, for the next page, or `page` to jump to a page; `total` counts the pending invitations matching `q`.",
         "operationId": "MemberController_invitations",
         "parameters": [
           {
@@ -3891,7 +3935,7 @@
             }
           },
           {
-            "description": "The `nextCursor` of the previous page; not with `page`",
+            "description": "The `nextCursor` of the previous page, with the same `sort` and `q`; not with `page`",
             "in": "query",
             "name": "after",
             "required": false,
@@ -3908,6 +3952,32 @@
             "schema": {
               "minimum": 1,
               "type": "number"
+            }
+          },
+          {
+            "description": "The field to order by, ascending; with a leading `-`, descending. Ties go by id",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "-createdAt",
+              "enum": [
+                "createdAt",
+                "-createdAt",
+                "email",
+                "-email"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Part of the email, ignoring case",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
             }
           },
           {
@@ -3940,7 +4010,7 @@
                 }
               }
             },
-            "description": "Invalid `limit`, `after` or `page`, or both `page` and `after` (`code: pagination_conflict`), or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+            "description": "Invalid `limit`, `after`, `page`, `sort` or `q`, both `page` and `after` (`code: pagination_conflict`), or an `after` that is not an item of the list (`code: invalid_cursor`), or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
           },
           "401": {
             "content": {

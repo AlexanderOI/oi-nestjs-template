@@ -234,6 +234,14 @@ describe('Company isolation (e2e)', () => {
         ['DELETE /roles/:own', (u, c) => auth(http().delete(`/roles/${a.role.id}`), u, c)],
         ['GET /users', (u, c) => auth(http().get('/users'), u, c)],
         ['GET /users/invitations', (u, c) => auth(http().get('/users/invitations'), u, c)],
+        ['GET /users?sort&q&after=:other', (u, c) =>
+          auth(http().get('/users').query({ sort: '-name', q: 'member', after: b.member.id }), u, c)],
+        ['GET /users/invitations?sort&q&after=:other', (u, c) =>
+          auth(
+            http().get('/users/invitations').query({ sort: 'email', q: 'pending', after: invitationB }),
+            u,
+            c,
+          )],
         ['DELETE /users/invitations/:other', (u, c) =>
           auth(http().delete(`/users/invitations/${invitationB}`), u, c)],
         ['GET /users/:other', (u, c) => auth(http().get(`/users/${b.member.id}`), u, c)],
@@ -481,6 +489,57 @@ describe('Company isolation (e2e)', () => {
       expect(await rows()).toEqual(before);
       expect(await pendingB()).toEqual(rowB);
       expect(rowB).toHaveLength(1);
+    });
+
+    // frontend-readiness S4 (T5): sort, q and after work inside the header
+    // company only; B's ids are not a cursor in A, exactly like unknown ids.
+    it("keeps sort, q and after of A's lists inside A, for A's Admin and the platform admin", async () => {
+      const root = await platformAdmin();
+      const before = await rows();
+      const UNKNOWN = '00000000-0000-4000-8000-000000000001';
+      const list = (path: string, user: SignedUpUser, query: Record<string, string>) =>
+        auth(http().get(path).query(query), user, a.company.id);
+
+      for (const user of [a.admin, root]) {
+        const members = await list('/users', user, { q: 'member_', sort: '-name', limit: '100' })
+          .expect(200);
+        expect(members.body.items.map((m: { userId: string }) => m.userId)).toEqual([a.member.id]);
+        expect(members.body.total).toBe(1);
+        const named = await list('/users', user, { q: b.member.username }).expect(200);
+        expect(named.body).toEqual({ items: [], nextCursor: null, total: 0 });
+
+        const pending = await list('/users/invitations', user, { q: 'pending_', sort: 'email' })
+          .expect(200);
+        expect(pending.body.items.map((i: { email: string }) => i.email)).toEqual([a.pendingEmail]);
+        expect(pending.body.total).toBe(1);
+        const elsewhere = await list('/users/invitations', user, { q: b.pendingEmail }).expect(200);
+        expect(elsewhere.body).toEqual({ items: [], nextCursor: null, total: 0 });
+
+        for (const [path, other] of [
+          ['/users', b.member.id],
+          ['/users', b.admin.id],
+          ['/users/invitations', invitationB],
+        ]) {
+          for (const sort of [undefined, 'createdAt', '-name', 'email']) {
+            const query: Record<string, string> = sort === undefined ? {} : { sort };
+            if (path === '/users/invitations' && sort === '-name') continue;
+            const unknown = await list(path, user, { ...query, after: UNKNOWN }).expect(400);
+            const res = await list(path, user, { ...query, after: other }).expect(400);
+            expect(res.body).toEqual({
+              statusCode: 400,
+              error: 'Bad Request',
+              message: '`after` is not an item of this list',
+              code: 'invalid_cursor',
+            });
+            expect(res.text).toBe(unknown.text);
+          }
+        }
+
+        // A member of both companies is a cursor in A too.
+        await list('/users', user, { after: both.id, sort: 'name' }).expect(200);
+      }
+
+      expect(await rows()).toEqual(before);
     });
 
     it("refuses B's role ids when inviting to A or setting roles in A, changing nothing", async () => {

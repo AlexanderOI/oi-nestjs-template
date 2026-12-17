@@ -18,9 +18,13 @@ import {
   invalidRoles,
 } from '#/modules/role/utils/escalation';
 import { RoleRepository } from '#/modules/role/role.repository';
-import type { ListMembersQueryDto } from '#/modules/member/dto/list-members-query.dto';
-import type { PaginationQueryDto } from '#/platform/pagination/pagination-query.dto';
-import { pageWindow } from '#/platform/pagination/pagination';
+import type { InvitationSort } from '#/modules/invitation/invitation.repository';
+import type { ListInvitationsQueryDto } from '#/modules/member/dto/list-invitations-query.dto';
+import type {
+  ListMembersQueryDto,
+  MemberSort,
+} from '#/modules/member/dto/list-members-query.dto';
+import { mapInvalidCursor, pageWindow } from '#/platform/pagination/pagination';
 
 export interface MemberCaller extends Grantor {
   id: string;
@@ -55,7 +59,9 @@ export class MemberService {
   ) {}
 
   page(companyId: string, query: ListMembersQueryDto) {
-    return this.memberRepository.page(companyId, pageWindow(query), query);
+    return this.memberRepository
+      .page(companyId, pageWindow<MemberSort>(query), { status: query.status })
+      .catch(mapInvalidCursor);
   }
 
   async findOne(companyId: string, userId: string): Promise<Member> {
@@ -65,8 +71,10 @@ export class MemberService {
     return member;
   }
 
-  pendingInvitations(companyId: string, query: PaginationQueryDto) {
-    return this.invitationService.page(companyId, pageWindow(query));
+  pendingInvitations(companyId: string, query: ListInvitationsQueryDto) {
+    return this.invitationService
+      .page(companyId, pageWindow<InvitationSort>(query))
+      .catch(mapInvalidCursor);
   }
 
   cancelInvitation(caller: MemberCaller, invitationId: string) {

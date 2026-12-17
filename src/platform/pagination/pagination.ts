@@ -1,10 +1,23 @@
 import { BadRequestException } from '@nestjs/common';
-import type { PaginationQueryDto } from '#/platform/pagination/pagination-query.dto';
+import {
+  DEFAULT_SORT,
+  type SearchedQuery,
+  type SortParam,
+} from '#/platform/pagination/pagination-query.dto';
 
-export interface PageWindow {
+export type SortDirection = 'asc' | 'desc';
+
+export interface SortOrder<F extends string> {
+  field: F;
+  direction: SortDirection;
+}
+
+export interface PageWindow<F extends string = 'createdAt'> {
   limit: number;
   after?: string;
   offset: number;
+  sort: SortOrder<F>;
+  q?: string;
 }
 
 export interface Page<T> {
@@ -13,11 +26,15 @@ export interface Page<T> {
   total: number;
 }
 
-export function pageWindow({
+export class InvalidCursorError extends Error {}
+
+export function pageWindow<F extends string = 'createdAt'>({
   limit,
   after,
   page,
-}: PaginationQueryDto): PageWindow {
+  sort,
+  q,
+}: SearchedQuery<F | 'createdAt'>): PageWindow<F | 'createdAt'> {
   if (after !== undefined && page !== undefined) {
     throw new BadRequestException({
       statusCode: 400,
@@ -31,12 +48,20 @@ export function pageWindow({
     limit,
     after: after?.toLowerCase(),
     offset: page === undefined ? 0 : (page - 1) * limit,
+    sort: sortOrder(sort ?? DEFAULT_SORT),
+    q: q || undefined,
   };
+}
+
+function sortOrder<F extends string>(sort: SortParam<F>): SortOrder<F> {
+  return sort.startsWith('-')
+    ? { field: sort.slice(1) as F, direction: 'desc' }
+    : { field: sort as F, direction: 'asc' };
 }
 
 export function toPage<T>(
   rows: T[],
-  { limit }: PageWindow,
+  { limit }: Pick<PageWindow<string>, 'limit'>,
   total: number,
   cursorOf: (row: T) => string,
 ): Page<T> {
@@ -45,4 +70,19 @@ export function toPage<T>(
     nextCursor: rows.length > limit ? cursorOf(rows[limit - 1]) : null,
     total,
   };
+}
+
+// Repositories throw InvalidCursorError when `after` is not in the list (of
+// the company, for a company-scoped one); services map it with this.
+export function mapInvalidCursor(error: unknown): never {
+  if (error instanceof InvalidCursorError) {
+    throw new BadRequestException({
+      statusCode: 400,
+      error: 'Bad Request',
+      message: '`after` is not an item of this list',
+      code: 'invalid_cursor',
+    });
+  }
+
+  throw error;
 }
