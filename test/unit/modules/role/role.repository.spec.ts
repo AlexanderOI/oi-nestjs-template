@@ -118,6 +118,23 @@ describe('RoleRepository.companyAccess', () => {
     expect(access?.permissions).toEqual(ALL_COMPANY_PERMISSIONS);
   });
 
+  it('lists the member companies with their logo key in the same query', async () => {
+    const admin = await role('Admin', [], true);
+    await member([admin.id]);
+    await db.update(companies).set({ logo: 'logos/acme.png' });
+
+    await expect(repository.memberCompanies(userId)).resolves.toEqual([
+      {
+        id: companyId,
+        name: 'Acme',
+        slug: 'acme',
+        logo: 'logos/acme.png',
+        roles: ['Admin'],
+        isAdmin: true,
+      },
+    ]);
+  });
+
   it('reports a disabled membership and an inactive company', async () => {
     await member([], 'disabled');
     await db.update(companies).set({ active: false });

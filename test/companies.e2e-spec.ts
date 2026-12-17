@@ -90,6 +90,7 @@ describe('Companies (e2e)', () => {
           id: company.id,
           name: 'ana_co',
           slug: 'ana-co',
+          logoUrl: '',
           roles: ['Admin'],
           isAdmin: true,
         },
@@ -206,12 +207,14 @@ describe('Companies (e2e)', () => {
         slug: 'eve-shop',
         active: true,
         createdAt: expect.any(String),
+        logoUrl: '',
       });
       const list = await myCompanies(eve.token).expect(200);
       expect(list.body).toContainEqual({
         id: body.id,
         name: 'Eve Shop',
         slug: 'eve-shop',
+        logoUrl: '',
         roles: ['Admin'],
         isAdmin: true,
       });
@@ -345,6 +348,7 @@ describe('Companies (e2e)', () => {
       expect(await rows()).toEqual({
         ...before,
         companies: before.companies + 1,
+        companySlugs: before.companySlugs + 1,
         roles: before.roles + 1,
         memberships: before.memberships + 1,
         membershipRoles: before.membershipRoles + 1,
@@ -718,6 +722,7 @@ describe('Companies (e2e)', () => {
         id: joined,
         name: owner.username,
         slug: expect.any(String),
+        logoUrl: '',
         roles: ['viewer'],
         isAdmin: false,
       });
@@ -754,6 +759,7 @@ describe('Companies (e2e)', () => {
         slug: body.slug,
         active: true,
         createdAt: body.createdAt,
+        logoUrl: '',
       });
       const expected = await companyIds('-createdAt');
       expect(first.body.items.map((c: { id: string }) => c.id)).toEqual(expected.slice(0, 2));

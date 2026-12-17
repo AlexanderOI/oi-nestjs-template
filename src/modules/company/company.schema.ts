@@ -17,6 +17,7 @@ export const companies = pgTable(
     id: uuid().primaryKey().defaultRandom(),
     name: text().notNull(),
     slug: text().notNull().unique(),
+    logo: text().notNull().default(''),
     active: boolean().notNull().default(true),
     createdBy: uuid('created_by').references(() => users.id, {
       onDelete: 'set null',
@@ -27,6 +28,21 @@ export const companies = pgTable(
     index('companies_created_by_idx').on(t.createdBy),
     index('companies_created_at_id_idx').on(t.createdAt, t.id),
   ],
+);
+
+// Every slug a company has had, its current one included: a slug stays
+// reserved for its company forever, so an old link never leads to another
+// company. The primary key is what refuses a slug to a second company.
+export const companySlugs = pgTable(
+  'company_slugs',
+  {
+    slug: text().primaryKey(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('company_slugs_company_id_idx').on(t.companyId)],
 );
 
 export const MEMBERSHIP_STATUSES = ['invited', 'active', 'disabled'] as const;

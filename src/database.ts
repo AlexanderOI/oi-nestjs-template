@@ -10,6 +10,14 @@ export const relations = defineRelations(schema, (r) => ({
     memberships: r.many.memberships(),
     roles: r.many.roles(),
     invitations: r.many.invitations(),
+    slugs: r.many.companySlugs(),
+  },
+  companySlugs: {
+    company: r.one.companies({
+      from: r.companySlugs.companyId,
+      to: r.companies.id,
+      optional: false,
+    }),
   },
   memberships: {
     company: r.one.companies({

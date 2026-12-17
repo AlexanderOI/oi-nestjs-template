@@ -1,14 +1,16 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
+  Delete,
   Get,
   HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
+  UploadedFile,
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
@@ -19,9 +21,11 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import type { StoredUpload } from '@nestjs/storage';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { RequirePermission } from '#/modules/authorization/require-permission.decorator';
 import { CompanyService } from '#/modules/company/company.service';
+import { CompanyBySlugResponseDto } from '#/modules/company/dto/company-by-slug-response.dto';
 import {
   CompanyPageResponseDto,
   CompanyResponseDto,
@@ -30,6 +34,12 @@ import { CreateCompanyDto } from '#/modules/company/dto/create-company.dto';
 import { ListCompaniesQueryDto } from '#/modules/company/dto/list-companies-query.dto';
 import { MyCompanyResponseDto } from '#/modules/company/dto/my-company-response.dto';
 import { UpdateCompanyDto } from '#/modules/company/dto/update-company.dto';
+import {
+  LOGO_FIELD,
+  LOGO_FOLDER,
+  LOGO_TYPES,
+  MAX_LOGO_SIZE,
+} from '#/modules/company/utils/logo';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
 import {
   GLOBAL_LIMIT,
@@ -37,9 +47,18 @@ import {
   NO_TOKEN,
   VALIDATION_FAILED,
 } from '#/platform/openapi/error-descriptions';
+import { formatSize } from '#/platform/storage/file-types';
+import { PUBLIC_DISK } from '#/platform/storage/storage.config';
+import { UploadFile } from '#/platform/storage/upload-file.decorator';
 
 const PLATFORM_ONLY = 'Not the platform admin';
 const BAD_ID = 'The id is not a UUID';
+const NOT_FOUND = 'No such company';
+const EDIT_IN_COMPANY =
+  'Needs `company.edit` in the company, which must be the one in X-Company-Id (the platform admin may edit any active company that way).';
+const BAD_ID_OR_HEADER = 'The id is not a UUID, or no X-Company-Id (`code: company_required`)';
+const NO_EDIT =
+  'No `company.edit`, not a member (`code: not_a_member`), deactivated company (`code: company_inactive`), or X-Company-Id is another company (`code: company_mismatch`)';
 
 @ApiTags('companies')
 @ApiBearerAuth()
@@ -64,10 +83,10 @@ export class CompanyController {
   @Can.Anyone()
   @Post()
   create(
-    @CurrentUser() user: AuthUser,
+    @CurrentUser() authUser: AuthUser,
     @Body() body: CreateCompanyDto,
   ): Promise<CompanyResponseDto> {
-    return this.companyService.create(user, body);
+    return this.companyService.create(authUser, body);
   }
 
   @ApiOperation({
@@ -93,15 +112,31 @@ export class CompanyController {
   @ApiOkResponse({ type: [MyCompanyResponseDto] })
   @Can.Anyone()
   @Get('mine')
-  mine(@CurrentUser() user: AuthUser): Promise<MyCompanyResponseDto[]> {
-    return this.companyService.mine(user.id);
+  mine(@CurrentUser() authUser: AuthUser): Promise<MyCompanyResponseDto[]> {
+    return this.companyService.mine(authUser.id);
+  }
+
+  @ApiOperation({
+    summary: 'Find one of your companies by its slug',
+    description:
+      'Resolves a current or earlier slug (slugs a company had stay reserved for it) for an active member of the active company, or for the platform admin; needs no X-Company-Id. `redirected` is true for an earlier slug: redirect to `slug`. Any other company answers 404 exactly like a missing slug.',
+  })
+  @ApiOkResponse({ type: CompanyBySlugResponseDto })
+  @ApiErrorResponse(404, 'No such company, or not one of yours')
+  @Can.Anyone()
+  @Get('by-slug/:slug')
+  findBySlug(
+    @CurrentUser() authUser: AuthUser,
+    @Param('slug') slug: string,
+  ): Promise<CompanyBySlugResponseDto> {
+    return this.companyService.findBySlug(authUser, slug);
   }
 
   @ApiOperation({ summary: 'A company (platform admin)' })
   @ApiOkResponse({ description: 'The company', type: CompanyResponseDto })
   @ApiErrorResponse(400, BAD_ID)
   @ApiErrorResponse(403, PLATFORM_ONLY)
-  @ApiErrorResponse(404, 'No such company')
+  @ApiErrorResponse(404, NOT_FOUND)
   @RequirePermission('companies.view')
   @Get(':id')
   findOne(
@@ -112,37 +147,69 @@ export class CompanyController {
 
   @ApiOperation({
     summary: 'Rename the company',
-    description:
-      'Needs `company.edit` in the company, which must be the one in X-Company-Id (the platform admin may edit any active company that way). Changing the username of its creator never renames it.',
+    description: `${EDIT_IN_COMPANY} A new slug keeps the previous one reserved for this company: no other company can take it, \`GET /companies/by-slug/:slug\` still finds it, and the company may go back to it. Changing the username of its creator never renames it.`,
   })
   @ApiOkResponse({ description: 'The company', type: CompanyResponseDto })
   @ApiErrorResponse(
     400,
     'Invalid body or id, or no X-Company-Id (`code: company_required`)',
   )
+  @ApiErrorResponse(403, NO_EDIT)
+  @ApiErrorResponse(404, NOT_FOUND)
   @ApiErrorResponse(
-    403,
-    'No `company.edit`, not a member (`code: not_a_member`), deactivated company (`code: company_inactive`), or X-Company-Id is another company (`code: company_mismatch`)',
+    409,
+    'The slug is taken, now or before, by another company (`code: slug_taken`)',
   )
-  @ApiErrorResponse(404, 'No such company')
-  @ApiErrorResponse(409, 'The slug is taken (`code: slug_taken`)')
   @RequirePermission('company.edit')
   @Patch(':id')
   update(
-    @CurrentUser() user: AuthUser,
+    @CurrentUser() authUser: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: UpdateCompanyDto,
   ): Promise<CompanyResponseDto> {
-    if (user.companyId !== id.toLowerCase()) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        error: 'Forbidden',
-        message: 'X-Company-Id must be the company in the path',
-        code: 'company_mismatch',
-      });
-    }
+    return this.companyService.update(authUser, id, body);
+  }
 
-    return this.companyService.update(user.companyId, body);
+  @ApiOperation({
+    summary: 'Upload or replace the company logo',
+    description: `${EDIT_IN_COMPANY} A \`multipart/form-data\` body with the image as the \`logo\` field: JPEG, PNG or WebP (the type is detected from the bytes, not the name), up to ${formatSize(MAX_LOGO_SIZE)}. Answers the company with \`logoUrl\` set to the image public URL; the previous image is deleted. Each upload gets a new URL, cached for good. A refused request stores nothing.`,
+  })
+  @ApiOkResponse({ description: 'The company, with the new logo URL', type: CompanyResponseDto })
+  @ApiErrorResponse(400, BAD_ID_OR_HEADER)
+  @ApiErrorResponse(403, NO_EDIT)
+  @ApiErrorResponse(404, NOT_FOUND)
+  @RequirePermission('company.edit')
+  @UploadFile({
+    field: LOGO_FIELD,
+    disk: PUBLIC_DISK,
+    folder: LOGO_FOLDER,
+    contentTypes: LOGO_TYPES,
+    maxSize: MAX_LOGO_SIZE,
+  })
+  @Put(':id/logo')
+  replaceLogo(
+    @CurrentUser() authUser: AuthUser,
+    @Param('id') id: string,
+    @UploadedFile() file: StoredUpload,
+  ): Promise<CompanyResponseDto> {
+    return this.companyService.replaceLogo(authUser, id, file.key);
+  }
+
+  @ApiOperation({
+    summary: 'Remove the company logo',
+    description: `${EDIT_IN_COMPANY} Deletes the image and answers the company with \`logoUrl\` empty. Without a logo it changes nothing.`,
+  })
+  @ApiOkResponse({ description: 'The company, without logo', type: CompanyResponseDto })
+  @ApiErrorResponse(400, BAD_ID_OR_HEADER)
+  @ApiErrorResponse(403, NO_EDIT)
+  @ApiErrorResponse(404, NOT_FOUND)
+  @RequirePermission('company.edit')
+  @Delete(':id/logo')
+  removeLogo(
+    @CurrentUser() authUser: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<CompanyResponseDto> {
+    return this.companyService.removeLogo(authUser, id);
   }
 
   @ApiOperation({
@@ -153,7 +220,7 @@ export class CompanyController {
   @ApiOkResponse({ description: 'The company', type: CompanyResponseDto })
   @ApiErrorResponse(400, BAD_ID)
   @ApiErrorResponse(403, PLATFORM_ONLY)
-  @ApiErrorResponse(404, 'No such company')
+  @ApiErrorResponse(404, NOT_FOUND)
   @RequirePermission('companies.deactivate')
   @Post(':id/deactivate')
   @HttpCode(200)
@@ -167,7 +234,7 @@ export class CompanyController {
   @ApiOkResponse({ description: 'The company', type: CompanyResponseDto })
   @ApiErrorResponse(400, BAD_ID)
   @ApiErrorResponse(403, PLATFORM_ONLY)
-  @ApiErrorResponse(404, 'No such company')
+  @ApiErrorResponse(404, NOT_FOUND)
   @RequirePermission('companies.deactivate')
   @Post(':id/reactivate')
   @HttpCode(200)

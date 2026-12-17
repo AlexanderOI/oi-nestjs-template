@@ -45,7 +45,7 @@ src/
       utils/               refresh-cookie.ts (cookie name, options, set/clear/read), avatar.ts
       dto/ handlers/ mails/ stores/
     authorization/         permission catalog, PermissionPolicy, @RequirePermission(), AuthUser; utils/error-descriptions.ts
-    company/               companies, memberships (company.schema.ts), /companies; utils/slug.ts
+    company/               companies, their slug history (company_slugs) and memberships (company.schema.ts), /companies; utils/: slug.ts, logo.ts, company-in-path.ts
     invitation/            POST /invitations/accept, InvitationService, InvitationRepository, the invitation email; InvitationModule and CompanyModule import each other with forwardRef
     member/                /users: the company's members and pending invitations; MemberRepository, no tables of its own
     permission/            GET /permissions: the company permission catalog with labels (no service or tables)
@@ -123,13 +123,13 @@ Every paginated list uses `src/platform/pagination/`: newest first by default, a
 
 - **Disks**: `public` (`PUBLIC_DISK`: avatars, logos; permanent URLs, served by a CDN in production) and `private` (`PRIVATE_DISK`, the default: documents; only signed URLs that expire). `createStorageOptions()` (`storage.config.ts`) builds them as local folders (`STORAGE_DRIVER=local`, development and tests) or as two R2 buckets (`s3`); the rest of the code is the same in both. Inject one with `@InjectDisk(PUBLIC_DISK) private readonly files: StorageDisk`.
 - **Upload**: `@UploadFile({ field, disk, folder, contentTypes, maxSize })` on the route streams the multipart field onto the disk at `<folder>/<uuid>.<ext>` before the handler runs, and documents the multipart body and its errors; `@UploadedFile() file: StoredUpload` then holds `file.key`. The type is detected from the bytes (415 `unsupported_file_type`), a file over `maxSize` is refused without leaving anything (413 `file_too_large`), and a request without the file is 400 `file_required`. Uploads to `public` are cached as immutable: every upload has a new key.
-- **Types and sizes**: `file-types.ts` has presets (`IMAGE_TYPES`, `DOCUMENT_TYPES`, `MAX_IMAGE_SIZE`, `MAX_DOCUMENT_SIZE`, `MiB`); a module defines its own when they differ (`auth/utils/avatar.ts`: JPEG, PNG or WebP up to 2 MiB).
+- **Types and sizes**: `file-types.ts` has presets (`IMAGE_TYPES`, `DOCUMENT_TYPES`, `MAX_IMAGE_SIZE`, `MAX_DOCUMENT_SIZE`, `MiB`); a module derives its own from them when they differ (`auth/utils/avatar.ts` and `company/utils/logo.ts`: `IMAGE_TYPES` without AVIF, up to 2 MiB).
 - **After the upload**: the file is stored before the handler runs, so wrap what the handler does with it in `discardOnError(disk, key, () => ...)`: when it fails (validation, a 404, a transaction) the file is deleted and the error goes on. Delete a replaced file only after the new key is saved.
 - **Keys, not URLs**: store the key in the table. Answer `disk.url(key)` for a public file, or `await disk.signedUrl(key, { expiresIn: '5m', filename })` for a private one, from the route that checked who may see it.
 - **Serving**: with the local driver, `FilesController` serves `GET /public/<key>` and the signed `GET /files?...`; with R2 both answer 404, the CDN and the bucket serve the files.
 - **Tests**: `createTestApp()` replaces both disks with `InMemoryDisk`s, returned as `storage`: `storage.public.keys()` lists what a test stored.
 
-`PUT /auth/me/avatar` (`src/modules/auth/`) is the reference.
+`PUT /auth/me/avatar` (`src/modules/auth/`) is the reference; `PUT /companies/:id/logo` (`src/modules/company/`) does the same on a company route, checking the path's company inside `discardOnError()` because the upload runs before the handler (and before its pipes).
 
 ## Tables and migrations
 

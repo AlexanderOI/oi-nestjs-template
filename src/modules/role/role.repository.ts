@@ -32,6 +32,7 @@ export interface MemberCompany {
   id: string;
   name: string;
   slug: string;
+  logo: string;
   roles: string[];
   isAdmin: boolean;
 }
@@ -466,6 +467,7 @@ export class RoleRepository {
         id: companies.id,
         name: companies.name,
         slug: companies.slug,
+        logo: companies.logo,
         roleName: roles.name,
         isSystem: roles.isSystem,
       })
@@ -504,6 +506,7 @@ export class RoleRepository {
           id: row.id,
           name: row.name,
           slug: row.slug,
+          logo: row.logo,
           roles: [],
           isAdmin: false,
         };

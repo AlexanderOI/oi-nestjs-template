@@ -8,6 +8,12 @@ export class MyCompanyResponseDto {
 
   slug: string;
 
+  @ApiProperty({
+    description:
+      'Public URL of the logo (`PUT /companies/{id}/logo`); empty when it has none',
+  })
+  logoUrl: string;
+
   @ApiProperty({ example: ['Admin'], description: 'Your role names in it' })
   roles: string[];
 

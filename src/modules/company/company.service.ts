@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDrizzle } from '@nestjs/drizzle';
+import { InjectDisk, type StorageDisk } from '@nestjs/storage';
 import type { Database, Transaction } from '#/database';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { SlugTakenError } from '#/modules/company/company.errors';
@@ -20,6 +21,7 @@ import {
   type CreatedInvitation,
   InvitationService,
 } from '#/modules/invitation/invitation.service';
+import { companyInPath } from '#/modules/company/utils/company-in-path';
 import { nextFreeSlug, slugify } from '#/modules/company/utils/slug';
 import { RoleRepository } from '#/modules/role/role.repository';
 import { UserRepository } from '#/modules/user/user.repository';
@@ -29,6 +31,8 @@ import type {
 } from '#/modules/company/dto/list-companies-query.dto';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { mapInvalidCursor, pageWindow } from '#/platform/pagination/pagination';
+import { discardOnError } from '#/platform/storage/discard-on-error';
+import { PUBLIC_DISK } from '#/platform/storage/storage.config';
 
 const SLUG_ATTEMPTS = 5;
 
@@ -53,6 +57,7 @@ export class CompanyService {
     private readonly userRepository: UserRepository,
     private readonly invitationService: InvitationService,
     private readonly configService: ConfigService<EnvironmentVariables, true>,
+    @InjectDisk(PUBLIC_DISK) private readonly publicFiles: StorageDisk,
   ) {}
 
   async createPersonal(user: { id: string; username: string }, tx: Transaction) {
@@ -128,12 +133,13 @@ export class CompanyService {
       });
     }
 
-    return company;
+    return this.withLogoUrl(company);
   }
 
-  async update(id: string, changes: UpdateCompanyDto) {
+  async update(authUser: AuthUser, id: string, changes: UpdateCompanyDto) {
+    const companyId = await companyInPath(authUser, id);
     const company = await this.companyRepository
-      .update(id, changes)
+      .update(companyId, changes)
       .catch((error: unknown) => {
         if (error instanceof SlugTakenError) throw slugTaken();
         throw error;
@@ -141,31 +147,111 @@ export class CompanyService {
 
     if (!company) throw notFound();
 
-    return company;
+    return this.withLogoUrl(company);
   }
 
-  page(query: ListCompaniesQueryDto) {
-    return this.companyRepository
+  async page(query: ListCompaniesQueryDto) {
+    const page = await this.companyRepository
       .page(pageWindow<CompanySort>(query))
       .catch(mapInvalidCursor);
+
+    return { ...page, items: page.items.map((company) => this.withLogoUrl(company)) };
   }
 
   async findOne(id: string) {
     const company = await this.companyRepository.findById(id);
     if (!company) throw notFound();
 
-    return company;
+    return this.withLogoUrl(company);
+  }
+
+  // A slug of a company the caller may not see answers like a missing one, so
+  // nobody learns which slugs exist.
+  async findBySlug(authUser: AuthUser, slug: string) {
+    const company = await this.companyRepository.findBySlug(slug);
+    if (!company || !(await this.maySee(authUser, company))) throw notFound();
+
+    return {
+      id: company.id,
+      slug: company.slug,
+      name: company.name,
+      logoUrl: this.logoUrl(company.logo),
+      redirected: company.slug !== slug,
+    };
   }
 
   async setActive(id: string, active: boolean) {
     const company = await this.companyRepository.setActive(id, active);
     if (!company) throw notFound();
 
-    return company;
+    return this.withLogoUrl(company);
   }
 
-  mine(userId: string) {
-    return this.roleRepository.memberCompanies(userId);
+  async mine(userId: string) {
+    const companies = await this.roleRepository.memberCompanies(userId);
+
+    return companies.map(({ id, name, slug, logo, roles, isAdmin }) => ({
+      id,
+      name,
+      slug,
+      logoUrl: this.logoUrl(logo),
+      roles,
+      isAdmin,
+    }));
+  }
+
+  async replaceLogo(authUser: AuthUser, id: string, key: string) {
+    const { company, previous } = await discardOnError(
+      this.publicFiles,
+      key,
+      async () => {
+        const companyId = await companyInPath(authUser, id);
+        const replaced = await this.companyRepository.replaceLogo(companyId, key);
+        if (!replaced) throw notFound();
+
+        return replaced;
+      },
+    );
+
+    await this.deleteLogoFile(previous);
+
+    return this.withLogoUrl(company);
+  }
+
+  async removeLogo(authUser: AuthUser, id: string) {
+    const companyId = await companyInPath(authUser, id);
+    const removed = await this.companyRepository.replaceLogo(companyId, '');
+    if (!removed) throw notFound();
+
+    await this.deleteLogoFile(removed.previous);
+
+    return this.withLogoUrl(removed.company);
+  }
+
+  private withLogoUrl({ logo, ...company }: Company) {
+    return { ...company, logoUrl: this.logoUrl(logo) };
+  }
+
+  private logoUrl(logo: string) {
+    return logo && this.publicFiles.url(logo);
+  }
+
+  private async maySee(authUser: AuthUser, company: Company) {
+    if (authUser.isPlatformAdmin) return true;
+    if (!company.active) return false;
+
+    return (
+      (await this.companyRepository.membershipStatus(company.id, authUser.id)) ===
+      'active'
+    );
+  }
+
+  private async deleteLogoFile(key: string) {
+    if (!key) return;
+
+    await this.publicFiles.delete(key).catch((error: unknown) => {
+      this.logger.error('Could not delete the previous logo', error);
+    });
   }
 
   private async makeAdmin(companyId: string, userId: string, tx: Transaction) {
@@ -178,8 +264,8 @@ export class CompanyService {
     await this.roleRepository.grant(companyId, userId, [adminRole], tx);
   }
 
-  // An explicit slug that is taken is a 409; a derived one gets the next
-  // free suffix, retried when a concurrent insert takes it first.
+  // An explicit slug that is taken, now or before, is a 409; a derived one
+  // gets the next free suffix, retried when a concurrent insert takes it first.
   private async insert(
     target: { name: string; slug: string } | { name: string; base: string },
     createdBy: string,

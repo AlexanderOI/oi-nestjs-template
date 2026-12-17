@@ -133,6 +133,18 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     bearer: true,
   },
   'get /companies/mine': { statuses: ['200', '401', '429'], bearer: true },
+  'get /companies/by-slug/{slug}': {
+    statuses: ['200', '401', '404', '429'],
+    bearer: true,
+  },
+  'put /companies/{id}/logo': {
+    statuses: ['200', '400', '401', '403', '404', '413', '415', '429'],
+    bearer: true,
+  },
+  'delete /companies/{id}/logo': {
+    statuses: ['200', '400', '401', '403', '404', '429'],
+    bearer: true,
+  },
   // The bearer token is optional there (an existing account must send it).
   'post /invitations/accept': {
     statuses: ['200', '400', '401', '403', '409', '429'],
@@ -334,18 +346,25 @@ describe('OpenAPI document (e2e)', () => {
     }
   });
 
-  // companies S7: renaming happens in the active company.
-  it('documents the required X-Company-Id header on PATCH /companies/{id}', () => {
-    const op = live.paths['/companies/{id}'].patch as Operation & {
-      parameters?: { name: string; in: string; required?: boolean }[];
-    };
-    expect(op.parameters).toContainEqual(
-      expect.objectContaining({
-        name: 'X-Company-Id',
-        in: 'header',
-        required: true,
-      }),
-    );
+  // companies S7: renaming happens in the active company, and so do the logo
+  // routes (frontend-readiness T7b).
+  it('documents the required X-Company-Id header on PATCH /companies/{id} and its logo routes', () => {
+    for (const [path, method] of [
+      ['/companies/{id}', 'patch'],
+      ['/companies/{id}/logo', 'put'],
+      ['/companies/{id}/logo', 'delete'],
+    ] as const) {
+      const op = live.paths[path][method] as Operation & {
+        parameters?: { name: string; in: string; required?: boolean }[];
+      };
+      expect(op.parameters, `${method} ${path}`).toContainEqual(
+        expect.objectContaining({
+          name: 'X-Company-Id',
+          in: 'header',
+          required: true,
+        }),
+      );
+    }
   });
 
   // users-roles-crud S1/S2/S4: every roles and users route works in the active company.

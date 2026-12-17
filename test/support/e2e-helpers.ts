@@ -2,6 +2,7 @@ import { count, eq } from 'drizzle-orm';
 import request from 'supertest';
 import {
   companies,
+  companySlugs,
   invitations,
   membershipRoles,
   memberships,
@@ -72,6 +73,7 @@ export function e2eHelpers(get: () => Pick<TestApp, 'app' | 'db'>) {
       table:
         | typeof users
         | typeof companies
+        | typeof companySlugs
         | typeof memberships
         | typeof roles
         | typeof rolePermissions
@@ -81,6 +83,7 @@ export function e2eHelpers(get: () => Pick<TestApp, 'app' | 'db'>) {
     return {
       users: await n(users),
       companies: await n(companies),
+      companySlugs: await n(companySlugs),
       memberships: await n(memberships),
       roles: await n(roles),
       rolePermissions: await n(rolePermissions),

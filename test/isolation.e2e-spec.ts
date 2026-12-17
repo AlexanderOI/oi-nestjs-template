@@ -31,10 +31,13 @@ describe('Company isolation (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
   let mailbox: InMemoryMailTransport;
+  let storage: TestApp['storage'];
   let close: () => Promise<void>;
   const { http, signUp, platformAdmin, rows } = e2eHelpers(() => ({ app, db }));
 
   const UNKNOWN_COMPANY = '00000000-0000-4000-8000-000000000000';
+  const B_EARLIER_SLUG = 'company-b-earlier';
+  const PNG = Buffer.from('89504e470d0a1a0a0000000d494844520000000100000001', 'hex');
   const NOT_A_MEMBER = {
     statusCode: 403,
     error: 'Forbidden',
@@ -127,9 +130,18 @@ describe('Company isolation (e2e)', () => {
   };
 
   beforeAll(async () => {
-    ({ app, db, mailbox, close } = await createTestApp());
+    ({ app, db, mailbox, storage, close } = await createTestApp());
     a = await side('a', ['users.view']);
     b = await side('b', ['roles.view']);
+    // B had another slug before its current one (frontend-readiness T7b).
+    for (const slug of [B_EARLIER_SLUG, b.company.slug]) {
+      await auth(http().patch(`/companies/${b.company.id}`), b.admin, b.company.id)
+        .send({ slug })
+        .expect(200);
+    }
+    await auth(http().put(`/companies/${b.company.id}/logo`), b.admin, b.company.id)
+      .attach('logo', PNG, 'logo.png')
+      .expect(200);
     both = await signUp('both_ab');
     await invite(a.company.id, both.email, a.admin.id, [a.role.id]);
     await accept({ token: invitationToken(both.email) }, both).expect(200);
@@ -166,8 +178,13 @@ describe('Company isolation (e2e)', () => {
       );
       expect(listed).toEqual(
         expect.arrayContaining([
-          { ...a.company, roles: ['role_a'], isAdmin: false },
-          { ...b.company, roles: ['role_b'], isAdmin: false },
+          { ...a.company, logoUrl: '', roles: ['role_a'], isAdmin: false },
+          {
+            ...b.company,
+            logoUrl: expect.stringMatching(/\/public\/logos\/[0-9a-f-]{36}\.png$/),
+            roles: ['role_b'],
+            isAdmin: false,
+          },
         ]),
       );
       expect(listed).toHaveLength(2);
@@ -200,6 +217,18 @@ describe('Company isolation (e2e)', () => {
           auth(http().patch(`/companies/${a.company.id}`), u, c).send({ name: 'Probe' })],
         ['PATCH /companies/:other', (u, c) =>
           auth(http().patch(`/companies/${b.company.id}`), u, c).send({ name: 'Probe' })],
+        ['GET /companies/by-slug/:other', (u, c) =>
+          auth(http().get(`/companies/by-slug/${b.company.slug}`), u, c)],
+        ['GET /companies/by-slug/:other-earlier', (u, c) =>
+          auth(http().get(`/companies/by-slug/${B_EARLIER_SLUG}`), u, c)],
+        ['PUT /companies/:own/logo', (u, c) =>
+          auth(http().put(`/companies/${a.company.id}/logo`), u, c).attach('logo', PNG, 'logo.png')],
+        ['PUT /companies/:other/logo', (u, c) =>
+          auth(http().put(`/companies/${b.company.id}/logo`), u, c).attach('logo', PNG, 'logo.png')],
+        ['DELETE /companies/:own/logo', (u, c) =>
+          auth(http().delete(`/companies/${a.company.id}/logo`), u, c)],
+        ['DELETE /companies/:other/logo', (u, c) =>
+          auth(http().delete(`/companies/${b.company.id}/logo`), u, c)],
         ['GET /companies', (u, c) => auth(http().get('/companies'), u, c)],
         ['GET /companies/:other', (u, c) => auth(http().get(`/companies/${b.company.id}`), u, c)],
         ['POST /companies/:other/deactivate', (u, c) =>
@@ -260,6 +289,7 @@ describe('Company isolation (e2e)', () => {
       ];
       const before = await rows();
       const companyB = await company(b.company.id);
+      const files = storage.public.keys();
 
       for (const user of [a.admin, a.member]) {
         for (const [name, probe] of probes) {
@@ -277,6 +307,7 @@ describe('Company isolation (e2e)', () => {
 
       expect(await rows()).toEqual(before);
       expect(await company(b.company.id)).toEqual(companyB);
+      expect(storage.public.keys()).toEqual(files);
       // The tokens still work: sign-out-all and change-password never ran.
       await auth(http().get('/auth/me'), a.admin, a.company.id).expect(200);
       await auth(http().get('/auth/me'), a.member, a.company.id).expect(200);
@@ -308,6 +339,90 @@ describe('Company isolation (e2e)', () => {
       await patch(both, a.company.id).expect(403);
 
       expect(await company(b.company.id)).toEqual(companyB);
+    });
+  });
+
+  // frontend-readiness T7b: a slug, current or earlier, resolves only for the
+  // company's members.
+  describe('GET /companies/by-slug/:slug', () => {
+    it("answers B's current and earlier slugs to A's users exactly like an unknown slug, whatever the header", async () => {
+      for (const user of [a.admin, a.member]) {
+        for (const header of [undefined, a.company.id]) {
+          const unknown = await auth(http().get('/companies/by-slug/no-such-slug'), user, header)
+            .expect(404);
+          expect(unknown.body).toEqual({
+            statusCode: 404,
+            error: 'Not Found',
+            message: 'Company not found',
+          });
+          for (const slug of [b.company.slug, B_EARLIER_SLUG]) {
+            const res = await auth(http().get(`/companies/by-slug/${slug}`), user, header)
+              .expect(404);
+            expect(res.text).toBe(unknown.text);
+          }
+        }
+      }
+    });
+
+    it('resolves each company for its own members, a member of both included', async () => {
+      const resolved = async (user: SignedUpUser, slug: string) =>
+        (await auth(http().get(`/companies/by-slug/${slug}`), user).expect(200)).body;
+
+      expect(await resolved(a.member, a.company.slug)).toEqual({
+        id: a.company.id,
+        slug: a.company.slug,
+        name: a.company.name,
+        logoUrl: '',
+        redirected: false,
+      });
+      expect(await resolved(both, B_EARLIER_SLUG)).toMatchObject({
+        id: b.company.id,
+        slug: b.company.slug,
+        redirected: true,
+      });
+      expect(await resolved(b.member, b.company.slug)).toMatchObject({ id: b.company.id });
+    });
+  });
+
+  // frontend-readiness T7b: only the header's company logo changes.
+  describe('PUT and DELETE /companies/:id/logo', () => {
+    const logo = async (id: string) =>
+      (await db.select({ logo: companies.logo }).from(companies).where(eq(companies.id, id)))[0]
+        .logo;
+
+    it("never changes B's logo from A, whatever the header, deleting what was uploaded", async () => {
+      const root = await platformAdmin();
+      const before = await rows();
+      const files = storage.public.keys();
+      const logoB = await logo(b.company.id);
+      expect(logoB).toMatch(/^logos\//);
+      const put = (user: SignedUpUser, header?: string) =>
+        auth(http().put(`/companies/${b.company.id}/logo`), user, header).attach('logo', PNG, 'logo.png');
+      const remove = (user: SignedUpUser, header?: string) =>
+        auth(http().delete(`/companies/${b.company.id}/logo`), user, header);
+
+      for (const user of [a.admin, root]) {
+        for (const send of [put, remove]) {
+          expect((await send(user, a.company.id).expect(403)).body).toEqual({
+            statusCode: 403,
+            error: 'Forbidden',
+            message: 'X-Company-Id must be the company in the path',
+            code: 'company_mismatch',
+          });
+        }
+      }
+      for (const send of [put, remove]) {
+        expect((await send(a.admin, b.company.id).expect(403)).body).toEqual(NOT_A_MEMBER);
+        expect((await send(a.admin).expect(400)).body.code).toBe('company_required');
+        // A member of both, without company.edit in either.
+        await send(both, b.company.id).expect(403);
+        await send(both, a.company.id).expect(403);
+      }
+
+      expect(storage.public.keys()).toEqual(files);
+      expect(await logo(b.company.id)).toBe(logoB);
+      expect(await logo(a.company.id)).toBe('');
+      expect(await rows()).toEqual(before);
     });
   });
 

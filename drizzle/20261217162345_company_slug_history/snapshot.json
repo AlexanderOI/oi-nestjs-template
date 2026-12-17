@@ -1,0 +1,222 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "34e86987-5b8e-4b00-b266-119ae052d1ba",
+  "prevIds": [
+    "ff8dae56-b1e6-40a1-8bda-15fabd1e5f77"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "company_slugs"
+      ],
+      "writes": [
+        "s|tbl|public.company_slugs",
+        "n|tbl|public.company_slugs",
+        "e|tbl|public.company_slugs",
+        "n|rel|public.company_slugs",
+        "n|type|public.company_slugs",
+        "n|rel|public.company_slugs_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "companies",
+        "logo"
+      ],
+      "writes": [
+        "s|col|public.companies.logo",
+        "n|col|public.companies.logo",
+        "e|col|public.companies.logo"
+      ],
+      "reads": [
+        "n|tbl|public.companies",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "company_slugs",
+        "company_slugs_company_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.company_slugs_company_id_idx",
+        "n|idx|public.company_slugs_company_id_idx",
+        "e|idx|public.company_slugs_company_id_idx",
+        "n|rel|public.company_slugs_company_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.company_slugs",
+        "n|sch|public",
+        "n|col|public.company_slugs.company_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "company_slugs"
+      ],
+      "writes": [
+        "s|fk|public.company_slugs.company_slugs_company_id_companies_id_fkey",
+        "n|fk|public.company_slugs.company_slugs_company_id_companies_id_fkey",
+        "e|fk|public.company_slugs.company_slugs_company_id_companies_id_fkey",
+        "n|con|public.company_slugs.company_slugs_company_id_companies_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.company_slugs",
+        "n|sch|public",
+        "n|tbl|public.companies",
+        "n|sch|public",
+        "n|col|public.company_slugs.company_id",
+        "n|col|public.companies.id",
+        "e|uniqueness|public.companies.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "company_slugs",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "companies",
+        "name": "logo",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "''",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "company_slugs",
+        "name": "slug",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "company_slugs",
+        "name": "company_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "company_slugs",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "company_slugs",
+        "name": "company_slugs_company_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "company_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "company_slugs",
+        "name": "company_slugs_company_id_companies_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "company_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "companies",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "company_slugs",
+        "name": "company_slugs_pkey",
+        "columns": [
+          "slug"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

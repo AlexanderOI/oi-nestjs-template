@@ -201,6 +201,39 @@
         ],
         "type": "object"
       },
+      "CompanyBySlugResponseDto": {
+        "properties": {
+          "id": {
+            "description": "Send it as X-Company-Id",
+            "format": "uuid",
+            "type": "string"
+          },
+          "logoUrl": {
+            "description": "Public URL of the logo (`PUT /companies/{id}/logo`); empty when it has none",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "redirected": {
+            "description": "True when the slug asked for is an earlier one: redirect to `slug`",
+            "type": "boolean"
+          },
+          "slug": {
+            "description": "The current slug",
+            "example": "acme",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "logoUrl",
+          "redirected",
+          "name"
+        ],
+        "type": "object"
+      },
       "CompanyPageResponseDto": {
         "properties": {
           "items": {
@@ -241,6 +274,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "logoUrl": {
+            "description": "Public URL of the logo (`PUT /companies/{id}/logo`); empty when it has none",
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -253,6 +290,7 @@
           "id",
           "slug",
           "active",
+          "logoUrl",
           "name",
           "createdAt"
         ],
@@ -547,6 +585,10 @@
             "description": "Whether you hold the company's Admin role",
             "type": "boolean"
           },
+          "logoUrl": {
+            "description": "Public URL of the logo (`PUT /companies/{id}/logo`); empty when it has none",
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -566,6 +608,7 @@
         },
         "required": [
           "id",
+          "logoUrl",
           "roles",
           "isAdmin",
           "name",
@@ -2462,6 +2505,73 @@
         ]
       }
     },
+    "/companies/by-slug/{slug}": {
+      "get": {
+        "description": "Resolves a current or earlier slug (slugs a company had stay reserved for it) for an active member of the active company, or for the platform admin; needs no X-Company-Id. `redirected` is true for an earlier slug: redirect to `slug`. Any other company answers 404 exactly like a missing slug.",
+        "operationId": "CompanyController_findBySlug",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyBySlugResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such company, or not one of yours"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Find one of your companies by its slug",
+        "tags": [
+          "companies"
+        ]
+      }
+    },
     "/companies/mine": {
       "get": {
         "description": "Active memberships in active companies, with your role names; needs no X-Company-Id. Pick one and send its id as X-Company-Id.",
@@ -2599,7 +2709,7 @@
         ]
       },
       "patch": {
-        "description": "Needs `company.edit` in the company, which must be the one in X-Company-Id (the platform admin may edit any active company that way). Changing the username of its creator never renames it.",
+        "description": "Needs `company.edit` in the company, which must be the one in X-Company-Id (the platform admin may edit any active company that way). A new slug keeps the previous one reserved for this company: no other company can take it, `GET /companies/by-slug/:slug` still finds it, and the company may go back to it. Changing the username of its creator never renames it.",
         "operationId": "CompanyController_update",
         "parameters": [
           {
@@ -2690,7 +2800,7 @@
                 }
               }
             },
-            "description": "The slug is taken (`code: slug_taken`)"
+            "description": "The slug is taken, now or before, by another company (`code: slug_taken`)"
           },
           "429": {
             "content": {
@@ -2796,6 +2906,237 @@
           }
         ],
         "summary": "Deactivate a company (platform admin)",
+        "tags": [
+          "companies"
+        ]
+      }
+    },
+    "/companies/{id}/logo": {
+      "delete": {
+        "description": "Needs `company.edit` in the company, which must be the one in X-Company-Id (the platform admin may edit any active company that way). Deletes the image and answers the company with `logoUrl` empty. Without a logo it changes nothing.",
+        "operationId": "CompanyController_removeLogo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyResponseDto"
+                }
+              }
+            },
+            "description": "The company, without logo"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The id is not a UUID, or no X-Company-Id (`code: company_required`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `company.edit`, not a member (`code: not_a_member`), deactivated company (`code: company_inactive`), or X-Company-Id is another company (`code: company_mismatch`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such company"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove the company logo",
+        "tags": [
+          "companies"
+        ]
+      },
+      "put": {
+        "description": "Needs `company.edit` in the company, which must be the one in X-Company-Id (the platform admin may edit any active company that way). A `multipart/form-data` body with the image as the `logo` field: JPEG, PNG or WebP (the type is detected from the bytes, not the name), up to 2 MiB. Answers the company with `logoUrl` set to the image public URL; the previous image is deleted. Each upload gets a new URL, cached for good. A refused request stores nothing.",
+        "operationId": "CompanyController_replaceLogo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "logo": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "logo"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyResponseDto"
+                }
+              }
+            },
+            "description": "The company, with the new logo URL"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No file in the `logo` field (`code: file_required`)\n\nThe id is not a UUID, or no X-Company-Id (`code: company_required`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `company.edit`, not a member (`code: not_a_member`), deactivated company (`code: company_inactive`), or X-Company-Id is another company (`code: company_mismatch`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such company"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The file is over 2 MiB (`code: file_too_large`); nothing is stored"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The file is not image/jpeg, image/png, image/webp, as detected from its bytes (`code: unsupported_file_type`); nothing is stored"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload or replace the company logo",
         "tags": [
           "companies"
         ]

@@ -1,4 +1,5 @@
 import type { ConfigService } from '@nestjs/config';
+import type { StorageDisk } from '@nestjs/storage';
 import type { Database, Transaction } from '#/database';
 import type { CompanyRepository } from '#/modules/company/company.repository';
 import { CompanyService } from '#/modules/company/company.service';
@@ -16,6 +17,7 @@ describe('CompanyService.createPersonal', () => {
     id: 'c1',
     name: 'ana',
     slug: 'ana-2',
+    logo: '',
     active: true,
     createdAt: new Date(),
   };
@@ -43,6 +45,7 @@ describe('CompanyService.createPersonal', () => {
       {} as UserRepository,
       {} as InvitationService,
       {} as ConfigService<EnvironmentVariables, true>,
+      {} as StorageDisk,
     );
     return { service, companies, roles };
   };
@@ -70,5 +73,36 @@ describe('CompanyService.createPersonal', () => {
     expect(companies.insertIfSlugFree).toHaveBeenCalledTimes(5);
     expect(roles.createSystemAdmin).not.toHaveBeenCalled();
     expect(companies.addMembership).not.toHaveBeenCalled();
+  });
+});
+
+// GET /companies/mine reads the logo with the memberships: one query.
+describe('CompanyService.mine', () => {
+  it('maps the logo of each member company to its public URL, with no other query', async () => {
+    const roleRepository = {
+      memberCompanies: vi.fn().mockResolvedValue([
+        { id: 'c1', name: 'Acme', slug: 'acme', logo: 'logos/a.png', roles: ['Admin'], isAdmin: true },
+        { id: 'c2', name: 'Globex', slug: 'globex', logo: '', roles: [], isAdmin: false },
+      ]),
+    };
+    const companyRepository = { logos: vi.fn() };
+    const publicFiles = { url: vi.fn((key: string) => `https://cdn.test/${key}`) };
+    const service = new CompanyService(
+      {} as Database,
+      companyRepository as unknown as CompanyRepository,
+      roleRepository as unknown as RoleRepository,
+      {} as UserRepository,
+      {} as InvitationService,
+      {} as ConfigService<EnvironmentVariables, true>,
+      publicFiles as unknown as StorageDisk,
+    );
+
+    await expect(service.mine('u1')).resolves.toEqual([
+      { id: 'c1', name: 'Acme', slug: 'acme', logoUrl: 'https://cdn.test/logos/a.png', roles: ['Admin'], isAdmin: true },
+      { id: 'c2', name: 'Globex', slug: 'globex', logoUrl: '', roles: [], isAdmin: false },
+    ]);
+
+    expect(roleRepository.memberCompanies).toHaveBeenCalledWith('u1');
+    expect(companyRepository.logos).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, count, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { isUniqueViolation } from '#/platform/database/errors';
 import {
@@ -13,6 +13,7 @@ import { contains } from '#/platform/pagination/utils/search';
 import type { CompanySort } from '#/modules/company/dto/list-companies-query.dto';
 import {
   companies,
+  companySlugs,
   memberships,
   type MembershipStatus,
 } from '#/modules/company/company.schema';
@@ -22,6 +23,7 @@ const columns = {
   id: companies.id,
   name: companies.name,
   slug: companies.slug,
+  logo: companies.logo,
   active: companies.active,
   createdAt: companies.createdAt,
 };
@@ -30,6 +32,7 @@ export interface Company {
   id: string;
   name: string;
   slug: string;
+  logo: string;
   active: boolean;
   createdAt: Date;
 }
@@ -43,29 +46,74 @@ const sortKeys = {
 export class CompanyRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  // ON CONFLICT DO NOTHING: null when the slug is taken, without aborting `tx`.
+  // Inserts the company and reserves its slug in a savepoint: null when the
+  // slug is taken, now or in the past, without aborting `tx`.
   async insertIfSlugFree(
     data: { name: string; slug: string; createdBy: string },
     tx: Transaction,
   ): Promise<Company | null> {
-    const [company] = await tx
-      .insert(companies)
-      .values(data)
-      .onConflictDoNothing({ target: companies.slug })
-      .returning(columns);
+    try {
+      return await tx.transaction(async (savepoint) => {
+        const [company] = await savepoint
+          .insert(companies)
+          .values(data)
+          .returning(columns);
 
-    return company ?? null;
+        if (!(await this.reserveSlug(company.slug, company.id, savepoint))) {
+          throw new SlugTakenError();
+        }
+
+        return company;
+      });
+    } catch (error) {
+      if (error instanceof SlugTakenError || isUniqueViolation(error)) {
+        return null;
+      }
+
+      throw error;
+    }
   }
 
-  // A prefix match: nextFreeSlug() shortens the base to fit its `-n` suffix.
+  // A prefix match among current and earlier slugs: nextFreeSlug() shortens
+  // the base to fit its `-n` suffix.
   async slugsLike(base: string, db: Executor = this.db): Promise<Set<string>> {
     const prefix = base.slice(0, 40);
-    const rows = await db
-      .select({ slug: companies.slug })
-      .from(companies)
-      .where(sql`starts_with(${companies.slug}, ${prefix})`);
+    const [current, reserved] = await Promise.all([
+      db
+        .select({ slug: companies.slug })
+        .from(companies)
+        .where(sql`starts_with(${companies.slug}, ${prefix})`),
+      db
+        .select({ slug: companySlugs.slug })
+        .from(companySlugs)
+        .where(sql`starts_with(${companySlugs.slug}, ${prefix})`),
+    ]);
 
-    return new Set(rows.map((row) => row.slug));
+    return new Set([...current, ...reserved].map((row) => row.slug));
+  }
+
+  // The company whose current or earlier slug it is; whoever asks must check
+  // they may see it.
+  async findBySlug(slug: string): Promise<Company | null> {
+    const [company] = await this.db
+      .select(columns)
+      .from(companies)
+      .where(
+        or(
+          eq(companies.slug, slug),
+          inArray(
+            companies.id,
+            this.db
+              .select({ id: companySlugs.companyId })
+              .from(companySlugs)
+              .where(eq(companySlugs.slug, slug)),
+          ),
+        ),
+      )
+      .orderBy(desc(sql`${companies.slug} = ${slug}`))
+      .limit(1);
+
+    return company ?? null;
   }
 
   async countCreatedBy(userId: string, tx: Transaction): Promise<number> {
@@ -120,6 +168,11 @@ export class CompanyRepository {
     return toPage(rows, window, total, (row) => row.id);
   }
 
+  // Updates companies before reserving in company_slugs, the order create
+  // takes its locks in, so a create and a rename to one slug cannot deadlock.
+  // The previous slug is reserved too, for a company created before the slug
+  // history; one of its own earlier slugs is already reserved for it. A slug
+  // another company holds rolls the whole update back.
   async update(
     id: string,
     changes: { name?: string; slug?: string },
@@ -128,18 +181,57 @@ export class CompanyRepository {
       return this.findById(id);
     }
 
-    try {
-      const [company] = await this.db
+    return this.db.transaction(async (tx) => {
+      const [current] = await tx
+        .select({ slug: companies.slug })
+        .from(companies)
+        .where(eq(companies.id, id))
+        .for('update');
+      if (!current) return null;
+
+      const company = await tx
         .update(companies)
         .set(changes)
         .where(eq(companies.id, id))
+        .returning(columns)
+        .then(([updated]) => updated)
+        .catch((error: unknown) => {
+          if (isUniqueViolation(error)) throw new SlugTakenError({ cause: error });
+          throw error;
+        });
+
+      if (changes.slug !== undefined && changes.slug !== current.slug) {
+        await this.reserveSlug(current.slug, id, tx);
+
+        if (!(await this.reserveSlug(changes.slug, id, tx))) {
+          throw new SlugTakenError();
+        }
+      }
+
+      return company;
+    });
+  }
+
+  async replaceLogo(
+    id: string,
+    logo: string,
+  ): Promise<{ company: Company; previous: string } | null> {
+    return this.db.transaction(async (tx) => {
+      const [current] = await tx
+        .select({ logo: companies.logo })
+        .from(companies)
+        .where(eq(companies.id, id))
+        .for('update');
+      if (!current) return null;
+
+      const [company] = await tx
+        .update(companies)
+        .set({ logo })
+        .where(eq(companies.id, id))
         .returning(columns);
 
-      return company ?? null;
-    } catch (error) {
-      if (isUniqueViolation(error)) throw new SlugTakenError({ cause: error });
-      throw error;
-    }
+      return { company, previous: current.logo };
+    });
   }
 
   async setActive(id: string, active: boolean): Promise<Company | null> {
@@ -150,6 +242,27 @@ export class CompanyRepository {
       .returning(columns);
 
     return company ?? null;
+  }
+
+  // True when the slug is now reserved for the company, newly or already;
+  // false when another company holds it. A concurrent reservation of the same
+  // slug waits for this transaction.
+  private async reserveSlug(
+    slug: string,
+    companyId: string,
+    db: Executor,
+  ): Promise<boolean> {
+    const reserved = await db
+      .insert(companySlugs)
+      .values({ slug, companyId })
+      .onConflictDoUpdate({
+        target: companySlugs.slug,
+        set: { companyId },
+        setWhere: eq(companySlugs.companyId, companyId),
+      })
+      .returning({ slug: companySlugs.slug });
+
+    return reserved.length > 0;
   }
 
   async membershipStatus(

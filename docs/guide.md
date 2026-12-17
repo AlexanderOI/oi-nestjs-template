@@ -20,7 +20,7 @@ One account per person (one email, one password), member of any number of compan
 
 ### The active company: `X-Company-Id`
 
-Routes that need a company permission (below: every one with a permission in the `users.*`, `roles.*` or `company.*` family) work in the company named by the `X-Company-Id` header, a single UUID. Without it they answer 400 `company_required`; with a value that is not a UUID, 400 `invalid_company_id`. The caller needs an active membership in an active company there: otherwise 403 `not_a_member` (the same answer for an unknown company, so a non-member learns nothing) or `company_inactive` (a member of a deactivated company). `GET /auth/me` with the header returns the caller's roles and permissions in that company. `/auth/*`, `GET /companies/mine`, `POST /companies`, `POST /invitations/accept` and the platform admin's `companies.*` routes need no header.
+Routes that need a company permission (below: every one with a permission in the `users.*`, `roles.*` or `company.*` family) work in the company named by the `X-Company-Id` header, a single UUID. Without it they answer 400 `company_required`; with a value that is not a UUID, 400 `invalid_company_id`. The caller needs an active membership in an active company there: otherwise 403 `not_a_member` (the same answer for an unknown company, so a non-member learns nothing) or `company_inactive` (a member of a deactivated company). `GET /auth/me` with the header returns the caller's roles and permissions in that company. `/auth/*`, `GET /companies/mine`, `GET /companies/by-slug/:slug`, `POST /companies`, `POST /invitations/accept` and the platform admin's `companies.*` routes need no header.
 
 ### Endpoints
 
@@ -29,9 +29,11 @@ Companies:
 | Route | Needs | |
 | --- | --- | --- |
 | `POST /auth/sign-up` | public | also creates the user's personal company, named after the username, with the user as its Admin. `SIGNUP_ENABLED=false` turns it off |
-| `GET /companies/mine` | signed in, no header | the caller's active memberships in active companies, with role names |
-| `POST /companies` `{ name, slug?, adminEmail? }` | signed in, no header | creates a company and makes the caller its Admin, up to `MAX_COMPANIES_PER_USER` created by them (default 10, the personal one included). A slug is 3-50 lowercase letters, digits and inner hyphens, derived from the name when absent. Only the platform admin, who has no limit, may send `adminEmail`: that email is invited as the Admin and the platform admin does not join |
-| `PATCH /companies/:id` | `company.edit`, with `X-Company-Id` equal to `:id` | renames it |
+| `GET /companies/mine` | signed in, no header | the caller's active memberships in active companies, with role names and `logoUrl` |
+| `GET /companies/by-slug/:slug` | signed in, no header | `{ id, slug, name, logoUrl, redirected }` of the company with that current or earlier slug, for an active member of the active company (or the platform admin). `redirected: true` means the slug is an earlier one: redirect to `slug`. Any other company answers 404 exactly like a missing slug |
+| `POST /companies` `{ name, slug?, adminEmail? }` | signed in, no header | creates a company and makes the caller its Admin, up to `MAX_COMPANIES_PER_USER` created by them (default 10, the personal one included). A slug is 3-50 lowercase letters, digits and inner hyphens, derived from the name when absent (skipping slugs other companies have or had). Only the platform admin, who has no limit, may send `adminEmail`: that email is invited as the Admin and the platform admin does not join |
+| `PATCH /companies/:id` `{ name?, slug? }` | `company.edit`, with `X-Company-Id` equal to `:id` | renames it. Every slug a company had stays reserved for it: another company can never take it (409 `slug_taken`), `GET /companies/by-slug/:slug` still finds the company by it, and the company may go back to it |
+| `PUT /companies/:id/logo` (multipart, field `logo`), `DELETE /companies/:id/logo` | `company.edit`, with `X-Company-Id` equal to `:id` | uploads or replaces the logo (JPEG, PNG or WebP detected from the bytes, up to 2 MiB; the previous file is deleted), or removes it. Both answer the company. Every company response carries `logoUrl`, its public URL, or `""` without logo |
 | `GET /companies` ([paginated](#pagination), `sort`: `createdAt` or `name`, `q`), `GET /companies/:id` | `companies.view` (platform admin) | every company; `q` searches the name |
 | `POST /companies/:id/deactivate`, `/reactivate` | `companies.deactivate` (platform admin) | members lose access at once (`company_inactive`), and get it back |
 | `POST /invitations/accept` | public, optional bearer token; 10 per minute | accepts an invitation (see below) |
@@ -114,8 +116,8 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 | `signup_disabled` | 403 | `SIGNUP_ENABLED=false` |
 | `company_limit_reached` | 403 | the caller created `MAX_COMPANIES_PER_USER` companies already |
 | `platform_admin_required` | 403 | `adminEmail` sent by someone who is not the platform admin |
-| `slug_taken` | 409 | the company slug is taken |
-| `company_mismatch` | 403 | `PATCH /companies/:id` with `X-Company-Id` of another company |
+| `slug_taken` | 409 | the company slug is taken, now or before, by another company |
+| `company_mismatch` | 403 | `PATCH /companies/:id` or `/companies/:id/logo` with `X-Company-Id` of another company |
 | `invalid_invitation` | 400 | unknown, used, expired, replaced or cancelled invitation, or of a deactivated company |
 | `password_required` | 400 | accepting for a new email without `password` |
 | `sign_in_required` | 401 | the invited email has an account: sign in as it first |
