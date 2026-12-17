@@ -28,6 +28,11 @@ export const invitations = pgTable(
   // it. Emails are stored lowercased by InvitationService.
   (t) => [
     index('invitations_company_id_email_idx').on(t.companyId, t.email),
+    index('invitations_company_id_created_at_id_idx').on(
+      t.companyId,
+      t.createdAt,
+      t.id,
+    ),
     uniqueIndex('invitations_pending_company_id_email_key')
       .on(t.companyId, t.email)
       .where(sql`${t.acceptedAt} is null`),

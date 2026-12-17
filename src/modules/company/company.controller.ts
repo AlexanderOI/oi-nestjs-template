@@ -27,10 +27,10 @@ import {
   CompanyResponseDto,
 } from '#/modules/company/dto/company-response.dto';
 import { CreateCompanyDto } from '#/modules/company/dto/create-company.dto';
+import { ListCompaniesQueryDto } from '#/modules/company/dto/list-companies-query.dto';
 import { MyCompanyResponseDto } from '#/modules/company/dto/my-company-response.dto';
 import { UpdateCompanyDto } from '#/modules/company/dto/update-company.dto';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
-import { PaginationQueryDto } from '#/platform/pagination/pagination-query.dto';
 import {
   GLOBAL_LIMIT,
   INVALID_PAGINATION,
@@ -73,14 +73,14 @@ export class CompanyController {
   @ApiOperation({
     summary: 'List every company (platform admin)',
     description:
-      'Ordered by id; pass `nextCursor` as `after` for the next page, or `page` to jump to a page; `total` counts every company. Pages by `page` may repeat or skip companies created or removed meanwhile; `after` does not.',
+      'Newest first unless `sort` says otherwise (`createdAt` or `name`, ignoring case; `-` for descending); `q` keeps the companies whose name contains it, ignoring case. Pass `nextCursor` as `after`, with the same `sort` and `q`, for the next page, or `page` to jump to a page; `total` counts the companies matching `q`. Pages by `page` may repeat or skip companies created or removed meanwhile; `after` does not.',
   })
   @ApiOkResponse({ description: 'A page of companies', type: CompanyPageResponseDto })
   @ApiErrorResponse(400, INVALID_PAGINATION)
   @ApiErrorResponse(403, PLATFORM_ONLY)
   @RequirePermission('companies.view')
   @Get()
-  list(@Query() query: PaginationQueryDto): Promise<CompanyPageResponseDto> {
+  list(@Query() query: ListCompaniesQueryDto): Promise<CompanyPageResponseDto> {
     return this.companyService.page(query);
   }
 

@@ -1,23 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  gt,
-  ilike,
-  inArray,
-  ne,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { memberships } from '#/modules/company/company.schema';
+import type { MemberSort } from '#/modules/member/dto/list-members-query.dto';
 import { membershipRoles, roles } from '#/modules/role/role.schema';
 import { users } from '#/modules/user/user.schema';
-import { type PageWindow, toPage } from '#/platform/pagination/pagination';
+import {
+  InvalidCursorError,
+  type PageWindow,
+  toPage,
+} from '#/platform/pagination/pagination';
+import { keyset, orderBy } from '#/platform/pagination/utils/keyset';
+import { contains } from '#/platform/pagination/utils/search';
 
 export interface Member {
   userId: string;
@@ -33,7 +28,6 @@ export const MEMBER_STATUSES = ['active', 'disabled'] as const;
 export type MemberStatus = (typeof MEMBER_STATUSES)[number];
 
 export interface MemberFilter {
-  q?: string;
   status?: MemberStatus;
 }
 
@@ -49,35 +43,64 @@ const isMember = ne(memberships.status, 'invited');
 
 type MemberRow = Omit<Member, 'roles' | 'isAdmin'>;
 
-const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&');
+const sortKeys = {
+  createdAt: memberships.createdAt,
+  name: sql`lower(${users.name})`,
+  email: sql`lower(${users.email})`,
+};
 
 @Injectable()
 export class MemberRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  async page(companyId: string, window: PageWindow, { q, status }: MemberFilter) {
-    const { limit, after, offset } = window;
-    const pattern = q ? `%${escapeLike(q)}%` : undefined;
+  // `after` must be a member of this company: anyone else, an invited user
+  // or another company's member included, is InvalidCursorError.
+  async page(
+    companyId: string,
+    window: PageWindow<MemberSort>,
+    { status }: MemberFilter,
+  ) {
+    const { limit, after, offset, sort, q } = window;
+    const key = sortKeys[sort.field];
     const filter = and(
       eq(memberships.companyId, companyId),
       isMember,
       status ? eq(memberships.status, status) : undefined,
-      pattern
+      q
         ? or(
-            ilike(users.name, pattern),
-            ilike(users.email, pattern),
-            ilike(users.username, pattern),
+            contains(users.name, q),
+            contains(users.email, q),
+            contains(users.username, q),
           )
         : undefined,
     );
+    const afterItem = (userId: string) =>
+      this.db
+        .select({ key, userId: memberships.userId })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(
+          and(
+            eq(memberships.companyId, companyId),
+            eq(memberships.userId, userId),
+            isMember,
+          ),
+        );
 
-    const [rows, [{ total }]] = await Promise.all([
+    const [rows, [{ total }], found] = await Promise.all([
       this.db
         .select(columns)
         .from(memberships)
         .innerJoin(users, eq(users.id, memberships.userId))
-        .where(and(filter, after ? gt(memberships.userId, after) : undefined))
-        .orderBy(asc(memberships.userId))
+        .where(
+          and(
+            filter,
+            after
+              ? keyset(key, memberships.userId, sort.direction, afterItem(after))
+              : undefined,
+          ),
+        )
+        .orderBy(...orderBy(key, memberships.userId, sort.direction))
         .limit(limit + 1)
         .offset(offset),
       this.db
@@ -85,7 +108,10 @@ export class MemberRepository {
         .from(memberships)
         .innerJoin(users, eq(users.id, memberships.userId))
         .where(filter),
+      after ? afterItem(after) : [],
     ]);
+
+    if (after && found.length === 0) throw new InvalidCursorError();
 
     const page = toPage(rows, window, total, (row) => row.userId);
 

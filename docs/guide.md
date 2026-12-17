@@ -32,7 +32,7 @@ Companies:
 | `GET /companies/mine` | signed in, no header | the caller's active memberships in active companies, with role names |
 | `POST /companies` `{ name, slug?, adminEmail? }` | signed in, no header | creates a company and makes the caller its Admin, up to `MAX_COMPANIES_PER_USER` created by them (default 10, the personal one included). A slug is 3-50 lowercase letters, digits and inner hyphens, derived from the name when absent. Only the platform admin, who has no limit, may send `adminEmail`: that email is invited as the Admin and the platform admin does not join |
 | `PATCH /companies/:id` | `company.edit`, with `X-Company-Id` equal to `:id` | renames it |
-| `GET /companies` ([paginated](#pagination)), `GET /companies/:id` | `companies.view` (platform admin) | every company |
+| `GET /companies` ([paginated](#pagination), `sort`: `createdAt` or `name`, `q`), `GET /companies/:id` | `companies.view` (platform admin) | every company; `q` searches the name |
 | `POST /companies/:id/deactivate`, `/reactivate` | `companies.deactivate` (platform admin) | members lose access at once (`company_inactive`), and get it back |
 | `POST /invitations/accept` | public, optional bearer token; 10 per minute | accepts an invitation (see below) |
 
@@ -50,9 +50,9 @@ Members (another company's user id is 404):
 
 | Route | Needs | |
 | --- | --- | --- |
-| `GET /users` ([paginated](#pagination), `q`, `status`: `active` or `disabled`) | `users.view` | active and disabled members, with roles and status; `q` searches name, email and username. Someone invited is not a member until they accept, account or not: they appear only in `GET /users/invitations` |
+| `GET /users` ([paginated](#pagination), `sort`: `createdAt` (of the membership: when it was created, by the invitation for an existing account), `name` or `email`, `q`, `status`: `active` or `disabled`) | `users.view` | active and disabled members, with roles and status; `q` searches name, email and username. Someone invited is not a member until they accept, account or not: they appear only in `GET /users/invitations` |
 | `GET /users/:userId` | `users.view` | one member; an invited account is 404, like a non-member (as are the routes below) |
-| `GET /users/invitations` ([paginated](#pagination)) | `users.view` | pending (not accepted, not expired) invitations, to emails with or without an account, in the same shape: `invitationId`, `email`, `roles` (those still in the company), `expiresAt`, `invitedBy` (`{ id, name }`, null once that account is deleted), `createdAt` |
+| `GET /users/invitations` ([paginated](#pagination), `sort`: `createdAt` (sent) or `email`, `q`) | `users.view` | pending (not accepted, not expired) invitations, `q` searching the email, to emails with or without an account, in the same shape: `invitationId`, `email`, `roles` (those still in the company), `expiresAt`, `invitedBy` (`{ id, name }`, null once that account is deleted), `createdAt` |
 | `DELETE /users/invitations/:invitationId` | `users.create` | 204: cancels a pending invitation; its link answers `invalid_invitation` and an `invited` membership of its email is removed (an active or disabled one stays). The caller must be able to assign each of its roles still in the company (403 `permission_escalation`). Unknown, accepted, expired or another company's id: the same 404 |
 | `POST /users/invitations/:invitationId/resend` | `users.create` | a new 72 h link for a pending invitation, expired ones included (resending is how an expired invitation gets a fresh link), with its roles still in the company; the previous link stops working. Same escalation rule as cancelling; unknown, accepted or another company's id: the same 404; 409 `already_member`/`member_disabled` when the email now belongs to a member |
 | `POST /users` `{ email, roleIds }` | `users.create` | invites the email with those roles. Nobody sets a password for someone else |
@@ -125,6 +125,7 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 | `member_disabled` | 409 | inviting (or resending to) a deactivated member: reactivate them instead |
 | `invalid_roles` | 400 | a role id that is not of the company |
 | `pagination_conflict` | 400 | a list request with both `page` and `after` (see [Pagination](#pagination)) |
+| `invalid_cursor` | 400 | a list request whose `after` is not an item of that list: unknown, removed, or of another company (see [Pagination](#pagination)) |
 | `role_name_taken` | 409 | a role with that name (ignoring case) exists in the company |
 | `system_role_readonly` | 403 | editing or deleting the `Admin` role |
 | `permission_escalation` | 403 | granting, changing or removing what the caller does not hold (see Rules) |
@@ -146,13 +147,15 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 
 ### Pagination
 
-`GET /companies`, `GET /users` and `GET /users/invitations` page the same way, ordered by id:
+`GET /companies`, `GET /users` and `GET /users/invitations` page, sort and search the same way, newest first by default:
 
 - `limit`: 1 to 100, default 20.
-- `after`: the `nextCursor` of the previous page. Pages never repeat or skip items, even when some are created or removed meanwhile.
-- `page`: jumps to that page (1-based). Items created or removed meanwhile can shift between pages.
+- `sort`: a field the list offers, ascending (`sort=name`), or descending with a leading `-` (`sort=-name`). Default `-createdAt`, newest first; every list sorts by `createdAt`, and names and emails sort ignoring case. Ties go by id, in the same direction. Any other value is 400.
+- `q`: optional search, trimmed, up to 100 characters: the items whose searched fields contain it, ignoring case (`%` and `_` match themselves). Each list says what it searches.
+- `after`: the `nextCursor` of the previous page, sent with the same `sort`, `q` and filters. Pages never repeat or skip items, even when others are created or removed meanwhile; renaming an item can move it across pages when sorting by `name` or `email`. An `after` that is not an item of the list (unknown, removed, or of another company) is 400 `invalid_cursor`.
+- `page`: jumps to that page (1-based), in the same order. Items created or removed meanwhile can shift between pages.
 
-Send `after` or `page`, not both (400 `pagination_conflict`); with neither, the first page. The response is `{ items, nextCursor, total }`: `nextCursor` is null on the last page, and `total` counts every item of the list, filters applied.
+Send `after` or `page`, not both (400 `pagination_conflict`); with neither, the first page. The response is `{ items, nextCursor, total }`: `nextCursor` is the id of the page's last item (a user id in `GET /users`), null on the last page, and `total` counts every item of the list, `q` and filters applied.
 
 ### Pending
 

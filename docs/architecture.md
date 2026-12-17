@@ -106,15 +106,16 @@ Cover the feature with an e2e test using `createTestApp()`. A company-scoped fea
 
 ## Pagination
 
-Every paginated list uses `src/platform/pagination/`, ordered by its id column, cursor and page number both:
+Every paginated list uses `src/platform/pagination/`: newest first by default, a `sort` among the list's fields, an optional `q` search, cursor and page number both. The cursor (`after`, `nextCursor`) is always the id of the last item, whatever the sort.
 
-- **Query**: `@Query() query: PaginationQueryDto` (`limit`, `after`, `page`). A list with filters extends it: `class ListMembersQueryDto extends PaginationQueryDto` adds `q` and `status`.
-- **Service**: `pageWindow(query)` turns it into a `PageWindow` (`{ limit, after, offset }`) and throws 400 `pagination_conflict` when both `page` and `after` come; it passes the window to the repository with the filters apart.
-- **Repository**: one `page(window, ...)` method runs the page (`where` with `gt(id, after)`, `orderBy(asc(id))`, `.limit(limit + 1)`, `.offset(offset)`) and the `count()` with the same filters but no cursor, in parallel, and returns `toPage(rows, window, total, (row) => row.id)`.
+- **Query**: a DTO in the module's `dto/` extending `PaginationQuery(fields, { q })` (`pagination-query.dto.ts`): `limit`, `after`, `page`, `sort` and `q`. `fields` are the sortable fields (`createdAt` is always one); `sort=name` is ascending, `sort=-name` descending, default `-createdAt`, anything else 400. `q` is trimmed, up to 100 characters, described by the `q` text (what it searches); `{ q: false }` leaves it out for a list with nothing to search. Filters go on the subclass: `class ListMembersQueryDto extends PaginationQuery(MEMBER_SORTS, { q: '...' })` adds `status`. `PaginationQueryDto` is `PaginationQuery([])`: sorted by `createdAt` only.
+- **Service**: `pageWindow<Sort>(query)` turns it into a `PageWindow` (`{ limit, after, offset, sort: { field, direction }, q }`; an empty `q` is undefined) and throws 400 `pagination_conflict` when both `page` and `after` come; it passes the window to the repository with the filters apart, and maps the repository's `InvalidCursorError` with `.catch(mapInvalidCursor)` (400 `invalid_cursor`).
+- **Repository**: one `page(window, ...)` method maps each sort field to a column or expression (`lower(name)` for text), filters `q` with `contains(column, q)` (`utils/search.ts`: `ilike` with `%` and `_` escaped), and runs in parallel: the page (`where` with `keyset(key, id, direction, afterItem(after))`, `orderBy(...orderBy(key, id, direction))`, `.limit(limit + 1)`, `.offset(offset)`; `utils/keyset.ts`), the `count()` with the same filters but no cursor, and `afterItem(after)`, a select of the cursor item's key and id by id (and by `companyId` in a company-scoped list), without the filters, so an item filtered out since the previous page still marks the position. No row from it is `throw new InvalidCursorError()`; then `toPage(rows, window, total, (row) => row.id)`.
+- **Index**: an index on the default order, `(created_at, id)`, with `company_id` first in a company-scoped table (`companies_created_at_id_idx`, `invitations_company_id_created_at_id_idx`).
 - **Response**: `class NotePageResponseDto extends PageResponseDto(NoteResponseDto) {}`, the `{ items, nextCursor, total }` body.
-- **OpenAPI**: `@ApiErrorResponse(400, INVALID_PAGINATION)` (`#/platform/openapi/error-descriptions`), joined to the route's other 400 reasons.
+- **OpenAPI**: `@ApiErrorResponse(400, INVALID_PAGINATION)` (`#/platform/openapi/error-descriptions`), joined to the route's other 400 reasons; the route `description` says the default order and what `q` searches.
 
-`src/modules/company/` (`GET /companies`) is the reference.
+`src/modules/company/` (`GET /companies`) is the reference; `src/modules/member/` (`GET /users`, sorted by a joined table's columns) and `src/modules/invitation/` (company-scoped) apply it too.
 
 ## Files
 

@@ -30,6 +30,7 @@ import {
   NO_COMPANY,
 } from '#/modules/authorization/utils/error-descriptions';
 import { InviteMemberDto } from '#/modules/member/dto/invite-member.dto';
+import { ListInvitationsQueryDto } from '#/modules/member/dto/list-invitations-query.dto';
 import { ListMembersQueryDto } from '#/modules/member/dto/list-members-query.dto';
 import {
   InvitationResponseDto,
@@ -49,7 +50,6 @@ import {
   NO_TOKEN,
   tooManyRequests,
 } from '#/platform/openapi/error-descriptions';
-import { PaginationQueryDto } from '#/platform/pagination/pagination-query.dto';
 
 const HOUR_IN_MS = 60 * 60_000;
 const NOT_FOUND = 'Not a member of the company (someone invited is not one yet)';
@@ -82,7 +82,7 @@ export class MemberController {
   @ApiOperation({
     summary: "The company's members",
     description:
-      'Active and disabled members, ordered by user id; pass `nextCursor` as `after` for the next page, or `page` to jump to a page; `total` counts the members matching the filters. Someone invited is not a member until they accept, whether or not their email has an account: see GET /users/invitations.',
+      'Active and disabled members, the newest memberships first unless `sort` says otherwise (`createdAt` of the membership, `name` or `email`, ignoring case; `-` for descending). Pass `nextCursor` (a user id) as `after`, with the same `sort` and filters, for the next page, or `page` to jump to a page; `total` counts the members matching the filters. Someone invited is not a member until they accept, whether or not their email has an account: see GET /users/invitations.',
   })
   @ApiOkResponse({ type: MemberPageResponseDto })
   @ApiErrorResponse(400, `${INVALID_PAGINATION}, an invalid filter, or ${NO_COMPANY}`)
@@ -100,7 +100,7 @@ export class MemberController {
   @ApiOperation({
     summary: "The company's pending invitations",
     description:
-      'Not accepted and not expired, to emails with or without an account (the same fields either way), ordered by invitation id; pass `nextCursor` as `after` for the next page, or `page` to jump to a page; `total` counts every pending invitation.',
+      'Not accepted and not expired, to emails with or without an account (the same fields either way), the last sent first unless `sort` says otherwise (`createdAt` or `email`; `-` for descending); `q` keeps the emails that contain it, ignoring case. Pass `nextCursor` (an invitation id) as `after`, with the same `sort` and `q`, for the next page, or `page` to jump to a page; `total` counts the pending invitations matching `q`.',
   })
   @ApiOkResponse({ type: PendingInvitationPageResponseDto })
   @ApiErrorResponse(400, `${INVALID_PAGINATION}, or ${NO_COMPANY}`)
@@ -109,7 +109,7 @@ export class MemberController {
   @Get('invitations')
   invitations(
     @CurrentUser() user: AuthUser,
-    @Query() query: PaginationQueryDto,
+    @Query() query: ListInvitationsQueryDto,
   ): Promise<PendingInvitationPageResponseDto> {
     return this.memberService.pendingInvitations(caller(user).companyId, query);
   }
