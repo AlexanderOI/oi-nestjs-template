@@ -83,7 +83,9 @@ export class RefreshCookieInterceptor implements NestInterceptor {
     }
 
     return next.handle().pipe(
-      map((tokens: TokenPair) => this.deliver(tokens, request, response)),
+      map(<T extends TokenPair>(tokens: T) =>
+        this.deliver(tokens, request, response),
+      ),
       catchError((error: unknown) => {
         if (mode === 'rotate' && error instanceof RefreshTokenError) {
           clearRefreshCookie(response, this.cookieOptions);

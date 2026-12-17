@@ -723,6 +723,49 @@ describe('Auth (e2e)', () => {
       await withCookie('/auth/refresh', second.value).expect(200);
     });
 
+    it('sign-in with a refresh cookie and X-Auth-Transport: body still sets the new token in the cookie', async () => {
+      const old = await signInWithCookie();
+
+      const res = await signIn({ email: ana.email, password: ana.password })
+        .set('Cookie', `refresh_token=${encodeURIComponent(old)}`)
+        .set('X-Auth-Transport', 'body')
+        .expect(200);
+
+      expect(res.body).toEqual({
+        accessToken: expect.any(String),
+        expiresIn: 900,
+      });
+      const issued = refreshCookieOf(res)!;
+      expect(issued.attributes).toEqual(REFRESH_COOKIE_ATTRIBUTES);
+      expect(issued.value).not.toBe(old);
+      await withCookie('/auth/refresh', issued.value).expect(200);
+    });
+
+    it('change-password with a refresh cookie and X-Auth-Transport: body still sets the new token in the cookie', async () => {
+      const { signUp: signUpAndIn } = e2eHelpers(() => ({ app, db }));
+      const fay = await signUpAndIn('fay_pw');
+      const old = refreshCookieOf(
+        await signIn({ email: fay.email, password: 'secret-123' }).expect(200),
+      )!.value;
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/change-password')
+        .set('Authorization', `Bearer ${fay.token}`)
+        .set('Cookie', `refresh_token=${encodeURIComponent(old)}`)
+        .set('X-Auth-Transport', 'body')
+        .send({ currentPassword: 'secret-123', newPassword: 'new-secret-456' })
+        .expect(200);
+
+      expect(res.body).toEqual({
+        accessToken: expect.any(String),
+        expiresIn: 900,
+      });
+      const issued = refreshCookieOf(res)!;
+      expect(issued.attributes).toEqual(REFRESH_COOKIE_ATTRIBUTES);
+      expect(issued.value).not.toBe(old);
+      await withCookie('/auth/refresh', issued.value).expect(200);
+    });
+
     it('uses the cookie over a body token: a bad cookie is 401 and the body token stays valid', async () => {
       const { refreshToken } = (
         await signIn({ email: ana.email, password: ana.password })

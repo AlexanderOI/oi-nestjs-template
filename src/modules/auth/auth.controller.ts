@@ -24,6 +24,8 @@ import {
 import type { StoredUpload } from '@nestjs/storage';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from '#/modules/auth/auth.service';
+import { RefreshCookie } from '#/modules/auth/decorators/refresh-cookie.decorator';
+import { UsesRefreshCookie } from '#/modules/auth/decorators/uses-refresh-cookie.decorator';
 import { AuthTokensResponseDto } from '#/modules/auth/dto/auth-tokens-response.dto';
 import { AuthUserResponseDto } from '#/modules/auth/dto/auth-user-response.dto';
 import { ChangeEmailDto } from '#/modules/auth/dto/change-email.dto';
@@ -34,8 +36,6 @@ import { RefreshTokenDto } from '#/modules/auth/dto/refresh-token.dto';
 import { ResetPasswordDto } from '#/modules/auth/dto/reset-password.dto';
 import { SignInDto } from '#/modules/auth/dto/sign-in.dto';
 import { SignUpDto } from '#/modules/auth/dto/sign-up.dto';
-import { RefreshCookie } from '#/modules/auth/decorators/refresh-cookie.decorator';
-import { UsesRefreshCookie } from '#/modules/auth/decorators/uses-refresh-cookie.decorator';
 import { TokenDto } from '#/modules/auth/dto/token.dto';
 import { UpdateProfileDto } from '#/modules/auth/dto/update-profile.dto';
 import { UserResponseDto } from '#/modules/auth/dto/user-response.dto';
@@ -65,7 +65,7 @@ import { UploadFile } from '#/platform/storage/upload-file.decorator';
 
 const HOUR_IN_MS = 60 * 60_000;
 
-const MISSING_REFRESH_TOKEN =
+const MISSING_REFRESH_TOKEN_DESCRIPTION =
   'Neither the `refresh_token` cookie nor `refreshToken` (`code: missing_refresh_token`)';
 
 @ApiTags('auth')
@@ -130,7 +130,7 @@ export class AuthController {
   @ApiErrorResponse(400, VALIDATION_FAILED)
   @ApiErrorResponse(
     401,
-    `Invalid, expired, revoked or already used refresh token (the cookie is cleared), or ${MISSING_REFRESH_TOKEN}`,
+    `Invalid, expired, revoked or already used refresh token (the cookie is cleared), or ${MISSING_REFRESH_TOKEN_DESCRIPTION}`,
   )
   @ApiErrorResponse(403, ORIGIN_NOT_ALLOWED_DESCRIPTION)
   @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
@@ -156,7 +156,7 @@ export class AuthController {
     headers: REFRESH_COOKIE_CLEARED,
   })
   @ApiErrorResponse(400, VALIDATION_FAILED)
-  @ApiErrorResponse(401, MISSING_REFRESH_TOKEN)
+  @ApiErrorResponse(401, MISSING_REFRESH_TOKEN_DESCRIPTION)
   @ApiErrorResponse(403, ORIGIN_NOT_ALLOWED_DESCRIPTION)
   @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @Public()
