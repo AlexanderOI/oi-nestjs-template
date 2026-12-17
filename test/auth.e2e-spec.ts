@@ -1,12 +1,16 @@
 import type { INestApplication } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { UserRepository } from '#/modules/user/user.repository';
+import { users } from '#/schema';
 import { e2eHelpers, type TestApp } from './support/e2e-helpers.js';
-import { createTestApp } from './support/test-app.js';
+import { createTestApp, TEST_API_URL } from './support/test-app.js';
 
 describe('Auth (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
+  let storage: TestApp['storage'];
   let close: () => Promise<void>;
 
   const ana = {
@@ -17,7 +21,7 @@ describe('Auth (e2e)', () => {
   };
 
   beforeAll(async () => {
-    ({ app, db, close } = await createTestApp());
+    ({ app, db, storage, close } = await createTestApp());
   });
 
   afterAll(() => close());
@@ -249,6 +253,265 @@ describe('Auth (e2e)', () => {
         .patch('/auth/me')
         .send({ name: 'Nobody' })
         .expect(401);
+    });
+  });
+
+  // frontend-readiness T3 (S2, S12): the avatar is the storage module's first
+  // consumer. The public disk is an InMemoryDisk (createTestApp).
+  describe('PUT and DELETE /auth/me/avatar', () => {
+    const { signUp } = e2eHelpers(() => ({ app, db }));
+    let seq = 0;
+    const signUpAndIn = () => signUp(`avatar_${++seq}`);
+    // The first bytes of real files: what the type is detected from.
+    const PNG = Buffer.from(
+      '89504e470d0a1a0a0000000d494844520000000100000001',
+      'hex',
+    );
+    const JPEG = Buffer.from('ffd8ffe000104a46494600010100000100010000', 'hex');
+    const AVATAR_KEY = /^avatars\/[0-9a-f-]{36}\.(png|jpg)$/;
+    const publicUrl = (key: string) => `${TEST_API_URL}/public/${key}`;
+
+    const putAvatar = (token?: string) => {
+      const req = request(app.getHttpServer()).put('/auth/me/avatar');
+      return token ? req.set('Authorization', `Bearer ${token}`) : req;
+    };
+    const deleteAvatar = (token?: string) => {
+      const req = request(app.getHttpServer()).delete('/auth/me/avatar');
+      return token ? req.set('Authorization', `Bearer ${token}`) : req;
+    };
+    const profileOf = async (token: string) =>
+      (await me().set('Authorization', `Bearer ${token}`).expect(200)).body;
+    const storedAvatar = async (userId: string) =>
+      (
+        await db
+          .select({ avatar: users.avatar })
+          .from(users)
+          .where(eq(users.id, userId))
+      )[0].avatar;
+    const newKeys = (before: string[]) =>
+      storage.public.keys().filter((key) => !before.includes(key));
+
+    // A user with a PNG avatar already: what a refused upload must keep.
+    const withAvatar = async () => {
+      const user = await signUpAndIn();
+      const before = storage.public.keys();
+      await putAvatar(user.token).attach('avatar', PNG, 'me.png').expect(200);
+      const [key] = newKeys(before);
+      return { ...user, key };
+    };
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('stores a PNG on the public disk and answers the profile with its public URL', async () => {
+      const user = await signUpAndIn();
+      const profile = await profileOf(user.token);
+      expect(profile.avatar).toBe('');
+      const before = storage.public.keys();
+
+      const res = await putAvatar(user.token)
+        .attach('avatar', PNG, 'me.png')
+        .expect(200);
+
+      const [key] = newKeys(before);
+      expect(key).toMatch(AVATAR_KEY);
+      expect(key.endsWith('.png')).toBe(true);
+      expect(res.body).toEqual({ ...profile, avatar: publicUrl(key) });
+      expect(await profileOf(user.token)).toEqual(res.body);
+      expect(await storedAvatar(user.id)).toBe(key);
+      expect(await storage.public.getBuffer(key)).toEqual(PNG);
+      expect(await storage.public.stat(key)).toMatchObject({
+        contentType: 'image/png',
+        cacheControl: 'public, max-age=31536000, immutable',
+      });
+    });
+
+    it('serves the stored avatar at its URL with the local driver, without a token', async () => {
+      const user = await withAvatar();
+
+      const res = await request(app.getHttpServer())
+        .get(`/public/${user.key}`)
+        .expect(200);
+
+      expect(res.headers['content-type']).toBe('image/png');
+      expect(res.headers['cache-control']).toBe(
+        'public, max-age=31536000, immutable',
+      );
+      expect(res.body).toEqual(PNG);
+    });
+
+    it('replaces the avatar, deleting the previous file only after saving the new one', async () => {
+      const user = await withAvatar();
+      const before = storage.public.keys();
+      const remove = storage.public.delete.bind(storage.public);
+      const atDelete: { keys: string[]; stored: string }[] = [];
+      const deleteFile = vi.spyOn(storage.public, 'delete');
+      deleteFile.mockImplementation(async (keys, options) => {
+        atDelete.push({
+          keys: storage.public.keys(),
+          stored: await storedAvatar(user.id),
+        });
+        return remove(keys, options);
+      });
+
+      const res = await putAvatar(user.token)
+        .attach('avatar', JPEG, 'new.jpg')
+        .expect(200);
+
+      const [key] = newKeys(before);
+      expect(key).toMatch(AVATAR_KEY);
+      expect(key.endsWith('.jpg')).toBe(true);
+      expect(res.body.avatar).toBe(publicUrl(key));
+      expect(await storedAvatar(user.id)).toBe(key);
+      expect(storage.public.keys()).not.toContain(user.key);
+      expect(atDelete).toEqual([
+        { keys: expect.arrayContaining([user.key, key]), stored: key },
+      ]);
+      expect(deleteFile).toHaveBeenCalledWith(user.key);
+    });
+
+    it('deletes the new file and keeps the previous avatar when saving fails', async () => {
+      const user = await withAvatar();
+      const before = storage.public.keys();
+      vi.spyOn(app.get(UserRepository), 'replaceAvatar').mockRejectedValueOnce(
+        new Error('database down'),
+      );
+
+      await putAvatar(user.token).attach('avatar', JPEG, 'new.jpg').expect(500);
+
+      expect(storage.public.keys()).toEqual(before);
+      expect(await storedAvatar(user.id)).toBe(user.key);
+    });
+
+    it('stores a PNG renamed to .jpg as a PNG', async () => {
+      const user = await signUpAndIn();
+      const before = storage.public.keys();
+
+      const res = await putAvatar(user.token)
+        .attach('avatar', PNG, {
+          filename: 'me.jpg',
+          contentType: 'image/jpeg',
+        })
+        .expect(200);
+
+      const [key] = newKeys(before);
+      expect(key.endsWith('.png')).toBe(true);
+      expect(res.body.avatar).toBe(publicUrl(key));
+      expect((await storage.public.stat(key)).contentType).toBe('image/png');
+    });
+
+    it('refuses text named .png with 415 unsupported_file_type, storing nothing', async () => {
+      const user = await withAvatar();
+      const before = storage.public.keys();
+
+      const res = await putAvatar(user.token)
+        .attach('avatar', Buffer.from('just some text, not an image'), {
+          filename: 'me.png',
+          contentType: 'image/png',
+        })
+        .expect(415);
+
+      expect(res.body).toEqual({
+        statusCode: 415,
+        error: 'Unsupported Media Type',
+        message:
+          'File type not allowed. Allowed types: image/jpeg, image/png, image/webp',
+        code: 'unsupported_file_type',
+      });
+      expect(storage.public.keys()).toEqual(before);
+      expect(await storedAvatar(user.id)).toBe(user.key);
+    });
+
+    it('refuses a file over 2 MiB with 413 file_too_large, storing nothing', async () => {
+      const user = await withAvatar();
+      const before = storage.public.keys();
+      const tooLarge = Buffer.concat([
+        PNG,
+        Buffer.alloc(2 * 1024 * 1024 - PNG.length + 1),
+      ]);
+
+      const res = await putAvatar(user.token)
+        .attach('avatar', tooLarge, 'big.png')
+        .expect(413);
+
+      expect(res.body).toEqual({
+        statusCode: 413,
+        error: 'Payload Too Large',
+        message: 'File too large',
+        code: 'file_too_large',
+      });
+      expect(storage.public.keys()).toEqual(before);
+      expect(await storedAvatar(user.id)).toBe(user.key);
+    });
+
+    it('accepts a file of exactly 2 MiB', async () => {
+      const user = await signUpAndIn();
+      const exact = Buffer.concat([
+        PNG,
+        Buffer.alloc(2 * 1024 * 1024 - PNG.length),
+      ]);
+
+      await putAvatar(user.token)
+        .attach('avatar', exact, 'big.png')
+        .expect(200);
+    });
+
+    it.each([
+      ['no body', (req: request.Test) => req],
+      [
+        'a form without the file',
+        (req: request.Test) => req.field('note', 'x'),
+      ],
+    ])(
+      'answers 400 file_required with %s, changing nothing',
+      async (_case, send) => {
+        const user = await withAvatar();
+        const before = storage.public.keys();
+
+        const res = await send(putAvatar(user.token)).expect(400);
+
+        expect(res.body).toEqual({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: 'Attach the file as the "avatar" field',
+          code: 'file_required',
+        });
+        expect(storage.public.keys()).toEqual(before);
+        expect(await storedAvatar(user.id)).toBe(user.key);
+      },
+    );
+
+    it('answers 401 without a token, storing nothing', async () => {
+      const before = storage.public.keys();
+
+      await putAvatar().attach('avatar', PNG, 'me.png').expect(401);
+
+      expect(storage.public.keys()).toEqual(before);
+    });
+
+    it('DELETE removes the avatar and its file, and answers the profile with avatar ""', async () => {
+      const user = await withAvatar();
+      const profile = await profileOf(user.token);
+
+      const res = await deleteAvatar(user.token).expect(200);
+
+      expect(res.body).toEqual({ ...profile, avatar: '' });
+      expect(await profileOf(user.token)).toEqual(res.body);
+      expect(await storedAvatar(user.id)).toBe('');
+      expect(storage.public.keys()).not.toContain(user.key);
+    });
+
+    it('DELETE without an avatar answers the profile and deletes nothing', async () => {
+      const user = await signUpAndIn();
+      const before = storage.public.keys();
+
+      const res = await deleteAvatar(user.token).expect(200);
+
+      expect(res.body.avatar).toBe('');
+      expect(storage.public.keys()).toEqual(before);
+    });
+
+    it('DELETE answers 401 without a token', async () => {
+      await deleteAvatar().expect(401);
     });
   });
 

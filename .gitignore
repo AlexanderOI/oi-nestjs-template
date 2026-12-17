@@ -50,6 +50,9 @@ lerna-debug.log*
 .temp
 .tmp
 
+# Uploaded files of the local storage driver (STORAGE_ROOT)
+/storage
+
 # Runtime data
 pids
 *.pid

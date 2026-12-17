@@ -11,7 +11,10 @@ export class UserResponseDto {
 
   username: string;
 
-  @ApiProperty({ description: 'Empty when the user has none' })
+  @ApiProperty({
+    description:
+      'Public URL of the avatar image (`PUT /auth/me/avatar`); empty when the user has none',
+  })
   avatar: string;
 
   @ApiProperty({ description: 'Whether the email has been verified' })

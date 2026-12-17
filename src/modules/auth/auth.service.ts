@@ -9,6 +9,7 @@ import {
 import { createHash, randomBytes } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { InjectDrizzle } from '@nestjs/drizzle';
+import { InjectDisk, StorageDisk } from '@nestjs/storage';
 import {
   EmailVerificationService,
   PasswordHasher,
@@ -27,6 +28,8 @@ import { DrizzleEmailTokenStore } from '#/modules/auth/stores/drizzle-email-toke
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { MailQueue } from '#/platform/mail/mail.queue';
 import { MailTemplates } from '#/platform/mail/mail.templates';
+import { discardOnError } from '#/platform/storage/discard-on-error';
+import { PUBLIC_DISK } from '#/platform/storage/storage.config';
 import { CompanyService } from '#/modules/company/company.service';
 import { InvitationService } from '#/modules/invitation/invitation.service';
 import {
@@ -74,6 +77,7 @@ export class AuthService {
     private readonly configService: ConfigService<EnvironmentVariables, true>,
     private readonly emailTokens: DrizzleEmailTokenStore,
     private readonly mails: MailQueue,
+    @InjectDisk(PUBLIC_DISK) private readonly publicFiles: StorageDisk,
     templates: MailTemplates,
   ) {
     templates.register(CHANGE_EMAIL_TEMPLATE, ChangeEmailMail);
@@ -115,7 +119,7 @@ export class AuthService {
       this.logger.error('Could not queue the verification email', error);
     });
 
-    return user;
+    return this.withAvatarUrl(user);
   }
 
   async signIn({ email, password }: SignInDto) {
@@ -334,7 +338,7 @@ export class AuthService {
       ...(username !== undefined && username !== user.username && { username }),
     };
 
-    if (Object.keys(changes).length === 0) return user;
+    if (Object.keys(changes).length === 0) return this.withAvatarUrl(user);
 
     const updated = await this.userRepository
       .updateProfile(user.id, changes)
@@ -350,7 +354,45 @@ export class AuthService {
         throw error;
       });
 
-    return { ...user, ...updated };
+    return this.withAvatarUrl({ ...user, ...updated });
+  }
+
+  withAvatarUrl<T extends { avatar: string }>(user: T): T {
+    return {
+      ...user,
+      avatar: user.avatar && this.publicFiles.url(user.avatar),
+    };
+  }
+
+  async replaceAvatar(user: AuthUser, key: string): Promise<AuthUser> {
+    const { user: updated, previous } = await discardOnError(
+      this.publicFiles,
+      key,
+      () => this.userRepository.replaceAvatar(user.id, key),
+    );
+
+    await this.deleteAvatarFile(previous);
+
+    return this.withAvatarUrl({ ...user, ...updated });
+  }
+
+  async removeAvatar(user: AuthUser): Promise<AuthUser> {
+    const { user: updated, previous } = await this.userRepository.replaceAvatar(
+      user.id,
+      '',
+    );
+
+    await this.deleteAvatarFile(previous);
+
+    return this.withAvatarUrl({ ...user, ...updated });
+  }
+
+  private async deleteAvatarFile(key: string) {
+    if (!key) return;
+
+    await this.publicFiles.delete(key).catch((error: unknown) => {
+      this.logger.error('Could not delete the previous avatar', error);
+    });
   }
 
   private issue(userId: string, tokenVersion: number) {

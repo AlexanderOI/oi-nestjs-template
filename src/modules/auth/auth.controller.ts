@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Patch,
+  Post,
+  Put,
+  UploadedFile,
+} from '@nestjs/common';
 import { CurrentUser, Public } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
@@ -11,6 +21,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import type { StoredUpload } from '@nestjs/storage';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from '#/modules/auth/auth.service';
 import { AuthUserResponseDto } from '#/modules/auth/dto/auth-user-response.dto';
@@ -25,6 +36,12 @@ import { TokenDto } from '#/modules/auth/dto/token.dto';
 import { TokensResponseDto } from '#/modules/auth/dto/tokens-response.dto';
 import { UpdateProfileDto } from '#/modules/auth/dto/update-profile.dto';
 import { UserResponseDto } from '#/modules/auth/dto/user-response.dto';
+import {
+  AVATAR_FIELD,
+  AVATAR_FOLDER,
+  AVATAR_TYPES,
+  MAX_AVATAR_SIZE,
+} from '#/modules/auth/utils/avatar';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { ApiCompanyHeader } from '#/modules/authorization/company-header';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
@@ -35,6 +52,8 @@ import {
   tooManyRequests,
   VALIDATION_FAILED,
 } from '#/platform/openapi/error-descriptions';
+import { PUBLIC_DISK } from '#/platform/storage/storage.config';
+import { UploadFile } from '#/platform/storage/upload-file.decorator';
 
 const HOUR_IN_MS = 60 * 60_000;
 
@@ -150,7 +169,7 @@ export class AuthController {
   @ApiBearerAuth()
   @Get('me')
   me(@CurrentUser() user: AuthUser): AuthUserResponseDto {
-    return user;
+    return this.authService.withAvatarUrl(user);
   }
 
   @ApiOperation({
@@ -177,6 +196,50 @@ export class AuthController {
     @Body() body: UpdateProfileDto,
   ): Promise<AuthUserResponseDto> {
     return this.authService.updateProfile(user, body);
+  }
+
+  @ApiOperation({
+    summary: 'Upload or replace your avatar',
+    description:
+      'A `multipart/form-data` body with the image as the `avatar` field: JPEG, PNG or WebP (the type is detected from the bytes, not the name), up to 2 MiB. Answers the profile as `GET /auth/me` does, with `avatar` set to the image public URL; the previous image is deleted. Each upload gets a new URL, cached for good.',
+  })
+  @ApiOkResponse({
+    description: 'The signed-in user, with the new avatar URL',
+    type: AuthUserResponseDto,
+  })
+  @ApiErrorResponse(401, NO_TOKEN)
+  @ApiErrorResponse(429, GLOBAL_LIMIT)
+  @ApiBearerAuth()
+  @UploadFile({
+    field: AVATAR_FIELD,
+    disk: PUBLIC_DISK,
+    folder: AVATAR_FOLDER,
+    contentTypes: AVATAR_TYPES,
+    maxSize: MAX_AVATAR_SIZE,
+  })
+  @Put('me/avatar')
+  replaceAvatar(
+    @CurrentUser() user: AuthUser,
+    @UploadedFile() file: StoredUpload,
+  ): Promise<AuthUserResponseDto> {
+    return this.authService.replaceAvatar(user, file.key);
+  }
+
+  @ApiOperation({
+    summary: 'Remove your avatar',
+    description:
+      'Deletes the image and answers the profile as `GET /auth/me` does, with `avatar` empty. Without an avatar it changes nothing.',
+  })
+  @ApiOkResponse({
+    description: 'The signed-in user, without avatar',
+    type: AuthUserResponseDto,
+  })
+  @ApiErrorResponse(401, NO_TOKEN)
+  @ApiErrorResponse(429, GLOBAL_LIMIT)
+  @ApiBearerAuth()
+  @Delete('me/avatar')
+  removeAvatar(@CurrentUser() user: AuthUser): Promise<AuthUserResponseDto> {
+    return this.authService.removeAvatar(user);
   }
 
   @ApiOperation({ summary: 'Verify the email with the token from its link' })

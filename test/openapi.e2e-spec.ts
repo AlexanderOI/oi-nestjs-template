@@ -75,6 +75,11 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     statuses: ['200', '400', '401', '409', '429'],
     bearer: true,
   },
+  'put /auth/me/avatar': {
+    statuses: ['200', '400', '401', '413', '415', '429'],
+    bearer: true,
+  },
+  'delete /auth/me/avatar': { statuses: ['200', '401', '429'], bearer: true },
   'post /auth/verify-email': { statuses: ['204', '400', '429'], bearer: false },
   'post /auth/verify-email/resend': {
     statuses: ['202', '401', '429', '500'],
@@ -194,6 +199,9 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     statuses: ['202', '400', '401', '403', '404', '429'],
     bearer: true,
   },
+  // Served by the app only with STORAGE_DRIVER=local.
+  'get /files': { statuses: ['200', '403', '404', '429'], bearer: false },
+  'get /public/{key}': { statuses: ['200', '404', '429'], bearer: false },
   'get /health': { statuses: ['200', '503'], bearer: false },
   'get /ready': { statuses: ['200', '503'], bearer: false },
 };
@@ -258,7 +266,9 @@ describe('OpenAPI document (e2e)', () => {
                   ? 'permissions'
                   : / \/users/.test(key)
                     ? 'users'
-                    : 'health';
+                    : / \/(files|public)\b/.test(key)
+                      ? 'files'
+                      : 'health';
       expect({ key, tags }).toEqual({ key, tags: [tag] });
       expect(summary, key).toMatch(/\S/);
     }
@@ -279,7 +289,7 @@ describe('OpenAPI document (e2e)', () => {
     ]);
 
     for (const [path, item] of Object.entries(live.paths)) {
-      if (!/^\/(auth|companies|me|invitations|roles|permissions|users)\//.test(`${path}/`)) {
+      if (!/^\/(auth|companies|me|invitations|roles|permissions|users|files|public)\//.test(`${path}/`)) {
         continue;
       }
       for (const op of Object.values(item)) {

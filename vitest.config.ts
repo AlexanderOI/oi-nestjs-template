@@ -22,6 +22,7 @@ const smoke: TestProjectInlineConfiguration = {
       CORS_ORIGINS: 'http://front.test',
       QUEUE_WORKERS: 'true',
       REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
+      STORAGE_SIGNING_KEY: 'test-storage-signing-key-0123456789abcdef',
     },
   },
 };

@@ -17,6 +17,15 @@ export const e2eEnv: Record<string, string> = {
   // No worker connects to Redis; createTestApp's `queues` are fakes.
   QUEUE_WORKERS: 'false',
   REDIS_URL: 'redis://localhost:6379',
+  // Local disks sign their private URLs with it; createTestApp replaces the
+  // disks with InMemoryDisks signed with the same key.
+  STORAGE_SIGNING_KEY: 'test-storage-signing-key-0123456789abcdef',
   // Optional without a default: empty is the same as unset.
   TRUST_PROXY: '',
+  S3_ENDPOINT: '',
+  S3_PUBLIC_BUCKET: '',
+  S3_PRIVATE_BUCKET: '',
+  S3_PUBLIC_URL: '',
+  AWS_ACCESS_KEY_ID: '',
+  AWS_SECRET_ACCESS_KEY: '',
 };

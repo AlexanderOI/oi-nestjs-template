@@ -214,6 +214,27 @@ export class UserRepository {
     }
   }
 
+  async replaceAvatar(
+    id: string,
+    avatar: string,
+  ): Promise<{ user: User; previous: string }> {
+    return this.db.transaction(async (tx) => {
+      const [current] = await tx
+        .select({ avatar: users.avatar })
+        .from(users)
+        .where(eq(users.id, id))
+        .for('update');
+
+      const [user] = await tx
+        .update(users)
+        .set({ avatar })
+        .where(eq(users.id, id))
+        .returning(publicColumns);
+
+      return { user, previous: current.avatar };
+    });
+  }
+
   async bumpTokenVersion(id: string): Promise<number> {
     const [row] = await this.db
       .update(users)

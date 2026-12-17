@@ -9,6 +9,7 @@ How the code is organized and how to add to it. The rules every task must follow
 - [Adding a feature](#adding-a-feature)
 - [Repositories and transactions](#repositories-and-transactions)
 - [Pagination](#pagination)
+- [Files](#files)
 - [Tables and migrations](#tables-and-migrations)
 - [Errors](#errors)
 - [OpenAPI](#openapi)
@@ -35,6 +36,7 @@ src/
     openapi/               Swagger UI at /docs, JSON at /docs-json, ApiErrorResponse, shared error descriptions
     queue/                 BullMQ on Redis: QueueModule, workerProvider(), REDIS_CLIENT; utils/: addJob(), JobHandler, the readiness Redis client
     rate-limit/            global ThrottlerGuard (per user, or per IP for guests)
+    storage/               @nestjs/storage: the public and private disks (storage.config.ts: local or R2), @UploadFile(), discardOnError(), file-types.ts, FilesController (serves the local disks)
     utils/                 helpers shared by platform folders: withTimeout()
   modules/                 business, one folder per feature
     auth/                  sign-up/in, JWT + refresh tokens, email verification, password reset, email change; auth.schema.ts (token tables)
@@ -110,6 +112,20 @@ Every paginated list uses `src/platform/pagination/`, ordered by its id column, 
 - **OpenAPI**: `@ApiErrorResponse(400, INVALID_PAGINATION)` (`#/platform/openapi/error-descriptions`), joined to the route's other 400 reasons.
 
 `src/modules/company/` (`GET /companies`) is the reference.
+
+## Files
+
+`src/platform/storage/` stores any image or document for any module, on `@nestjs/storage`. It holds no business rule: a module decides what to accept and where the key is kept.
+
+- **Disks**: `public` (`PUBLIC_DISK`: avatars, logos; permanent URLs, served by a CDN in production) and `private` (`PRIVATE_DISK`, the default: documents; only signed URLs that expire). `createStorageOptions()` (`storage.config.ts`) builds them as local folders (`STORAGE_DRIVER=local`, development and tests) or as two R2 buckets (`s3`); the rest of the code is the same in both. Inject one with `@InjectDisk(PUBLIC_DISK) private readonly files: StorageDisk`.
+- **Upload**: `@UploadFile({ field, disk, folder, contentTypes, maxSize })` on the route streams the multipart field onto the disk at `<folder>/<uuid>.<ext>` before the handler runs, and documents the multipart body and its errors; `@UploadedFile() file: StoredUpload` then holds `file.key`. The type is detected from the bytes (415 `unsupported_file_type`), a file over `maxSize` is refused without leaving anything (413 `file_too_large`), and a request without the file is 400 `file_required`. Uploads to `public` are cached as immutable: every upload has a new key.
+- **Types and sizes**: `file-types.ts` has presets (`IMAGE_TYPES`, `DOCUMENT_TYPES`, `MAX_IMAGE_SIZE`, `MAX_DOCUMENT_SIZE`, `MiB`); a module defines its own when they differ (`auth/utils/avatar.ts`: JPEG, PNG or WebP up to 2 MiB).
+- **After the upload**: the file is stored before the handler runs, so wrap what the handler does with it in `discardOnError(disk, key, () => ...)`: when it fails (validation, a 404, a transaction) the file is deleted and the error goes on. Delete a replaced file only after the new key is saved.
+- **Keys, not URLs**: store the key in the table. Answer `disk.url(key)` for a public file, or `await disk.signedUrl(key, { expiresIn: '5m', filename })` for a private one, from the route that checked who may see it.
+- **Serving**: with the local driver, `FilesController` serves `GET /public/<key>` and the signed `GET /files?...`; with R2 both answer 404, the CDN and the bucket serve the files.
+- **Tests**: `createTestApp()` replaces both disks with `InMemoryDisk`s, returned as `storage`: `storage.public.keys()` lists what a test stored.
+
+`PUT /auth/me/avatar` (`src/modules/auth/`) is the reference.
 
 ## Tables and migrations
 

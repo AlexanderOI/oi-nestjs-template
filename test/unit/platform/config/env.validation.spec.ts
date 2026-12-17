@@ -113,6 +113,15 @@ describe('validateEnv', () => {
     ).toBe(3);
   });
 
+  it('defaults storage to the local driver under ./storage, with R2 region auto', () => {
+    const env = validateEnv(valid);
+
+    expect(env.STORAGE_DRIVER).toBe('local');
+    expect(env.STORAGE_ROOT).toBe('./storage');
+    expect(env.S3_REGION).toBe('auto');
+    expect(env.STORAGE_SIGNING_KEY).toBeUndefined();
+  });
+
   it('keeps TRUST_PROXY as text', () => {
     expect(validateEnv({ ...valid, TRUST_PROXY: '1' }).TRUST_PROXY).toBe('1');
   });

@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsPositive,
   IsString,
@@ -12,8 +13,11 @@ import {
   Max,
   Min,
   MinLength,
+  ValidateIf,
   validateSync,
 } from 'class-validator';
+
+const withS3 = (env: EnvironmentVariables) => env.STORAGE_DRIVER === 's3';
 
 export class EnvironmentVariables {
   @IsIn(['development', 'production', 'test'])
@@ -119,6 +123,58 @@ export class EnvironmentVariables {
   )
   @IsBoolean()
   SWAGGER_ENABLED: boolean = false;
+
+  // local: two folders under STORAGE_ROOT, served by the app (development and
+  // tests). s3: two buckets of an S3-compatible store (Cloudflare R2 in
+  // production), which need every S3_* and AWS_* variable below.
+  @IsIn(['local', 's3'])
+  STORAGE_DRIVER: 'local' | 's3' = 'local';
+
+  @IsString()
+  @IsNotEmpty()
+  STORAGE_ROOT: string = './storage';
+
+  // Signs the private disk's URLs with the local driver, which needs it.
+  @IsOptional()
+  @IsString()
+  @MinLength(32, {
+    message:
+      "STORAGE_SIGNING_KEY must be at least 32 characters (generate one with: node -e \"console.log(require('crypto').randomBytes(32).toString('base64'))\")",
+  })
+  STORAGE_SIGNING_KEY?: string;
+
+  @ValidateIf(withS3)
+  @IsUrl({ require_tld: false, require_protocol: true })
+  S3_ENDPOINT?: string;
+
+  @ValidateIf(withS3)
+  @IsString()
+  @IsNotEmpty()
+  S3_REGION: string = 'auto';
+
+  @ValidateIf(withS3)
+  @IsString()
+  @IsNotEmpty()
+  S3_PUBLIC_BUCKET?: string;
+
+  @ValidateIf(withS3)
+  @IsString()
+  @IsNotEmpty()
+  S3_PRIVATE_BUCKET?: string;
+
+  @ValidateIf(withS3)
+  @IsUrl({ require_tld: false, require_protocol: true })
+  S3_PUBLIC_URL?: string;
+
+  @ValidateIf(withS3)
+  @IsString()
+  @IsNotEmpty()
+  AWS_ACCESS_KEY_ID?: string;
+
+  @ValidateIf(withS3)
+  @IsString()
+  @IsNotEmpty()
+  AWS_SECRET_ACCESS_KEY?: string;
 }
 
 export function validateEnv(

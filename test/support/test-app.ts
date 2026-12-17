@@ -4,6 +4,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import type { DynamicModule, INestApplication, Type } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
+import { InMemoryDisk, STORAGE_MODULE_OPTIONS } from '@nestjs/storage';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -17,8 +18,13 @@ import { MAIL_QUEUE } from '#/platform/mail/mail.constants';
 import { MailJobs } from '#/platform/mail/mail.jobs';
 import { REDIS_CLIENT } from '#/platform/queue/redis-client';
 import type { JobHandler } from '#/platform/queue/utils/job-handler';
+import { PRIVATE_DISK, PUBLIC_DISK } from '#/platform/storage/storage.config';
+import { e2eEnv } from './e2e-env.js';
 import { FakeQueue } from './fake-queue.js';
 import { FakeRedis } from './fake-redis.js';
+
+// Where the local driver serves files: the API itself, on PORT (default 3000).
+export const TEST_API_URL = 'http://localhost:3000';
 
 export interface TestAppOptions {
   rateLimit?: boolean;
@@ -44,6 +50,9 @@ export interface TestAppOptions {
  *   QUEUE_WORKERS=false.
  * - REDIS_CLIENT (the /ready ping) is a FakeRedis, returned as `redis` so a
  *   test can make it fail.
+ * - Files: the `public` and `private` disks are InMemoryDisks with the local
+ *   driver's URLs, returned as `storage` (`keys()` lists what each holds), so
+ *   no test touches the file system or the network.
  *
  * Call `close()` in afterEach/afterAll to stop the app and free PGlite.
  */
@@ -68,6 +77,15 @@ export async function createTestApp({
 
   const fakeQueues: Record<string, FakeQueue> = {};
   const redis = new FakeRedis();
+  const storage = {
+    public: new InMemoryDisk({ publicUrl: `${TEST_API_URL}/public` }),
+    private: new InMemoryDisk({
+      signedUrls: {
+        baseUrl: `${TEST_API_URL}/files`,
+        keys: [e2eEnv.STORAGE_SIGNING_KEY],
+      },
+    }),
+  };
 
   let builder = Test.createTestingModule({
     imports: [AppModule, ...imports],
@@ -79,6 +97,11 @@ export async function createTestApp({
     .useValue(mailbox)
     .overrideProvider(REDIS_CLIENT)
     .useValue(redis)
+    .overrideProvider(STORAGE_MODULE_OPTIONS)
+    .useValue({
+      default: PRIVATE_DISK,
+      disks: { [PUBLIC_DISK]: storage.public, [PRIVATE_DISK]: storage.private },
+    })
     // The default scrypt cost takes ~0.3 s and 128 MiB per hash.
     .overrideProvider(PasswordHasher)
     .useValue(new PasswordHasher({ logN: 10 }));
@@ -113,6 +136,7 @@ export async function createTestApp({
     mailbox,
     queues: fakeQueues,
     redis,
+    storage,
     close: async () => {
       await app.close();
       await client.close();

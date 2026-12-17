@@ -56,7 +56,7 @@
       "AuthUserResponseDto": {
         "properties": {
           "avatar": {
-            "description": "Empty when the user has none",
+            "description": "Public URL of the avatar image (`PUT /auth/me/avatar`); empty when the user has none",
             "type": "string"
           },
           "companyId": {
@@ -1025,7 +1025,7 @@
       "UserResponseDto": {
         "properties": {
           "avatar": {
-            "description": "Empty when the user has none",
+            "description": "Public URL of the avatar image (`PUT /auth/me/avatar`); empty when the user has none",
             "type": "string"
           },
           "createdAt": {
@@ -1512,6 +1512,149 @@
           }
         ],
         "summary": "Edit your own name and username",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/me/avatar": {
+      "delete": {
+        "description": "Deletes the image and answers the profile as `GET /auth/me` does, with `avatar` empty. Without an avatar it changes nothing.",
+        "operationId": "AuthController_removeAvatar",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthUserResponseDto"
+                }
+              }
+            },
+            "description": "The signed-in user, without avatar"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove your avatar",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "A `multipart/form-data` body with the image as the `avatar` field: JPEG, PNG or WebP (the type is detected from the bytes, not the name), up to 2 MiB. Answers the profile as `GET /auth/me` does, with `avatar` set to the image public URL; the previous image is deleted. Each upload gets a new URL, cached for good.",
+        "operationId": "AuthController_replaceAvatar",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "avatar": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "avatar"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthUserResponseDto"
+                }
+              }
+            },
+            "description": "The signed-in user, with the new avatar URL"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No file in the `avatar` field (`code: file_required`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The file is over 2 MiB (`code: file_too_large`); nothing is stored"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The file is not image/jpeg, image/png, image/webp, as detected from its bytes (`code: unsupported_file_type`); nothing is stored"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload or replace your avatar",
         "tags": [
           "auth"
         ]
@@ -2578,6 +2721,52 @@
         ]
       }
     },
+    "/files": {
+      "get": {
+        "description": "Only with `STORAGE_DRIVER=local`: the URLs `signedUrl()` returns on the private disk point here and expire. With `s3` they point at the bucket and this route answers 404.",
+        "operationId": "FilesController_download",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The file"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid or expired signed URL"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such file, or `STORAGE_DRIVER=s3`"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "summary": "Download a private file through its signed URL",
+        "tags": [
+          "files"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "description": "Checks neither the database nor Redis. 503 `shutting_down` while the app shuts down.",
@@ -2837,6 +3026,52 @@
         "summary": "The permissions a role can hold",
         "tags": [
           "permissions"
+        ]
+      }
+    },
+    "/public/{key}": {
+      "get": {
+        "description": "Only with `STORAGE_DRIVER=local`: the URLs `url()` returns on the public disk point here. With `s3` they point at `S3_PUBLIC_URL` and this route answers 404.",
+        "operationId": "FilesController_serve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "example": "avatars/2f1c0d6e.png",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such file, or `STORAGE_DRIVER=s3`"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "summary": "A public file (avatars, logos)",
+        "tags": [
+          "files"
         ]
       }
     },

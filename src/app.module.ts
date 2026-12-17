@@ -16,6 +16,7 @@ import { AccessControlModule } from '#/modules/authorization/access-control.modu
 import { RateLimitModule } from '#/platform/rate-limit/rate-limit.module';
 import { HealthModule } from '#/platform/health/health.module';
 import { AllExceptionsFilter } from '#/platform/errors/all-exceptions.filter';
+import { FileStorageModule } from '#/platform/storage/storage.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { AllExceptionsFilter } from '#/platform/errors/all-exceptions.filter';
     DatabaseModule.forRoot(relations),
     MailModule,
     QueueModule,
+    FileStorageModule,
     AuthModule,
     CompanyModule,
     InvitationModule,

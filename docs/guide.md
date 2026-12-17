@@ -10,7 +10,7 @@ Details for using, running and deploying this API. Start with the [README](../RE
 - [Database (PostgreSQL + Drizzle)](#database-postgresql--drizzle)
 - [First admin](#first-admin)
 - [Compile and run the project](#compile-and-run-the-project)
-- [Operations](#operations): [configuration](#configuration), [application logs](#application-logs), [health and shutdown](#health-and-shutdown), [workers and Redis](#workers-and-redis)
+- [Operations](#operations): [configuration](#configuration), [application logs](#application-logs), [health and shutdown](#health-and-shutdown), [workers and Redis](#workers-and-redis), [file storage (R2)](#file-storage-r2)
 - [Deploy (Docker on a VPS)](#deploy-docker-on-a-vps): [prerequisites](#prerequisites), [`.env.production`](#envproduction), [deploying](#deploying), [first admin](#first-admin-1), [logs](#logs), [when the release step fails](#when-the-release-step-fails), [shutdown](#shutdown)
 
 ## Companies, roles and members
@@ -67,6 +67,10 @@ Company admins change only what belongs to the company (roles and membership sta
 | Route | Needs | |
 | --- | --- | --- |
 | `PATCH /auth/me` `{ name?, username? }` | signed in, no header | answers the profile as `GET /auth/me` does. Only the fields sent change: `name` 1-100 characters (trimmed), `username` with the sign-up rule (3-30 lowercase letters, digits or `_`, stored lowercased). An empty body or the current values change nothing. Another account's username is 409 `username_taken`; any other field (`email`, ...) is 400. Tokens keep working, and the personal company keeps its name |
+| `PUT /auth/me/avatar` (`multipart/form-data`, the image as the `avatar` field) | signed in, no header | JPEG, PNG or WebP, detected from the bytes (a PNG named `.jpg` is stored as a PNG; anything else is 415 `unsupported_file_type`), up to 2 MiB (413 `file_too_large`); without the file 400 `file_required`. A refused upload stores nothing and keeps the current avatar. Answers the profile as `GET /auth/me` does, `avatar` being the image's public URL; the previous image is deleted once the new one is saved. Every upload gets a new URL, cached for good |
+| `DELETE /auth/me/avatar` | signed in, no header | removes the avatar and deletes its image; answers the profile with `avatar: ""` (also when there was none) |
+
+`avatar` in every profile response (`GET`/`PATCH /auth/me`, sign-up, the routes above) is the image's public URL, or `""` without one: with R2 under `S3_PUBLIC_URL`, with the local driver under `http://localhost:PORT/public/`. The database keeps only the file's key.
 
 ### Changing your own email
 
@@ -129,6 +133,9 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 | `same_email` | 400 | `change-email` to the current email |
 | `invalid_email_change` | 400 | unknown, used, expired or replaced email change link, or one of another account |
 | `email_taken` | 409 | confirming an email change to an address registered since the request |
+| `file_required` | 400 | an upload route called without the file in its multipart field |
+| `file_too_large` | 413 | the uploaded file is over the route's limit; nothing is stored |
+| `unsupported_file_type` | 415 | the uploaded file's bytes are not one of the route's types (the name and declared type are ignored); nothing is stored |
 
 ### Environment
 
@@ -244,6 +251,32 @@ In production (`NODE_ENV=production`) the app writes JSON lines with `log`, `war
 - Every registered queue (and worker) connects to Redis when the app boots and keeps reconnecting while it is down; the app still starts and `/ready` reports it. With Redis down, a worker also makes shutdown slower (its close waits on its connections): leave room for that in the kill grace period.
 - Redis in production must use `maxmemory-policy noeviction`, require authentication (a password in `REDIS_URL`, `rediss://` for TLS) and never be publicly reachable: mail jobs carry verification and reset links with live tokens, kept until the job is removed (24 h after it completes or fails). `docker-compose.yml` binds Redis and PostgreSQL to `127.0.0.1` for the same reason.
 
+### File storage (R2)
+
+Uploaded files live on two disks (`src/platform/storage/`, see [architecture.md](architecture.md#files)): `public` (avatars, logos: permanent public URLs) and `private` (documents: only signed URLs that expire). `STORAGE_DRIVER` picks where:
+
+| Variable | |
+| --- | --- |
+| `STORAGE_DRIVER` | `local` (default; development and tests) or `s3` (Cloudflare R2 in production) |
+| `STORAGE_ROOT` | `local` only: the folder that holds `public/` and `private/`, default `./storage` (git-ignored) |
+| `STORAGE_SIGNING_KEY` | `local` only, required there: at least 32 characters (`openssl rand -base64 32`); signs the private files' URLs |
+| `S3_ENDPOINT` | `s3`: `https://<account id>.r2.cloudflarestorage.com` |
+| `S3_REGION` | `s3`: default `auto` (what R2 expects) |
+| `S3_PUBLIC_BUCKET`, `S3_PRIVATE_BUCKET` | `s3`: the two buckets |
+| `S3_PUBLIC_URL` | `s3`: the public bucket's public domain or CDN, e.g. `https://files.example.com`; `url()` builds the public URLs under it |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | `s3`: the R2 API token's access key id and secret |
+
+With `s3` the app refuses to start unless every `S3_*` and `AWS_*` variable is set; with `local` it needs `STORAGE_SIGNING_KEY`.
+
+With `local` the app serves the files itself at `http://localhost:PORT`: `GET /public/<key>` (public disk) and `GET /files?key=...&signature=...` (private disk, signed URLs). Both routes answer 404 with `s3`: the CDN serves the public bucket and R2 verifies its own signed URLs. Files on a container's disk are lost on every deploy and not shared between instances: never use `local` in production.
+
+Setting up R2:
+
+1. Create two buckets in the Cloudflare dashboard (R2), e.g. `app-public` and `app-private`. Keep them apart: nothing in the private one becomes public by mistake.
+2. Give the public bucket a public domain (Settings → Custom Domains, e.g. `files.example.com`; the `r2.dev` subdomain is for testing only) and set it as `S3_PUBLIC_URL`. Leave the private bucket without public access.
+3. Create an API token (R2 → Manage API tokens) with **Object Read & Write** on those two buckets only; its access key id and secret go in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, the account's S3 endpoint in `S3_ENDPOINT`.
+4. Add a lifecycle rule to both buckets that aborts incomplete multipart uploads after 1 day.
+
 ## Deploy (Docker on a VPS)
 
 `deploy/compose.yml` runs everything on one server, built there from the repository (no registry):
@@ -277,8 +310,11 @@ Create it on the VPS in the repository root (not in `deploy/`). It is git-ignore
 | `SIGNUP_ENABLED`, `MAX_COMPANIES_PER_USER` | optional: `true` (`false` turns public sign-up off) and `10` (companies a user may create, the personal one included) |
 | `SHUTDOWN_DELAY_MS`, `STOP_GRACE_PERIOD` | optional: `0` and `60s` (see below) |
 | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_USERNAME` | optional: the first admin (see [First admin](#first-admin)) |
+| `STORAGE_DRIVER=s3`, `S3_ENDPOINT`, `S3_PUBLIC_BUCKET`, `S3_PRIVATE_BUCKET`, `S3_PUBLIC_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | required: Cloudflare R2 (see [File storage (R2)](#file-storage-r2)). Without `STORAGE_DRIVER=s3` the app uses local disks, which need `STORAGE_SIGNING_KEY` to start and lose the files on every deploy |
 
 The compose file sets `NODE_ENV=production`, `PORT=3000`, `TRUST_PROXY=1` (one proxy: Caddy) and builds `DATABASE_URL` and `REDIS_URL` for the internal hostnames from the two passwords: don't set them in the file.
+
+> **Upgrading a deployment made before file storage existed:** add the storage variables above to `.env.production` **before** deploying. The release step does not load the app, so it passes without them; then the new app exits at startup (`STORAGE_SIGNING_KEY is required with STORAGE_DRIVER=local`, or the validation error for a missing `S3_*` variable) and keeps restarting, after the old one was already replaced.
 
 ### Deploying
 
