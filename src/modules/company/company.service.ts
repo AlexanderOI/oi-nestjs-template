@@ -11,7 +11,10 @@ import { InjectDisk, type StorageDisk } from '@nestjs/storage';
 import type { Database, Transaction } from '#/database';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { companyRequired } from '#/modules/authorization/company-header';
-import { SlugTakenError } from '#/modules/company/company.errors';
+import {
+  MembershipsChangedError,
+  SlugTakenError,
+} from '#/modules/company/company.errors';
 import {
   type Company,
   CompanyRepository,
@@ -206,6 +209,76 @@ export class CompanyService {
 
       await this.companyRepository.removeMembership(companyId, authUser.id, tx);
     });
+  }
+
+  // First step of deleting an account, before its user row is locked: every
+  // company it has a membership in, in id order. Inviting takes the same
+  // direction (the company, then a membership whose foreign key share-locks
+  // the user row), so the two cannot deadlock. Answers the companies locked.
+  async lockAccountCompanies(userId: string, tx: Transaction): Promise<string[]> {
+    const owned = await this.companyRepository.membershipsOf(userId, tx);
+
+    for (const { companyId } of owned) {
+      await this.roleRepository.lockCompany(companyId, tx);
+    }
+
+    return owned.map((membership) => membership.companyId);
+  }
+
+  // After lockAccountCompanies() and the user row lock, which keeps new
+  // memberships out, the memberships are read again: one added in between
+  // counts. One in a company not locked throws MembershipsChangedError, so the
+  // caller starts again. Refused when a company's invitation created the
+  // account (account_bound) or when it is the last active Admin of a company
+  // with other active members (last_admin). A company where it is the only
+  // active member is deactivated, never deleted. Then every membership goes,
+  // with its roles. Each company: membership, then roles, after the company.
+  async releaseAccount(userId: string, lockedCompanyIds: string[], tx: Transaction) {
+    const owned = await this.companyRepository.membershipsOf(userId, tx);
+
+    if (owned.some(({ companyId }) => !lockedCompanyIds.includes(companyId))) {
+      throw new MembershipsChangedError();
+    }
+
+    if (owned.some((membership) => membership.bound)) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'Your account belongs to a company: ask its Admin',
+        code: 'account_bound',
+      });
+    }
+
+    for (const { companyId, status } of owned) {
+      if (status !== 'active') continue;
+
+      await this.companyRepository.lockMembership(companyId, userId, tx);
+      const held = await this.roleRepository.lockForGrant(
+        companyId,
+        await this.roleRepository.memberRoleIds(companyId, userId, tx),
+        tx,
+      );
+
+      if ((await this.companyRepository.otherActiveMembers(companyId, userId, tx)) === 0) {
+        await this.companyRepository.setActive(companyId, false, tx);
+        continue;
+      }
+
+      if (
+        held.some((role) => role.isSystem) &&
+        (await this.roleRepository.otherActiveAdmins(companyId, userId, tx)) === 0
+      ) {
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          message:
+            'You are the last active Admin of a company with other members: appoint another Admin first',
+          code: 'last_admin',
+        });
+      }
+    }
+
+    await this.companyRepository.removeMemberships(userId, tx);
   }
 
   async page(query: ListCompaniesQueryDto) {

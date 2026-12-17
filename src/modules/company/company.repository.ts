@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { isUniqueViolation } from '#/platform/database/errors';
 import {
@@ -234,8 +234,12 @@ export class CompanyRepository {
     });
   }
 
-  async setActive(id: string, active: boolean): Promise<Company | null> {
-    const [company] = await this.db
+  async setActive(
+    id: string,
+    active: boolean,
+    db: Executor = this.db,
+  ): Promise<Company | null> {
+    const [company] = await db
       .update(companies)
       .set({ active })
       .where(eq(companies.id, id))
@@ -314,6 +318,50 @@ export class CompanyRepository {
           eq(memberships.userId, userId),
         ),
       );
+  }
+
+  // Every company the user has a membership in, whatever its status, ordered
+  // by company so concurrent callers lock companies in one order.
+  async membershipsOf(
+    userId: string,
+    tx: Transaction,
+  ): Promise<{ companyId: string; status: MembershipStatus; bound: boolean }[]> {
+    return tx
+      .select({
+        companyId: memberships.companyId,
+        status: memberships.status,
+        bound: memberships.bound,
+      })
+      .from(memberships)
+      .where(eq(memberships.userId, userId))
+      .orderBy(asc(memberships.companyId));
+  }
+
+  // Run after RoleRepository.lockCompany(), which the member routes also take
+  // before changing a status.
+  async otherActiveMembers(
+    companyId: string,
+    userId: string,
+    tx: Transaction,
+  ): Promise<number> {
+    const [row] = await tx
+      .select({ n: count() })
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.companyId, companyId),
+          eq(memberships.status, 'active'),
+          ne(memberships.userId, userId),
+        ),
+      );
+
+    return row.n;
+  }
+
+  // Every membership of the user, in every company; their membership_roles
+  // rows go with them (cascade).
+  async removeMemberships(userId: string, tx: Transaction) {
+    await tx.delete(memberships).where(eq(memberships.userId, userId));
   }
 
   async addMembership(

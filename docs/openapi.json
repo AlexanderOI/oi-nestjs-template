@@ -358,6 +358,18 @@
         ],
         "type": "object"
       },
+      "DeleteAccountDto": {
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
       "ErrorResponse": {
         "properties": {
           "code": {
@@ -673,7 +685,7 @@
                 "$ref": "#/components/schemas/InviterResponseDto"
               }
             ],
-            "description": "Null once that account is deleted",
+            "description": "An account deleted with `DELETE /auth/me` keeps its name here; null only when its row is gone",
             "nullable": true,
             "type": "object"
           },
@@ -1465,6 +1477,93 @@
       }
     },
     "/auth/me": {
+      "delete": {
+        "description": "Needs the current password. The account is kept for the record with its `name`, so whatever it created or sent still names it; its email and username are freed for new sign-ups, its avatar deleted, and every session ends: access and refresh tokens stop working and the `refresh_token` cookie is cleared. Its memberships and roles are deleted, and so are the pending invitations to its email (the ones it sent stay). A company where it is the only active member is deactivated, not deleted. Refused for an account a company invitation created, for the last active Admin of a company with other active members, and for the platform admin.",
+        "operationId": "AuthController_deleteAccount",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Deleted",
+            "headers": {
+              "Set-Cookie": {
+                "description": "`refresh_token` cleared (Max-Age=0)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body, or a field it does not declare: `message` lists the problems"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none), or the password is incorrect (`code: invalid_password`); nothing changed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A company invitation created the account, even if it is in other companies too (`code: account_bound`), or the platform admin (`code: platform_admin`); nothing changed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The last active Admin of a company with other active members: appoint another Admin first (`code: last_admin`); nothing changed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: 5 per minute"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete your own account",
+        "tags": [
+          "auth"
+        ]
+      },
       "get": {
         "description": "With `X-Company-Id`, `roles` and `permissions` are those of that company; without it they are empty and only `platformPermissions` apply.",
         "operationId": "AuthController_me",

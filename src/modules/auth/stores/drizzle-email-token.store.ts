@@ -68,6 +68,10 @@ export class DrizzleEmailTokenStore implements EmailTokenStore {
     return { ...record, purpose, ...(fingerprint ? { fingerprint } : {}) };
   }
 
+  async deleteAllUserEmailTokens(userId: string, db: Executor = this.db) {
+    await db.delete(emailTokens).where(eq(emailTokens.userId, userId));
+  }
+
   async deleteUserEmailTokens(
     userId: string,
     purpose: StoredEmailTokenPurpose,

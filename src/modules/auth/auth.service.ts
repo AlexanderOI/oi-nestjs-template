@@ -30,6 +30,7 @@ import { MailQueue } from '#/platform/mail/mail.queue';
 import { MailTemplates } from '#/platform/mail/mail.templates';
 import { discardOnError } from '#/platform/storage/discard-on-error';
 import { PUBLIC_DISK } from '#/platform/storage/storage.config';
+import { MembershipsChangedError } from '#/modules/company/company.errors';
 import { CompanyService } from '#/modules/company/company.service';
 import { InvitationService } from '#/modules/invitation/invitation.service';
 import {
@@ -42,6 +43,7 @@ export const CHANGE_EMAIL_TEMPLATE = 'change-email';
 export const EMAIL_CHANGED_TEMPLATE = 'email-changed';
 const EMAIL_CHANGE_TTL_MS = 24 * 60 * 60_000;
 const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const DELETE_ATTEMPTS = 3;
 
 const INVALID_CURRENT_PASSWORD = {
   statusCode: 403,
@@ -340,6 +342,37 @@ export class AuthService {
     return this.issue(user.id, changed.tokenVersion);
   }
 
+  // Soft delete in one transaction (softDeleteAccount()): the name stays for
+  // whatever names the account. Sessions end and the avatar file goes only
+  // after the commit.
+  async deleteAccount(authUser: AuthUser, password: string) {
+    const stored = await this.userRepository.findPassword(authUser.id);
+    const valid = await this.passwordHasher.verify(password, stored);
+
+    if (!valid) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'Password is incorrect',
+        code: 'invalid_password',
+      });
+    }
+
+    if (authUser.isPlatformAdmin) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'The platform admin cannot delete their account',
+        code: 'platform_admin',
+      });
+    }
+
+    const { avatar } = await this.softDeleteAccount(authUser);
+
+    await this.tokenService.revokeAll(authUser.id);
+    await this.deleteAvatarFile(avatar);
+  }
+
   async updateProfile(
     user: AuthUser,
     { name, username }: UpdateProfileDto = {},
@@ -396,6 +429,29 @@ export class AuthService {
     await this.deleteAvatarFile(previous);
 
     return this.withAvatarUrl({ ...user, ...updated });
+  }
+
+  // Companies first, then the user row: the direction inviting takes. A
+  // membership added in a company not locked yet restarts the transaction,
+  // which then locks that company too.
+  private async softDeleteAccount(authUser: AuthUser) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.db.transaction(async (tx) => {
+          const locked = await this.companyService.lockAccountCompanies(authUser.id, tx);
+          await this.userRepository.lockForUpdate(authUser.id, tx);
+          await this.companyService.releaseAccount(authUser.id, locked, tx);
+          await this.invitationService.dropPendingTo(authUser.email, tx);
+          await this.emailTokens.deleteAllUserEmailTokens(authUser.id, tx);
+
+          return this.userRepository.softDelete(authUser.id, tx);
+        });
+      } catch (error) {
+        if (!(error instanceof MembershipsChangedError) || attempt === DELETE_ATTEMPTS) {
+          throw error;
+        }
+      }
+    }
   }
 
   private async deleteAvatarFile(key: string) {

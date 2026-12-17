@@ -891,4 +891,58 @@ describe('Company isolation (e2e)', () => {
       await auth(http().get('/auth/me'), leaver, b.company.id).expect(200);
     });
   });
+
+  // frontend-readiness T8: deleting an account removes only its own
+  // memberships and never deactivates a company that keeps active members.
+  describe('DELETE /auth/me', () => {
+    const everyMembership = () =>
+      db
+        .select()
+        .from(memberships)
+        .orderBy(memberships.companyId, memberships.userId);
+
+    it("answers B's header to A's users like an unknown company, changing nothing", async () => {
+      const before = await rows();
+      const was = await everyMembership();
+
+      for (const user of [a.admin, a.member]) {
+        expect(
+          (
+            await auth(http().delete('/auth/me'), user, b.company.id)
+              .send({ password: PASSWORD })
+              .expect(403)
+          ).body,
+        ).toEqual(NOT_A_MEMBER);
+      }
+
+      expect(await rows()).toEqual(before);
+      expect(await everyMembership()).toEqual(was);
+    });
+
+    it("removes only the account's memberships in A and B, keeping both companies and their other members", async () => {
+      const leaver = await signUp('deleted_ab');
+      await invite(a.company.id, leaver.email, a.admin.id, [a.role.id]);
+      await accept({ token: invitationToken(leaver.email) }, leaver).expect(200);
+      await invite(b.company.id, leaver.email, b.admin.id, [b.role.id]);
+      await accept({ token: invitationToken(leaver.email) }, leaver).expect(200);
+      const others = (await everyMembership()).filter((m) => m.userId !== leaver.id);
+      const companyA = await company(a.company.id);
+      const companyB = await company(b.company.id);
+      const before = await rows();
+
+      await auth(http().delete('/auth/me'), leaver).send({ password: PASSWORD }).expect(204);
+
+      expect(await everyMembership()).toEqual(others);
+      expect(await company(a.company.id)).toEqual(companyA);
+      expect(await company(b.company.id)).toEqual(companyB);
+      // Its personal company had no other member: deactivated, still there.
+      expect(await rows()).toEqual({
+        ...before,
+        memberships: before.memberships - 3,
+        membershipRoles: before.membershipRoles - 3,
+      });
+      await auth(http().get('/auth/me'), both, b.company.id).expect(200);
+      await auth(http().get('/auth/me'), a.member, a.company.id).expect(200);
+    });
+  });
 });

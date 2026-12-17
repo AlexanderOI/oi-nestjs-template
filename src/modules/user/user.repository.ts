@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { isUniqueViolation } from '#/platform/database/errors';
 import { users, type NewUser, type User } from '#/modules/user/user.schema';
@@ -109,7 +109,7 @@ export class UserRepository {
         isPlatformAdmin: users.isPlatformAdmin,
       })
       .from(users)
-      .where(eq(users.id, id));
+      .where(and(eq(users.id, id), isNull(users.deletedAt)));
 
     return row ?? null;
   }
@@ -122,7 +122,7 @@ export class UserRepository {
         tokenVersion: users.tokenVersion,
       })
       .from(users)
-      .where(eq(users.email, email));
+      .where(and(eq(users.email, email), isNull(users.deletedAt)));
 
     return row ?? null;
   }
@@ -131,7 +131,7 @@ export class UserRepository {
     const [row] = await this.db
       .select({ password: users.password })
       .from(users)
-      .where(eq(users.id, id));
+      .where(and(eq(users.id, id), isNull(users.deletedAt)));
 
     return row?.password ?? null;
   }
@@ -233,6 +233,33 @@ export class UserRepository {
 
       return { user, previous: current.avatar };
     });
+  }
+
+  // Keeps the row and the name; frees the email and the username (the
+  // replacements are outside what sign-up accepts), leaves a password no
+  // input verifies, and bumps the token version so every access token dies.
+  // Answers the avatar key it removed.
+  async softDelete(id: string, tx: Transaction): Promise<{ avatar: string }> {
+    const [current] = await tx
+      .select({ avatar: users.avatar })
+      .from(users)
+      .where(eq(users.id, id))
+      .for('update');
+
+    await tx
+      .update(users)
+      .set({
+        email: `deleted+${id}@invalid`,
+        username: `deleted-${id}`,
+        password: '',
+        avatar: '',
+        verified: false,
+        tokenVersion: sql`${users.tokenVersion} + 1`,
+        deletedAt: sql`now()`,
+      })
+      .where(eq(users.id, id));
+
+    return { avatar: current.avatar };
   }
 
   async bumpTokenVersion(id: string): Promise<number> {

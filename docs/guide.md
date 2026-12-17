@@ -55,7 +55,7 @@ Members (another company's user id is 404):
 | --- | --- | --- |
 | `GET /users` ([paginated](#pagination), `sort`: `createdAt` (of the membership: when it was created, by the invitation for an existing account), `name` or `email`, `q`, `status`: `active` or `disabled`) | `users.view` | active and disabled members, with roles and status; `q` searches name, email and username. Someone invited is not a member until they accept, account or not: they appear only in `GET /users/invitations` |
 | `GET /users/:userId` | `users.view` | one member; an invited account is 404, like a non-member (as are the routes below). Every member carries `bound`: true when accepting this company's invitation created the account, which then cannot leave the company |
-| `GET /users/invitations` ([paginated](#pagination), `sort`: `createdAt` (sent) or `email`, `q`) | `users.view` | pending (not accepted, not expired) invitations, `q` searching the email, to emails with or without an account, in the same shape: `invitationId`, `email`, `roles` (those still in the company), `expiresAt`, `invitedBy` (`{ id, name }`, null once that account is deleted), `createdAt` |
+| `GET /users/invitations` ([paginated](#pagination), `sort`: `createdAt` (sent) or `email`, `q`) | `users.view` | pending (not accepted, not expired) invitations, `q` searching the email, to emails with or without an account, in the same shape: `invitationId`, `email`, `roles` (those still in the company), `expiresAt`, `invitedBy` (`{ id, name }`; an account deleted with `DELETE /auth/me` keeps its name, null only when its row is gone), `createdAt` |
 | `DELETE /users/invitations/:invitationId` | `users.create` | 204: cancels a pending invitation; its link answers `invalid_invitation` and an `invited` membership of its email is removed (an active or disabled one stays). The caller must be able to assign each of its roles still in the company (403 `permission_escalation`). Unknown, accepted, expired or another company's id: the same 404 |
 | `POST /users/invitations/:invitationId/resend` | `users.create` | a new 72 h link for a pending invitation, expired ones included (resending is how an expired invitation gets a fresh link), with its roles still in the company; the previous link stops working. Same escalation rule as cancelling; unknown, accepted or another company's id: the same 404; 409 `already_member`/`member_disabled` when the email now belongs to a member |
 | `POST /users` `{ email, roleIds }` | `users.create` | invites the email with those roles. Nobody sets a password for someone else |
@@ -73,8 +73,24 @@ Company admins change only what belongs to the company (roles and membership sta
 | `PATCH /auth/me` `{ name?, username? }` | signed in, no header | answers the profile as `GET /auth/me` does. Only the fields sent change: `name` 1-100 characters (trimmed), `username` with the sign-up rule (3-30 lowercase letters, digits or `_`, stored lowercased). An empty body or the current values change nothing. Another account's username is 409 `username_taken`; any other field (`email`, ...) is 400. Tokens keep working, and the personal company keeps its name |
 | `PUT /auth/me/avatar` (`multipart/form-data`, the image as the `avatar` field) | signed in, no header | JPEG, PNG or WebP, detected from the bytes (a PNG named `.jpg` is stored as a PNG; anything else is 415 `unsupported_file_type`), up to 2 MiB (413 `file_too_large`); without the file 400 `file_required`. A refused upload stores nothing and keeps the current avatar. Answers the profile as `GET /auth/me` does, `avatar` being the image's public URL; the previous image is deleted once the new one is saved. Every upload gets a new URL, cached for good |
 | `DELETE /auth/me/avatar` | signed in, no header | removes the avatar and deletes its image; answers the profile with `avatar: ""` (also when there was none) |
+| `DELETE /auth/me` `{ password }` | signed in; 5 per minute | deletes your own account: 204 and the `refresh_token` cookie cleared. See [Deleting your account](#deleting-your-account) |
 
 `avatar` in every profile response (`GET`/`PATCH /auth/me`, sign-up, the routes above) is the image's public URL, or `""` without one: with R2 under `S3_PUBLIC_URL`, with the local driver under `http://localhost:PORT/public/`. The database keeps only the file's key.
+
+### Deleting your account
+
+`DELETE /auth/me` with the current `password` (a wrong one is 401 `invalid_password`; nothing changes) deletes the account in one transaction, or refuses and changes nothing:
+
+- 403 `account_bound` when a company's invitation created the account (`bound: true` in `GET /users`), even if it is in other companies too: its Admin decides.
+- 409 `last_admin` when it is the last active Admin of a company that has other active members: give the `Admin` role to someone else first.
+- 403 `platform_admin` for the platform admin.
+
+What a deletion does:
+
+- The account stays as a record with its `name`, so whatever names it (companies it created, invitations it sent, the audit later) keeps showing it. Its email becomes `deleted+<id>@invalid` and its username `deleted-<id>`, so both are free to sign up again; its password is emptied (no input signs in), its avatar image is deleted and `verified` turns false.
+- Every session ends: the token version is bumped and every refresh token revoked, so access tokens, refresh tokens and sign-in all answer 401 afterwards. Pending email links (verification, reset, email change) are deleted.
+- Its memberships and their roles are deleted in every company, and so are the pending invitations to its email; the invitations it sent stay.
+- A company where it was the only active member (its personal company, for instance) is deactivated, not deleted; one with other active members keeps working.
 
 ### Changing your own email
 
@@ -127,6 +143,9 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 | `slug_taken` | 409 | the company slug is taken, now or before, by another company |
 | `company_mismatch` | 403 | `PATCH /companies/:id`, `/companies/:id/logo` or `POST /companies/:id/leave` with `X-Company-Id` of another company |
 | `company_bound` | 403 | leaving the company whose invitation created the account |
+| `account_bound` | 403 | `DELETE /auth/me` on an account a company's invitation created |
+| `platform_admin` | 403 | `DELETE /auth/me` by the platform admin |
+| `invalid_password` | 401 | `DELETE /auth/me` with a wrong password |
 | `invalid_invitation` | 400 | unknown, used, expired, replaced or cancelled invitation, or of a deactivated company |
 | `password_required` | 400 | accepting for a new email without `password` |
 | `sign_in_required` | 401 | the invited email has an account: sign in as it first |
@@ -141,7 +160,7 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 | `system_role_readonly` | 403 | editing or deleting the `Admin` role |
 | `permission_escalation` | 403 | granting, changing or removing what the caller does not hold (see Rules) |
 | `self_action_forbidden` | 403 | a members route acting on the caller |
-| `last_admin` | 409 | it would leave the company without an active Admin |
+| `last_admin` | 409 | it would leave the company without an active Admin (deleting your account: of a company with other active members) |
 | `invalid_current_password` | 403 | `change-password` or `change-email` with a wrong current password |
 | `same_email` | 400 | `change-email` to the current email |
 | `invalid_email_change` | 400 | unknown, used, expired or replaced email change link, or one of another account |

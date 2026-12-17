@@ -29,7 +29,8 @@ export class PendingInvitationResponseDto {
   @ApiProperty({
     type: InviterResponseDto,
     nullable: true,
-    description: 'Null once that account is deleted',
+    description:
+      'An account deleted with `DELETE /auth/me` keeps its name here; null only when its row is gone',
   })
   invitedBy: InviterResponseDto | null;
 

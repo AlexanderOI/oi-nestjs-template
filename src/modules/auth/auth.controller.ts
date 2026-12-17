@@ -28,6 +28,7 @@ import { AuthTokensResponseDto } from '#/modules/auth/dto/auth-tokens-response.d
 import { AuthUserResponseDto } from '#/modules/auth/dto/auth-user-response.dto';
 import { ChangeEmailDto } from '#/modules/auth/dto/change-email.dto';
 import { ChangePasswordDto } from '#/modules/auth/dto/change-password.dto';
+import { DeleteAccountDto } from '#/modules/auth/dto/delete-account.dto';
 import { ForgotPasswordDto } from '#/modules/auth/dto/forgot-password.dto';
 import { RefreshTokenDto } from '#/modules/auth/dto/refresh-token.dto';
 import { ResetPasswordDto } from '#/modules/auth/dto/reset-password.dto';
@@ -236,6 +237,41 @@ export class AuthController {
     @Body() body: UpdateProfileDto,
   ): Promise<AuthUserResponseDto> {
     return this.authService.updateProfile(user, body);
+  }
+
+  @ApiOperation({
+    summary: 'Delete your own account',
+    description:
+      'Needs the current password. The account is kept for the record with its `name`, so whatever it created or sent still names it; its email and username are freed for new sign-ups, its avatar deleted, and every session ends: access and refresh tokens stop working and the `refresh_token` cookie is cleared. Its memberships and roles are deleted, and so are the pending invitations to its email (the ones it sent stay). A company where it is the only active member is deactivated, not deleted. Refused for an account a company invitation created, for the last active Admin of a company with other active members, and for the platform admin.',
+  })
+  @ApiNoContentResponse({
+    description: 'Deleted',
+    headers: REFRESH_COOKIE_CLEARED,
+  })
+  @ApiErrorResponse(400, VALIDATION_FAILED)
+  @ApiErrorResponse(
+    401,
+    `${NO_TOKEN}, or the password is incorrect (\`code: invalid_password\`); nothing changed`,
+  )
+  @ApiErrorResponse(
+    403,
+    'A company invitation created the account, even if it is in other companies too (`code: account_bound`), or the platform admin (`code: platform_admin`); nothing changed',
+  )
+  @ApiErrorResponse(
+    409,
+    'The last active Admin of a company with other active members: appoint another Admin first (`code: last_admin`); nothing changed',
+  )
+  @ApiErrorResponse(429, tooManyRequests(5, 'minute'))
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @UsesRefreshCookie('clear')
+  @Delete('me')
+  @HttpCode(204)
+  deleteAccount(
+    @CurrentUser() authUser: AuthUser,
+    @Body() body: DeleteAccountDto,
+  ): Promise<void> {
+    return this.authService.deleteAccount(authUser, body.password);
   }
 
   @ApiOperation({

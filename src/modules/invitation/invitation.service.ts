@@ -322,6 +322,11 @@ export class InvitationService {
     return this.companyRepository.removeInvitedMemberships(userId, tx);
   }
 
+  // The account behind the address is being deleted: nobody can accept them.
+  dropPendingTo(email: string, tx: Transaction) {
+    return this.invitationRepository.deletePendingTo(email, tx);
+  }
+
   // Rejects when the email cannot be queued (Redis down past the timeout).
   async send({ token, email, companyName }: CreatedInvitation) {
     const url = `${this.acceptUrl}?token=${encodeURIComponent(token)}`;

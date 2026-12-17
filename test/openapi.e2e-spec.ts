@@ -78,6 +78,10 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     statuses: ['200', '400', '401', '409', '429'],
     bearer: true,
   },
+  'delete /auth/me': {
+    statuses: ['204', '400', '401', '403', '409', '429'],
+    bearer: true,
+  },
   'put /auth/me/avatar': {
     statuses: ['200', '400', '401', '413', '415', '429'],
     bearer: true,

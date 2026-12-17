@@ -161,6 +161,16 @@ export class InvitationRepository {
       .where(and(eq(invitations.companyId, companyId), eq(invitations.id, id)));
   }
 
+  // Across companies, by email alone: the account behind that address is
+  // being deleted. Expired ones go too; accepted ones stay as history.
+  async deletePendingTo(email: string, tx: Transaction) {
+    await tx
+      .delete(invitations)
+      .where(
+        and(eq(invitations.email, email.toLowerCase()), isNull(invitations.acceptedAt)),
+      );
+  }
+
   async pendingRoleIds(
     companyId: string,
     email: string,
