@@ -1,6 +1,8 @@
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
+import { REFRESH_COOKIE } from '#/modules/auth/utils/refresh-cookie';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import {
   isOpenApiEnabled,
@@ -14,8 +16,17 @@ export const API_INFO: OpenApiInfo = {
     'Accounts and authentication (sign-up, sign-in, JWT access and refresh tokens, email verification, password reset) and health checks.',
     '',
     'Every route requires a bearer access token (`Authorization: Bearer <accessToken>`) unless it shows no lock. Errors share one body, `ErrorResponse`; `code`, when present, is stable for clients to branch on.',
+    '',
+    'The refresh token travels in the httpOnly `refresh_token` cookie (Path `/auth`): browsers send requests with `credentials: "include"`. Clients without cookies send `X-Auth-Transport: body` and get `refreshToken` in the body instead.',
   ].join('\n'),
   version: '1.0',
+  cookieAuth: [
+    {
+      name: REFRESH_COOKIE,
+      description:
+        'The refresh token, set by sign-in, refresh, change-password, change-email/confirm and invitations/accept',
+    },
+  ],
 };
 
 // Call it before app.init() / app.listen(). Without TRUST_PROXY, behind a proxy
@@ -35,6 +46,7 @@ export function configureApp(app: NestExpressApplication) {
   }
 
   app.use(helmet());
+  app.use(cookieParser());
 
   const origins = config.get('CORS_ORIGINS', { infer: true });
 

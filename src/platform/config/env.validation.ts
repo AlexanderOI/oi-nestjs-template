@@ -15,9 +15,15 @@ import {
   MinLength,
   ValidateIf,
   validateSync,
+  ValidateBy,
 } from 'class-validator';
 
 const withS3 = (env: EnvironmentVariables) => env.STORAGE_DRIVER === 's3';
+
+const DEFAULT_SAME_SITE = 'lax';
+
+const emptyAsUnset = ({ value }: { value: unknown }) =>
+  value === '' ? undefined : value;
 
 export class EnvironmentVariables {
   @IsIn(['development', 'production', 'test'])
@@ -124,6 +130,46 @@ export class EnvironmentVariables {
   @IsBoolean()
   SWAGGER_ENABLED: boolean = false;
 
+  // The refresh_token cookie. strict also drops it on links from other sites;
+  // none (front and API on different sites) needs Secure, or browsers drop it.
+  @Transform(({ value }: { value: unknown }) =>
+    value === '' ? DEFAULT_SAME_SITE : value,
+  )
+  @IsIn(['lax', 'strict', 'none'])
+  @ValidateBy({
+    name: 'sameSiteNoneNeedsSecure',
+    validator: {
+      validate: (value: unknown, args) =>
+        value !== 'none' ||
+        (args?.object as EnvironmentVariables | undefined)
+          ?.REFRESH_COOKIE_SECURE === true,
+      defaultMessage: () =>
+        'REFRESH_COOKIE_SAME_SITE=none needs REFRESH_COOKIE_SECURE=true (browsers drop a SameSite=None cookie without Secure)',
+    },
+  })
+  REFRESH_COOKIE_SAME_SITE: 'lax' | 'strict' | 'none' = DEFAULT_SAME_SITE;
+
+  // Unset: only the API host gets the cookie. `.example.com` shares it with
+  // app.example.com, so Next.js SSR can forward it.
+  @Transform(emptyAsUnset)
+  @IsOptional()
+  @Matches(/^\.?[a-z0-9-]+(\.[a-z0-9-]+)*$/i, {
+    message:
+      'REFRESH_COOKIE_DOMAIN must be a bare domain like .example.com (no scheme, port or path)',
+  })
+  REFRESH_COOKIE_DOMAIN?: string;
+
+  // Unset: true only with NODE_ENV=production (validateEnv fills it in).
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true'
+      ? true
+      : value === 'false'
+        ? false
+        : emptyAsUnset({ value }),
+  )
+  @IsBoolean()
+  REFRESH_COOKIE_SECURE: boolean;
+
   // local: two folders under STORAGE_ROOT, served by the app (development and
   // tests). s3: two buckets of an S3-compatible store (Cloudflare R2 in
   // production), which need every S3_* and AWS_* variable below.
@@ -181,6 +227,8 @@ export function validateEnv(
   config: Record<string, unknown>,
 ): EnvironmentVariables {
   const env = plainToInstance(EnvironmentVariables, config);
+  env.REFRESH_COOKIE_SECURE ??= env.NODE_ENV === 'production';
+
   const errors = validateSync(env, { skipMissingProperties: false });
 
   if (errors.length > 0) {

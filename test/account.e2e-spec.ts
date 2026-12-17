@@ -22,8 +22,12 @@ describe('Account (e2e)', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  // These clients keep the refresh token themselves (no cookie).
   const post = (path: string, body: object = {}, token?: string) => {
-    const req = request(app.getHttpServer()).post(path).send(body);
+    const req = request(app.getHttpServer())
+      .post(path)
+      .set('X-Auth-Transport', 'body')
+      .send(body);
     return token ? req.set('Authorization', `Bearer ${token}`) : req;
   };
   const me = (token: string) =>

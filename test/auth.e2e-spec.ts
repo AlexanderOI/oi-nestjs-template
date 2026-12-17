@@ -1,16 +1,22 @@
 import type { INestApplication } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { UserRepository } from '#/modules/user/user.repository';
-import { users } from '#/schema';
+import { refreshTokens, users } from '#/schema';
 import { e2eHelpers, type TestApp } from './support/e2e-helpers.js';
+import {
+  CLEARED_COOKIE,
+  REFRESH_COOKIE_ATTRIBUTES,
+  refreshCookieOf,
+} from './support/refresh-cookie.js';
 import { createTestApp, TEST_API_URL } from './support/test-app.js';
 
 describe('Auth (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
   let storage: TestApp['storage'];
+  let mailbox: TestApp['mailbox'];
   let close: () => Promise<void>;
 
   const ana = {
@@ -21,7 +27,7 @@ describe('Auth (e2e)', () => {
   };
 
   beforeAll(async () => {
-    ({ app, db, storage, close } = await createTestApp());
+    ({ app, db, storage, mailbox, close } = await createTestApp());
   });
 
   afterAll(() => close());
@@ -31,6 +37,9 @@ describe('Auth (e2e)', () => {
   const signIn = (body: object) =>
     request(app.getHttpServer()).post('/auth/sign-in').send(body);
   const me = () => request(app.getHttpServer()).get('/auth/me');
+
+  const refreshTokenRows = async () =>
+    (await db.select({ n: count() }).from(refreshTokens))[0].n;
 
   describe('POST /auth/sign-up', () => {
     it('creates the user without returning the password', async () => {
@@ -94,7 +103,8 @@ describe('Auth (e2e)', () => {
   });
 
   describe('POST /auth/sign-in', () => {
-    it('returns an access token and a refresh token, with 200', async () => {
+    // frontend-readiness T4 (S3, S11): the refresh token lives in a cookie.
+    it('returns the access token with 200 and the refresh token only in its cookie', async () => {
       const res = await signIn({
         email: ' ANA@example.com ',
         password: ana.password,
@@ -102,9 +112,38 @@ describe('Auth (e2e)', () => {
 
       expect(res.body).toEqual({
         accessToken: expect.any(String),
-        expiresIn: expect.any(Number),
+        expiresIn: 900,
+      });
+      expect(refreshCookieOf(res)).toEqual({
+        value: expect.stringMatching(/.{20,}/),
+        attributes: REFRESH_COOKIE_ATTRIBUTES,
+      });
+      await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Cookie', `refresh_token=${refreshCookieOf(res)!.value}`)
+        .expect(200);
+    });
+
+    it('with X-Auth-Transport: body returns the refresh token in the body and sets no cookie', async () => {
+      const res = await signIn({ email: ana.email, password: ana.password })
+        .set('X-Auth-Transport', 'body')
+        .expect(200);
+
+      expect(res.body).toEqual({
+        accessToken: expect.any(String),
+        expiresIn: 900,
         refreshToken: expect.any(String),
       });
+      expect(res.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('sets no cookie when the password is wrong', async () => {
+      const res = await signIn({
+        email: ana.email,
+        password: 'wrong-password',
+      }).expect(401);
+
+      expect(res.headers['set-cookie']).toBeUndefined();
     });
 
     it('answers a wrong password and an unknown email identically', async () => {
@@ -515,16 +554,344 @@ describe('Auth (e2e)', () => {
     });
   });
 
-  describe('POST /auth/refresh and /auth/sign-out', () => {
+  // frontend-readiness T4 (S3, S11): browsers keep the refresh token in the
+  // refresh_token cookie; Next.js SSR forwards it with no Origin.
+  describe('the refresh_token cookie', () => {
+    const signInWithCookie = async () => {
+      const res = await signIn({
+        email: ana.email,
+        password: ana.password,
+      }).expect(200);
+      return refreshCookieOf(res)!.value;
+    };
+    const withCookie = (path: string, cookie: string, origin?: string) => {
+      const req = request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', `refresh_token=${encodeURIComponent(cookie)}`);
+      return origin ? req.set('Origin', origin) : req;
+    };
+    const MISSING = {
+      statusCode: 401,
+      error: 'Unauthorized',
+      message:
+        'No refresh token: send the refresh_token cookie or refreshToken',
+      code: 'missing_refresh_token',
+    };
+    const ORIGIN_NOT_ALLOWED = {
+      statusCode: 403,
+      error: 'Forbidden',
+      message: 'Origin not allowed to use the refresh_token cookie',
+      code: 'origin_not_allowed',
+    };
+
+    it('refreshes with the cookie alone: a new access token and a rotated cookie', async () => {
+      const first = await signInWithCookie();
+
+      const res = await withCookie('/auth/refresh', first).expect(200);
+
+      expect(res.body).toEqual({
+        accessToken: expect.any(String),
+        expiresIn: 900,
+      });
+      const second = refreshCookieOf(res)!;
+      expect(second.attributes).toEqual(REFRESH_COOKIE_ATTRIBUTES);
+      expect(second.value).not.toBe(first);
+      await me()
+        .set('Authorization', `Bearer ${res.body.accessToken}`)
+        .expect(200);
+      await withCookie('/auth/refresh', second.value).expect(200);
+    });
+
+    it('accepts the cookie from an Origin in CORS_ORIGINS', async () => {
+      const cookie = await signInWithCookie();
+
+      const res = await withCookie(
+        '/auth/refresh',
+        cookie,
+        'http://admin.test',
+      ).expect(200);
+
+      expect(refreshCookieOf(res)!.attributes).toEqual(
+        REFRESH_COOKIE_ATTRIBUTES,
+      );
+    });
+
+    it('clears the cookie when a used one comes back, and revokes the sign-in', async () => {
+      const first = await signInWithCookie();
+      const second = refreshCookieOf(
+        await withCookie('/auth/refresh', first).expect(200),
+      )!.value;
+
+      const reused = await withCookie('/auth/refresh', first).expect(401);
+
+      expect(reused.body).toEqual({
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'Refresh token reused',
+      });
+      expect(refreshCookieOf(reused)).toEqual(CLEARED_COOKIE);
+      const newer = await withCookie('/auth/refresh', second).expect(401);
+      expect(refreshCookieOf(newer)).toEqual(CLEARED_COOKIE);
+    });
+
+    it('clears an unknown cookie with 401', async () => {
+      const res = await withCookie(
+        '/auth/refresh',
+        'not-a-refresh-token',
+      ).expect(401);
+
+      expect(res.body).toEqual({
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'Refresh token invalid',
+      });
+      expect(refreshCookieOf(res)).toEqual(CLEARED_COOKIE);
+    });
+
+    it.each(['/auth/refresh', '/auth/sign-out'])(
+      '%s refuses the cookie from an Origin outside CORS_ORIGINS, spending nothing',
+      async (path) => {
+        const cookie = await signInWithCookie();
+        const before = await refreshTokenRows();
+
+        const res = await withCookie(path, cookie, 'http://evil.test').expect(
+          403,
+        );
+
+        expect(res.body).toEqual(ORIGIN_NOT_ALLOWED);
+        expect(res.headers['set-cookie']).toBeUndefined();
+        expect(await refreshTokenRows()).toBe(before);
+        await withCookie('/auth/refresh', cookie).expect(200);
+      },
+    );
+
+    it.each(['/auth/refresh', '/auth/sign-out'])(
+      '%s without the cookie or refreshToken answers 401 missing_refresh_token',
+      async (path) => {
+        const before = await refreshTokenRows();
+
+        const res = await request(app.getHttpServer()).post(path).expect(401);
+
+        expect(res.body).toEqual(MISSING);
+        expect(res.headers['set-cookie']).toBeUndefined();
+        expect(await refreshTokenRows()).toBe(before);
+      },
+    );
+
+    // CORS_ORIGINS is http://front.test,http://admin.test: only an exact match
+    // passes, not another case, port, path, scheme or subdomain, nor `null`
+    // (sandboxed frames, file://).
+    it.each(
+      ['/auth/refresh', '/auth/sign-out'].flatMap((path) =>
+        [
+          'null',
+          'HTTP://ADMIN.TEST',
+          'http://admin.test:80',
+          'http://admin.test/',
+          'https://admin.test',
+          'http://evil.admin.test',
+        ].map((origin) => [path, origin]),
+      ),
+    )('%s refuses the cookie from Origin %s', async (path, origin) => {
+      const cookie = await signInWithCookie();
+      const before = await refreshTokenRows();
+
+      const res = await withCookie(path, cookie, origin).expect(403);
+
+      expect(res.body).toEqual(ORIGIN_NOT_ALLOWED);
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await refreshTokenRows()).toBe(before);
+      await withCookie('/auth/refresh', cookie).expect(200);
+    });
+
+    // The token came from the httpOnly cookie: X-Auth-Transport: body must not
+    // hand its successor to page scripts.
+    it('keeps a cookie-borne token in the cookie even with X-Auth-Transport: body', async () => {
+      const first = await signInWithCookie();
+
+      const res = await withCookie('/auth/refresh', first, 'http://front.test')
+        .set('X-Auth-Transport', 'body')
+        .expect(200);
+
+      expect(res.body).toEqual({
+        accessToken: expect.any(String),
+        expiresIn: 900,
+      });
+      const second = refreshCookieOf(res)!;
+      expect(second.attributes).toEqual(REFRESH_COOKIE_ATTRIBUTES);
+      expect(second.value).not.toBe(first);
+      await withCookie('/auth/refresh', second.value).expect(200);
+    });
+
+    it('uses the cookie over a body token: a bad cookie is 401 and the body token stays valid', async () => {
+      const { refreshToken } = (
+        await signIn({ email: ana.email, password: ana.password })
+          .set('X-Auth-Transport', 'body')
+          .expect(200)
+      ).body as { refreshToken: string };
+
+      const res = await withCookie('/auth/refresh', 'not-a-refresh-token')
+        .send({ refreshToken })
+        .expect(401);
+
+      expect(res.body).toEqual({
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'Refresh token invalid',
+      });
+      expect(refreshCookieOf(res)).toEqual(CLEARED_COOKIE);
+      await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('X-Auth-Transport', 'body')
+        .send({ refreshToken })
+        .expect(200);
+    });
+
+    it('signs out with the cookie: 204, the cookie cleared and the token dead', async () => {
+      const cookie = await signInWithCookie();
+
+      const res = await withCookie('/auth/sign-out', cookie).expect(204);
+
+      expect(refreshCookieOf(res)).toEqual(CLEARED_COOKIE);
+      await withCookie('/auth/refresh', cookie).expect(401);
+    });
+
+    it('sign-out-all clears the cookie and kills it', async () => {
+      const cookie = await signInWithCookie();
+      const { accessToken } = (
+        await signIn({ email: ana.email, password: ana.password }).expect(200)
+      ).body;
+
+      const res = await withCookie('/auth/sign-out-all', cookie)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(204);
+
+      expect(refreshCookieOf(res)).toEqual(CLEARED_COOKIE);
+      await withCookie('/auth/refresh', cookie).expect(401);
+    });
+
+    it('change-password answers the access token and sets the cookie, or the body with X-Auth-Transport: body', async () => {
+      const { signUp: signUpAndIn } = e2eHelpers(() => ({ app, db }));
+      const dan = await signUpAndIn('dan_pw');
+      const changePassword = (token: string, from: string, to: string) =>
+        request(app.getHttpServer())
+          .post('/auth/change-password')
+          .set('Authorization', `Bearer ${token}`)
+          .send({ currentPassword: from, newPassword: to });
+
+      const res = await changePassword(
+        dan.token,
+        'secret-123',
+        'new-secret-456',
+      ).expect(200);
+
+      expect(res.body).toEqual({
+        accessToken: expect.any(String),
+        expiresIn: 900,
+      });
+      const cookie = refreshCookieOf(res)!;
+      expect(cookie.attributes).toEqual(REFRESH_COOKIE_ATTRIBUTES);
+      await withCookie('/auth/refresh', cookie.value).expect(200);
+
+      const body = await changePassword(
+        res.body.accessToken,
+        'new-secret-456',
+        'other-secret-789',
+      )
+        .set('X-Auth-Transport', 'body')
+        .expect(200);
+      expect(Object.keys(body.body).sort()).toEqual([
+        'accessToken',
+        'expiresIn',
+        'refreshToken',
+      ]);
+      expect(body.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('change-email/confirm answers the access token and sets the cookie', async () => {
+      const { signUp: signUpAndIn } = e2eHelpers(() => ({ app, db }));
+      const eva = await signUpAndIn('eva_mail');
+      const asEva = (path: string, body: object) =>
+        request(app.getHttpServer())
+          .post(path)
+          .set('Authorization', `Bearer ${eva.token}`)
+          .send(body);
+      await asEva('/auth/change-email', {
+        newEmail: 'eva.new@example.com',
+        currentPassword: 'secret-123',
+      }).expect(202);
+      const token = mailbox
+        .assertSent({ to: 'eva.new@example.com' })
+        .link('/change-email')
+        .searchParams.get('token')!;
+
+      const res = await asEva('/auth/change-email/confirm', { token }).expect(
+        200,
+      );
+
+      expect(res.body).toEqual({
+        accessToken: expect.any(String),
+        expiresIn: 900,
+      });
+      const cookie = refreshCookieOf(res)!;
+      expect(cookie.attributes).toEqual(REFRESH_COOKIE_ATTRIBUTES);
+      await withCookie('/auth/refresh', cookie.value).expect(200);
+    });
+  });
+
+  // Clients without cookies (mobile, CLI) send X-Auth-Transport: body.
+  describe('POST /auth/refresh and /auth/sign-out with the token in the body', () => {
     const refresh = (refreshToken: string) =>
-      request(app.getHttpServer()).post('/auth/refresh').send({ refreshToken });
+      request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('X-Auth-Transport', 'body')
+        .send({ refreshToken });
     const signOut = (refreshToken: string) =>
       request(app.getHttpServer())
         .post('/auth/sign-out')
         .send({ refreshToken });
     const signInAna = async () =>
-      (await signIn({ email: ana.email, password: ana.password }).expect(200))
-        .body as { accessToken: string; refreshToken: string };
+      (
+        await signIn({ email: ana.email, password: ana.password })
+          .set('X-Auth-Transport', 'body')
+          .expect(200)
+      ).body as { accessToken: string; refreshToken: string };
+
+    it('returns the new pair in the body and sets no cookie', async () => {
+      const first = await signInAna();
+
+      const res = await refresh(first.refreshToken).expect(200);
+
+      expect(Object.keys(res.body).sort()).toEqual([
+        'accessToken',
+        'expiresIn',
+        'refreshToken',
+      ]);
+      expect(res.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('needs no allowed Origin: the cookie is what a browser sends by itself', async () => {
+      const { refreshToken } = await signInAna();
+
+      await refresh(refreshToken).set('Origin', 'http://evil.test').expect(200);
+    });
+
+    it('without X-Auth-Transport moves the new refresh token to the cookie', async () => {
+      const { refreshToken } = await signInAna();
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .send({ refreshToken })
+        .expect(200);
+
+      expect(res.body).toEqual({
+        accessToken: expect.any(String),
+        expiresIn: 900,
+      });
+      expect(refreshCookieOf(res)!.attributes).toEqual(
+        REFRESH_COOKIE_ATTRIBUTES,
+      );
+    });
 
     it('exchanges a refresh token for a new pair that works', async () => {
       const first = await signInAna();

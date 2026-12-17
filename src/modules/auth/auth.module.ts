@@ -13,6 +13,7 @@ import { ResetPasswordMail } from '#/modules/auth/mails/reset-password.mail';
 import { VerifyEmailMail } from '#/modules/auth/mails/verify-email.mail';
 import { NoSessionStore } from '#/modules/auth/stores/no-session.store';
 import { UserPasswordResetHandler } from '#/modules/auth/handlers/password-reset.handler';
+import { REFRESH_TOKEN_TTL_DAYS } from '#/modules/auth/utils/refresh-cookie';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { MailModule } from '#/platform/mail/mail.module';
 import { CompanyModule } from '#/modules/company/company.module';
@@ -32,7 +33,10 @@ import { UserModule } from '#/modules/user/user.module';
             key: config.get('JWT_SECRET', { infer: true }),
             ttl: '15m',
           },
-          refreshToken: { ttl: '30d', absoluteTtl: '90d' },
+          refreshToken: {
+            ttl: `${REFRESH_TOKEN_TTL_DAYS}d`,
+            absoluteTtl: '90d',
+          },
           emailVerification: { url: `${appUrl}/verify-email` },
           passwordReset: { url: `${appUrl}/reset-password` },
         };

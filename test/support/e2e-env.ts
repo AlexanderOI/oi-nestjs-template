@@ -20,7 +20,11 @@ export const e2eEnv: Record<string, string> = {
   // Local disks sign their private URLs with it; createTestApp replaces the
   // disks with InMemoryDisks signed with the same key.
   STORAGE_SIGNING_KEY: 'test-storage-signing-key-0123456789abcdef',
+  // The refresh_token cookie as in production: Secure, SameSite lax (the
+  // default), no Domain.
+  REFRESH_COOKIE_SECURE: 'true',
   // Optional without a default: empty is the same as unset.
+  REFRESH_COOKIE_DOMAIN: '',
   TRUST_PROXY: '',
   S3_ENDPOINT: '',
   S3_PUBLIC_BUCKET: '',

@@ -10,6 +10,7 @@ export interface OpenApiInfo {
   title: string;
   description: string;
   version: string;
+  cookieAuth?: { name: string; description: string }[];
 }
 
 export function isOpenApiEnabled({
@@ -26,12 +27,21 @@ export function createOpenApiDocument(
   app: INestApplication,
   info: OpenApiInfo,
 ): OpenAPIObject {
-  const config = new DocumentBuilder()
+  const builder = new DocumentBuilder()
     .setTitle(info.title)
     .setDescription(info.description)
     .setVersion(info.version)
-    .addBearerAuth()
-    .build();
+    .addBearerAuth();
+
+  for (const { name, description } of info.cookieAuth ?? []) {
+    builder.addCookieAuth(
+      name,
+      { type: 'apiKey', in: 'cookie', name, description },
+      name,
+    );
+  }
+
+  const config = builder.build();
 
   const document = SwaggerModule.createDocument(app, config);
   document.paths['/docs-json'] = {

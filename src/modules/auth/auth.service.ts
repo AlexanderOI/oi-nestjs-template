@@ -57,6 +57,13 @@ const INVALID_EMAIL_CHANGE = {
   code: 'invalid_email_change',
 };
 
+const MISSING_REFRESH_TOKEN = {
+  statusCode: 401,
+  error: 'Unauthorized',
+  message: 'No refresh token: send the refresh_token cookie or refreshToken',
+  code: 'missing_refresh_token',
+};
+
 const hashToken = (token: string) =>
   createHash('sha256').update(token).digest('base64url');
 
@@ -145,11 +152,15 @@ export class AuthService {
     return this.issue(found.user.id, found.tokenVersion);
   }
 
-  refresh(refreshToken: string) {
+  refresh(refreshToken: string | undefined) {
+    if (!refreshToken) throw new UnauthorizedException(MISSING_REFRESH_TOKEN);
+
     return this.tokenService.refresh(refreshToken);
   }
 
-  async signOut(refreshToken: string) {
+  async signOut(refreshToken: string | undefined) {
+    if (!refreshToken) throw new UnauthorizedException(MISSING_REFRESH_TOKEN);
+
     await this.tokenService.revoke(refreshToken);
   }
 

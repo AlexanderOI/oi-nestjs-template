@@ -122,6 +122,94 @@ describe('validateEnv', () => {
     expect(env.STORAGE_SIGNING_KEY).toBeUndefined();
   });
 
+  it('defaults the refresh cookie to SameSite lax, no domain, Secure only in production', () => {
+    const env = validateEnv(valid);
+
+    expect(env.REFRESH_COOKIE_SAME_SITE).toBe('lax');
+    expect(env.REFRESH_COOKIE_DOMAIN).toBeUndefined();
+    expect(env.REFRESH_COOKIE_SECURE).toBe(false);
+    expect(
+      validateEnv({ ...valid, NODE_ENV: 'production' }).REFRESH_COOKIE_SECURE,
+    ).toBe(true);
+    expect(
+      validateEnv({ ...valid, NODE_ENV: 'test' }).REFRESH_COOKIE_SECURE,
+    ).toBe(false);
+  });
+
+  it('reads the refresh cookie settings', () => {
+    const env = validateEnv({
+      ...valid,
+      NODE_ENV: 'production',
+      REFRESH_COOKIE_SAME_SITE: 'none',
+      REFRESH_COOKIE_DOMAIN: '.example.com',
+      REFRESH_COOKIE_SECURE: 'true',
+    });
+
+    expect(env).toMatchObject({
+      REFRESH_COOKIE_SAME_SITE: 'none',
+      REFRESH_COOKIE_DOMAIN: '.example.com',
+      REFRESH_COOKIE_SECURE: true,
+    });
+    expect(
+      validateEnv({
+        ...valid,
+        NODE_ENV: 'production',
+        REFRESH_COOKIE_SECURE: 'false',
+      }).REFRESH_COOKIE_SECURE,
+    ).toBe(false);
+    expect(
+      validateEnv({ ...valid, REFRESH_COOKIE_SAME_SITE: 'strict' })
+        .REFRESH_COOKIE_SAME_SITE,
+    ).toBe('strict');
+  });
+
+  it('treats an empty REFRESH_COOKIE_SAME_SITE, REFRESH_COOKIE_DOMAIN or REFRESH_COOKIE_SECURE as unset', () => {
+    const env = validateEnv({
+      ...valid,
+      NODE_ENV: 'production',
+      REFRESH_COOKIE_SAME_SITE: '',
+      REFRESH_COOKIE_DOMAIN: '',
+      REFRESH_COOKIE_SECURE: '',
+    });
+
+    expect(env.REFRESH_COOKIE_SAME_SITE).toBe('lax');
+    expect(env.REFRESH_COOKIE_DOMAIN).toBeUndefined();
+    expect(env.REFRESH_COOKIE_SECURE).toBe(true);
+  });
+
+  it('accepts REFRESH_COOKIE_SAME_SITE=none in production without REFRESH_COOKIE_SECURE (Secure by default)', () => {
+    const env = validateEnv({
+      ...valid,
+      NODE_ENV: 'production',
+      REFRESH_COOKIE_SAME_SITE: 'none',
+    });
+
+    expect(env.REFRESH_COOKIE_SAME_SITE).toBe('none');
+    expect(env.REFRESH_COOKIE_SECURE).toBe(true);
+  });
+
+  it.each([
+    ['REFRESH_COOKIE_SECURE=false', { REFRESH_COOKIE_SECURE: 'false' }],
+    ['the development default', {}],
+    [
+      'NODE_ENV=production and REFRESH_COOKIE_SECURE=false',
+      { NODE_ENV: 'production', REFRESH_COOKIE_SECURE: 'false' },
+    ],
+  ])(
+    'rejects REFRESH_COOKIE_SAME_SITE=none with %s (browsers drop it without Secure)',
+    (_case, override) => {
+      expect(() =>
+        validateEnv({
+          ...valid,
+          REFRESH_COOKIE_SAME_SITE: 'none',
+          ...override,
+        }),
+      ).toThrow(
+        'REFRESH_COOKIE_SAME_SITE=none needs REFRESH_COOKIE_SECURE=true',
+      );
+    },
+  );
+
   it('keeps TRUST_PROXY as text', () => {
     expect(validateEnv({ ...valid, TRUST_PROXY: '1' }).TRUST_PROXY).toBe('1');
   });
@@ -177,6 +265,26 @@ describe('validateEnv', () => {
       'a MAX_COMPANIES_PER_USER that is not a number',
       { MAX_COMPANIES_PER_USER: 'many' },
       /MAX_COMPANIES_PER_USER/,
+    ],
+    [
+      'a REFRESH_COOKIE_SAME_SITE in another case (Lax)',
+      { REFRESH_COOKIE_SAME_SITE: 'Lax' },
+      /REFRESH_COOKIE_SAME_SITE/,
+    ],
+    [
+      'an unknown REFRESH_COOKIE_SAME_SITE',
+      { REFRESH_COOKIE_SAME_SITE: 'always' },
+      /REFRESH_COOKIE_SAME_SITE/,
+    ],
+    [
+      'a REFRESH_COOKIE_SECURE that is not a boolean',
+      { REFRESH_COOKIE_SECURE: 'yes' },
+      /REFRESH_COOKIE_SECURE/,
+    ],
+    [
+      'a REFRESH_COOKIE_DOMAIN with a scheme',
+      { REFRESH_COOKIE_DOMAIN: 'https://example.com' },
+      /REFRESH_COOKIE_DOMAIN/,
     ],
     [
       'a REQUIRE_EMAIL_VERIFICATION that is not a boolean',

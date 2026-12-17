@@ -26,8 +26,9 @@ describe('Email change (e2e)', () => {
     code: 'invalid_email_change',
   };
 
+  // These clients keep the refresh token themselves (no cookie).
   const post = (path: string, body: object, token?: string) => {
-    const req = http().post(path).send(body);
+    const req = http().post(path).set('X-Auth-Transport', 'body').send(body);
     return token ? req.set('Authorization', `Bearer ${token}`) : req;
   };
   const me = (token: string) =>

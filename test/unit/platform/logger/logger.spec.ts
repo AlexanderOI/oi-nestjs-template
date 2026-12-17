@@ -67,6 +67,24 @@ describe('createLogger', () => {
     },
   );
 
+  it('masks cookie and set-cookie headers, which carry the refresh token', () => {
+    const headers = {
+      host: 'api.test',
+      cookie: 'refresh_token=secret-cookie-token',
+      'set-cookie': [
+        'refresh_token=secret-rotated-token; Path=/auth; HttpOnly',
+      ],
+    };
+
+    for (const nodeEnv of ['production', 'development'] as const) {
+      const output = capture(() => createLogger(nodeEnv).log({ headers }));
+
+      expect(output).toContain('api.test');
+      expect(output).not.toContain('secret-cookie-token');
+      expect(output).not.toContain('secret-rotated-token');
+    }
+  });
+
   it('masks the redacted keys outside production too', () => {
     const output = capture(() => createLogger('development').log(secrets));
     expect(output).toContain('ana@example.com');

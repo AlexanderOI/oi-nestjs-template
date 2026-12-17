@@ -6,6 +6,8 @@ export const REDACTED_KEYS = [
   'authorization',
   'refreshToken',
   'token',
+  'cookie',
+  'set-cookie',
 ];
 
 export function createLogger(

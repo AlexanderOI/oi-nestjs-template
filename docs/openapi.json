@@ -41,15 +41,36 @@
             "type": "number"
           },
           "refreshToken": {
-            "description": "Single use: POST /auth/refresh exchanges it for a new pair",
+            "description": "Only with `X-Auth-Transport: body` (clients without cookies). Otherwise the refresh token goes in the `refresh_token` cookie. Single use: POST /auth/refresh exchanges it for a new pair",
             "type": "string"
           }
         },
         "required": [
           "accessToken",
           "expiresIn",
-          "refreshToken",
           "companyId"
+        ],
+        "type": "object"
+      },
+      "AuthTokensResponseDto": {
+        "properties": {
+          "accessToken": {
+            "description": "JWT to send as `Authorization: Bearer <accessToken>`",
+            "type": "string"
+          },
+          "expiresIn": {
+            "description": "Seconds until the access token expires",
+            "example": 900,
+            "type": "number"
+          },
+          "refreshToken": {
+            "description": "Only with `X-Auth-Transport: body` (clients without cookies). Otherwise the refresh token goes in the `refresh_token` cookie. Single use: POST /auth/refresh exchanges it for a new pair",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessToken",
+          "expiresIn"
         ],
         "type": "object"
       },
@@ -686,13 +707,11 @@
       "RefreshTokenDto": {
         "properties": {
           "refreshToken": {
+            "description": "For clients without cookies; ignored when the `refresh_token` cookie is sent",
             "maxLength": 512,
             "type": "string"
           }
         },
-        "required": [
-          "refreshToken"
-        ],
         "type": "object"
       },
       "ResetPasswordDto": {
@@ -938,29 +957,6 @@
         ],
         "type": "object"
       },
-      "TokensResponseDto": {
-        "properties": {
-          "accessToken": {
-            "description": "JWT to send as `Authorization: Bearer <accessToken>`",
-            "type": "string"
-          },
-          "expiresIn": {
-            "description": "Seconds until the access token expires",
-            "example": 900,
-            "type": "number"
-          },
-          "refreshToken": {
-            "description": "Single use: POST /auth/refresh exchanges it for a new pair",
-            "type": "string"
-          }
-        },
-        "required": [
-          "accessToken",
-          "expiresIn",
-          "refreshToken"
-        ],
-        "type": "object"
-      },
       "UpdateCompanyDto": {
         "properties": {
           "name": {
@@ -1068,12 +1064,18 @@
         "bearerFormat": "JWT",
         "scheme": "bearer",
         "type": "http"
+      },
+      "refresh_token": {
+        "description": "The refresh token, set by sign-in, refresh, change-password, change-email/confirm and invitations/accept",
+        "in": "cookie",
+        "name": "refresh_token",
+        "type": "apiKey"
       }
     }
   },
   "info": {
     "contact": {},
-    "description": "Accounts and authentication (sign-up, sign-in, JWT access and refresh tokens, email verification, password reset) and health checks.\n\nEvery route requires a bearer access token (`Authorization: Bearer <accessToken>`) unless it shows no lock. Errors share one body, `ErrorResponse`; `code`, when present, is stable for clients to branch on.",
+    "description": "Accounts and authentication (sign-up, sign-in, JWT access and refresh tokens, email verification, password reset) and health checks.\n\nEvery route requires a bearer access token (`Authorization: Bearer <accessToken>`) unless it shows no lock. Errors share one body, `ErrorResponse`; `code`, when present, is stable for clients to branch on.\n\nThe refresh token travels in the httpOnly `refresh_token` cookie (Path `/auth`): browsers send requests with `credentials: \"include\"`. Clients without cookies send `X-Auth-Transport: body` and get `refreshToken` in the body instead.",
     "title": "Nest template API",
     "version": "1.0"
   },
@@ -1162,9 +1164,22 @@
     },
     "/auth/change-email/confirm": {
       "post": {
-        "description": "Signed in as the account that asked: the link alone grants no session. Sets the email and marks it verified, emails a notice (no link) to the old address, bumps the token version and revokes every refresh token: every session ends but this one, which continues with the returned pair.",
+        "description": "Signed in as the account that asked: the link alone grants no session. Sets the email and marks it verified, emails a notice (no link) to the old address, bumps the token version and revokes every refresh token: every session ends but this one, which continues with the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body).",
         "operationId": "AuthController_confirmEmailChange",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "`body` for clients without cookies (mobile, CLI): `refreshToken` comes in the body and no `refresh_token` cookie is set",
+            "in": "header",
+            "name": "X-Auth-Transport",
+            "required": false,
+            "schema": {
+              "enum": [
+                "body"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1180,11 +1195,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokensResponseDto"
+                  "$ref": "#/components/schemas/AuthTokensResponseDto"
                 }
               }
             },
-            "description": "A new token pair"
+            "description": "A new token pair",
+            "headers": {
+              "Set-Cookie": {
+                "description": "`refresh_token`: the refresh token, HttpOnly, Path=/auth, 30 days. Not set with `X-Auth-Transport: body`, which returns `refreshToken` in the body instead",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -1240,9 +1263,22 @@
     },
     "/auth/change-password": {
       "post": {
-        "description": "Bumps the user's token version and revokes every refresh token: tokens issued before stop working; use the returned pair.",
+        "description": "Bumps the user's token version and revokes every refresh token: tokens issued before stop working; use the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body).",
         "operationId": "AuthController_changePassword",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "`body` for clients without cookies (mobile, CLI): `refreshToken` comes in the body and no `refresh_token` cookie is set",
+            "in": "header",
+            "name": "X-Auth-Transport",
+            "required": false,
+            "schema": {
+              "enum": [
+                "body"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1258,11 +1294,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokensResponseDto"
+                  "$ref": "#/components/schemas/AuthTokensResponseDto"
                 }
               }
             },
-            "description": "A new token pair"
+            "description": "A new token pair",
+            "headers": {
+              "Set-Cookie": {
+                "description": "`refresh_token`: the refresh token, HttpOnly, Path=/auth, 30 days. Not set with `X-Auth-Transport: body`, which returns `refreshToken` in the body instead",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -1662,9 +1706,22 @@
     },
     "/auth/refresh": {
       "post": {
-        "description": "Refresh tokens are single use: the one sent stops working.",
+        "description": "Reads the `refresh_token` cookie, or without it `refreshToken` from the body. Refresh tokens are single use: the one sent stops working, and the new one goes to the cookie (with `X-Auth-Transport: body`, to the body). A refused token clears the cookie. With the cookie, an `Origin` header must be in `CORS_ORIGINS`; server-side calls (Next.js SSR) send none.",
         "operationId": "AuthController_refresh",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "`body` for clients without cookies (mobile, CLI): `refreshToken` comes in the body and no `refresh_token` cookie is set",
+            "in": "header",
+            "name": "X-Auth-Transport",
+            "required": false,
+            "schema": {
+              "enum": [
+                "body"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1680,11 +1737,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokensResponseDto"
+                  "$ref": "#/components/schemas/AuthTokensResponseDto"
                 }
               }
             },
-            "description": "A new token pair"
+            "description": "A new token pair",
+            "headers": {
+              "Set-Cookie": {
+                "description": "`refresh_token`: the refresh token, HttpOnly, Path=/auth, 30 days. Not set with `X-Auth-Transport: body`, which returns `refreshToken` in the body instead",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -1704,7 +1769,17 @@
                 }
               }
             },
-            "description": "Invalid, expired, revoked or already used refresh token"
+            "description": "Invalid, expired, revoked or already used refresh token (the cookie is cleared), or Neither the `refresh_token` cookie nor `refreshToken` (`code: missing_refresh_token`)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The `refresh_token` cookie came with an `Origin` outside `CORS_ORIGINS` (`code: origin_not_allowed`); nothing changed"
           },
           "429": {
             "content": {
@@ -1717,6 +1792,11 @@
             "description": "Too many requests: 10 per minute"
           }
         },
+        "security": [
+          {
+            "refresh_token": []
+          }
+        ],
         "summary": "Exchange a refresh token for a new pair",
         "tags": [
           "auth"
@@ -1771,9 +1851,22 @@
     },
     "/auth/sign-in": {
       "post": {
-        "description": "Returns an access token (15 minutes) and a refresh token (30 days). With `REQUIRE_EMAIL_VERIFICATION=true` an unverified account gets 403 `email_not_verified`.",
+        "description": "Returns an access token (15 minutes) in the body and a refresh token (30 days) in the httpOnly `refresh_token` cookie; with `X-Auth-Transport: body`, in the body and no cookie. With `REQUIRE_EMAIL_VERIFICATION=true` an unverified account gets 403 `email_not_verified`.",
         "operationId": "AuthController_signIn",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "`body` for clients without cookies (mobile, CLI): `refreshToken` comes in the body and no `refresh_token` cookie is set",
+            "in": "header",
+            "name": "X-Auth-Transport",
+            "required": false,
+            "schema": {
+              "enum": [
+                "body"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1789,11 +1882,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokensResponseDto"
+                  "$ref": "#/components/schemas/AuthTokensResponseDto"
                 }
               }
             },
-            "description": "Signed in"
+            "description": "Signed in",
+            "headers": {
+              "Set-Cookie": {
+                "description": "`refresh_token`: the refresh token, HttpOnly, Path=/auth, 30 days. Not set with `X-Auth-Transport: body`, which returns `refreshToken` in the body instead",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -1844,6 +1945,7 @@
     },
     "/auth/sign-out": {
       "post": {
+        "description": "Revokes the `refresh_token` cookie, or without it `refreshToken` from the body, and clears the cookie. With the cookie, an `Origin` header must be in `CORS_ORIGINS`.",
         "operationId": "AuthController_signOut",
         "parameters": [],
         "requestBody": {
@@ -1858,7 +1960,15 @@
         },
         "responses": {
           "204": {
-            "description": "Revoked (also answered for an unknown token)"
+            "description": "Revoked (also answered for an unknown token)",
+            "headers": {
+              "Set-Cookie": {
+                "description": "`refresh_token` cleared (Max-Age=0)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -1869,6 +1979,26 @@
               }
             },
             "description": "Invalid body, or a field it does not declare: `message` lists the problems"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Neither the `refresh_token` cookie nor `refreshToken` (`code: missing_refresh_token`)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The `refresh_token` cookie came with an `Origin` outside `CORS_ORIGINS` (`code: origin_not_allowed`); nothing changed"
           },
           "429": {
             "content": {
@@ -1881,6 +2011,11 @@
             "description": "Too many requests: 10 per minute"
           }
         },
+        "security": [
+          {
+            "refresh_token": []
+          }
+        ],
         "summary": "Sign out: revoke a refresh token",
         "tags": [
           "auth"
@@ -1889,12 +2024,20 @@
     },
     "/auth/sign-out-all": {
       "post": {
-        "description": "Bumps the user's token version and revokes every refresh token: all access tokens issued before stop working.",
+        "description": "Bumps the user's token version and revokes every refresh token: all access tokens issued before stop working. Clears the `refresh_token` cookie.",
         "operationId": "AuthController_signOutAll",
         "parameters": [],
         "responses": {
           "204": {
-            "description": "Signed out everywhere"
+            "description": "Signed out everywhere",
+            "headers": {
+              "Set-Cookie": {
+                "description": "`refresh_token` cleared (Max-Age=0)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -2861,9 +3004,22 @@
     },
     "/invitations/accept": {
       "post": {
-        "description": "The bearer token is optional. When the invited email has no account, `password` is required: the account is created with the email verified, joins the company and gets a token pair (no personal company). When it has one, the caller must be signed in as that email: the membership is activated and the password is not changed. Links are single use and expire in 72 h; a newer invitation to the same email replaces the older.",
+        "description": "The bearer token is optional. When the invited email has no account, `password` is required: the account is created with the email verified, joins the company and gets a token pair (no personal company). When it has one, the caller must be signed in as that email: the membership is activated and the password is not changed. Either way the refresh token goes in the httpOnly `refresh_token` cookie (with `X-Auth-Transport: body`, in the body and no cookie). Links are single use and expire in 72 h; a newer invitation to the same email replaces the older.",
         "operationId": "InvitationController_accept",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "`body` for clients without cookies (mobile, CLI): `refreshToken` comes in the body and no `refresh_token` cookie is set",
+            "in": "header",
+            "name": "X-Auth-Transport",
+            "required": false,
+            "schema": {
+              "enum": [
+                "body"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2883,7 +3039,15 @@
                 }
               }
             },
-            "description": "Joined the company"
+            "description": "Joined the company",
+            "headers": {
+              "Set-Cookie": {
+                "description": "`refresh_token`: the refresh token, HttpOnly, Path=/auth, 30 days. Not set with `X-Auth-Transport: body`, which returns `refreshToken` in the body instead",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {

@@ -11,6 +11,10 @@ import {
   users,
 } from '#/schema';
 import { e2eHelpers, type TestApp } from './support/e2e-helpers.js';
+import {
+  REFRESH_COOKIE_ATTRIBUTES,
+  refreshCookieOf,
+} from './support/refresh-cookie.js';
 import { createTestApp } from './support/test-app.js';
 
 // companies S8: invitations, and the first Admin of a company the platform
@@ -104,16 +108,21 @@ describe('Invitations (e2e)', () => {
     const { companyId } = await createFor(email);
     const token = invitationToken(email);
 
-    const { body } = await accept({ token, password: 'secret-123' }).expect(
-      200,
-    );
+    const res = await accept({ token, password: 'secret-123' }).expect(200);
+    const { body } = res;
 
+    // frontend-readiness T4: the refresh token goes to the cookie.
     expect(body).toEqual({
       companyId,
       accessToken: expect.any(String),
-      expiresIn: expect.any(Number),
-      refreshToken: expect.any(String),
+      expiresIn: 900,
     });
+    const cookie = refreshCookieOf(res)!;
+    expect(cookie.attributes).toEqual(REFRESH_COOKIE_ATTRIBUTES);
+    await http()
+      .post('/auth/refresh')
+      .set('Cookie', `refresh_token=${encodeURIComponent(cookie.value)}`)
+      .expect(200);
     const me = await http()
       .get('/auth/me')
       .set('Authorization', `Bearer ${body.accessToken}`)
@@ -142,6 +151,40 @@ describe('Invitations (e2e)', () => {
       .post('/auth/sign-in')
       .send({ email, password: 'secret-123' })
       .expect(200);
+  });
+
+  it('with X-Auth-Transport: body returns the refresh token in the body and sets no cookie', async () => {
+    const email = `body.client+${++seq}@example.com`;
+    const { companyId } = await createFor(email);
+
+    const res = await accept({
+      token: invitationToken(email),
+      password: 'secret-123',
+    })
+      .set('X-Auth-Transport', 'body')
+      .expect(200);
+
+    expect(res.body).toEqual({
+      companyId,
+      accessToken: expect.any(String),
+      expiresIn: 900,
+      refreshToken: expect.any(String),
+    });
+    expect(res.headers['set-cookie']).toBeUndefined();
+    await http()
+      .post('/auth/refresh')
+      .set('X-Auth-Transport', 'body')
+      .send({ refreshToken: res.body.refreshToken })
+      .expect(200);
+  });
+
+  it('sets no cookie when it refuses the invitation', async () => {
+    const res = await accept({
+      token: 'x'.repeat(43),
+      password: 'secret-123',
+    }).expect(400);
+
+    expect(res.headers['set-cookie']).toBeUndefined();
   });
 
   it('takes a chosen username, and suffixes a derived one that is taken', async () => {
@@ -243,11 +286,16 @@ describe('Invitations (e2e)', () => {
     });
     expect(await rows()).toEqual(before);
 
-    const { body } = await accept(
+    const res = await accept(
       { token, password: 'ignored-pass' },
       invitee.token,
     ).expect(200);
-    expect(body).toMatchObject({ companyId, accessToken: expect.any(String) });
+    expect(res.body).toEqual({
+      companyId,
+      accessToken: expect.any(String),
+      expiresIn: 900,
+    });
+    expect(refreshCookieOf(res)!.attributes).toEqual(REFRESH_COOKIE_ATTRIBUTES);
     const me = await http()
       .get('/auth/me')
       .set('Authorization', `Bearer ${invitee.token}`)

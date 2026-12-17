@@ -5,6 +5,7 @@ Details for using, running and deploying this API. Start with the [README](../RE
 ## Contents
 
 - [Companies, roles and members](#companies-roles-and-members): [`X-Company-Id`](#the-active-company-x-company-id), [endpoints](#endpoints), [pagination](#pagination), [your own profile](#your-own-profile), [changing your own email](#changing-your-own-email), [invitations](#invitations), [rules](#rules), [error codes](#error-codes), [environment](#environment), [pending](#pending)
+- [Signing in from a frontend](#signing-in-from-a-frontend): [the refresh cookie](#the-refresh-cookie), [Next.js with SSR](#nextjs-with-ssr), [clients without cookies](#clients-without-cookies), [domains](#domains)
 - [Background jobs (BullMQ + Redis)](#background-jobs-bullmq--redis)
 - [API docs (OpenAPI)](#api-docs-openapi)
 - [Database (PostgreSQL + Drizzle)](#database-postgresql--drizzle)
@@ -87,7 +88,7 @@ The link alone grants nothing: the page at `APP_URL/change-email` posts the toke
 
 The client posts the token to `POST /invitations/accept`:
 
-- New email: it also sends `password` (and optionally `username`, otherwise derived from the email). It gets a verified account, the membership with the invitation's roles, and a token pair. No personal company is created.
+- New email: it also sends `password` (and optionally `username`, otherwise derived from the email). It gets a verified account, the membership with the invitation's roles, and a token pair (the refresh token in the cookie, see [The refresh cookie](#the-refresh-cookie)). No personal company is created.
 - Existing account: it must be signed in as the invited email (bearer token); it only gets its membership activated, with the invitation's roles.
 - An unknown, used, expired or replaced link, or one of a deactivated company, is the same 400 `invalid_invitation`. A link only ever joins the company that sent it.
 
@@ -136,6 +137,8 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 | `file_required` | 400 | an upload route called without the file in its multipart field |
 | `file_too_large` | 413 | the uploaded file is over the route's limit; nothing is stored |
 | `unsupported_file_type` | 415 | the uploaded file's bytes are not one of the route's types (the name and declared type are ignored); nothing is stored |
+| `missing_refresh_token` | 401 | `POST /auth/refresh` or `/auth/sign-out` with neither the `refresh_token` cookie nor `refreshToken` |
+| `origin_not_allowed` | 403 | `POST /auth/refresh` or `/auth/sign-out` with the `refresh_token` cookie and an `Origin` outside `CORS_ORIGINS`; nothing changes |
 
 ### Environment
 
@@ -154,6 +157,41 @@ Send `after` or `page`, not both (400 `pagination_conflict`); with neither, the 
 ### Pending
 
 - Audit log: not implemented yet (pending). Nothing records who invited, changed roles, deactivated or reset whom.
+
+## Signing in from a frontend
+
+The API serves any client: a browser app (Next.js with SSR first, then TanStack Query), a mobile app or a CLI. The access token (15 minutes) always comes in the body and goes in `Authorization: Bearer <accessToken>`; keep it in memory, never in `localStorage`. The refresh token (30 days, single use) lives in a cookie for browsers and in the body for everyone else.
+
+### The refresh cookie
+
+`POST /auth/sign-in`, `/auth/refresh`, `/auth/change-password`, `/auth/change-email/confirm` and `/invitations/accept` (which also returns `companyId`) answer `{ accessToken, expiresIn }` and set the `refresh_token` cookie: `HttpOnly` (scripts cannot read it), `Secure` (`REFRESH_COOKIE_SECURE`), `SameSite` from `REFRESH_COOKIE_SAME_SITE` (default `Lax`), `Path=/auth` (sent only to `/auth/*`), `Max-Age` 30 days. `POST /auth/sign-up` issues no tokens, so it sets no cookie: sign in after it.
+
+| Route | Reads | Cookie afterwards |
+| --- | --- | --- |
+| `POST /auth/refresh` | the cookie, or without it `{ refreshToken }` | rotated; cleared (`Max-Age=0`) when the token is invalid, expired or already used (401) |
+| `POST /auth/sign-out` | the cookie, or without it `{ refreshToken }` | cleared |
+| `POST /auth/sign-out-all` | the bearer token | cleared |
+
+With neither cookie nor `refreshToken`, both answer 401 `missing_refresh_token`. A browser sends the cookie on requests from any site, so when the token comes from the cookie and the request has an `Origin` header outside `CORS_ORIGINS`, they answer 403 `origin_not_allowed` and change nothing. A request without `Origin` (a server, Next.js SSR) is accepted: list in `CORS_ORIGINS` every origin of your frontend, including one served from the API's own host.
+
+From the browser, every call to `/auth/*` goes with `credentials: 'include'` (`fetch`) or `withCredentials: true` (axios), or the browser neither stores nor sends the cookie; CORS already allows credentials for `CORS_ORIGINS`. When a call answers 401, call `POST /auth/refresh` once (no body) and retry with the new access token; if refresh answers 401 too, the session is over: sign in again. Two tabs refreshing at once spend the same token, which counts as a reuse and ends the session: let one request refresh and the others wait for it.
+
+### Next.js with SSR
+
+A server component or route handler has no browser cookies of its own: it forwards the `refresh_token` cookie of the incoming request to `POST /auth/refresh` (`headers: { cookie: 'refresh_token=...' }`), uses the returned access token for the first load, and copies the response's `Set-Cookie` back to the browser, or the rotated token is lost and the next refresh counts as a reuse. The browser's cookie reaches the Next.js server only when both share a domain (see [Domains](#domains)). After the first load, TanStack Query calls the API from the browser as above.
+
+### Clients without cookies
+
+A mobile app, a CLI or a server that keeps its own tokens sends `X-Auth-Transport: body` to sign-in, refresh, change-password, change-email/confirm and `/invitations/accept`: they then return `{ accessToken, expiresIn, refreshToken }` and set no cookie. It sends `{ refreshToken }` to `/auth/refresh` and `/auth/sign-out` (with or without the header). The `Origin` check does not apply to a token in the body: no browser sends it by itself. A request that sends the `refresh_token` cookie always gets the new token in the cookie, header or not, so page scripts never see a token that was httpOnly; when both the cookie and `refreshToken` come, the cookie is used.
+
+### Domains
+
+| Front and API | Settings |
+| --- | --- |
+| `app.example.com` and `api.example.com` (same site) | `REFRESH_COOKIE_DOMAIN=.example.com` so the Next.js server on `app.` receives the cookie; `SameSite=lax` (default) |
+| the same host | nothing; the frontend's origin still goes in `CORS_ORIGINS` |
+| different sites (`app.com` and `api.net`) | `REFRESH_COOKIE_SAME_SITE=none` with `REFRESH_COOKIE_SECURE=true` (the app refuses to start otherwise). Browsers that block third-party cookies drop it: prefer one site |
+| local development over `http://localhost` | `REFRESH_COOKIE_SECURE` is `false` outside `NODE_ENV=production` by default |
 
 ## Background jobs (BullMQ + Redis)
 
@@ -233,11 +271,11 @@ $ bun run start:prod
 
 ### Configuration
 
-Every env var is declared and validated in `src/platform/config/env.validation.ts`; the app refuses to start with an invalid one. Browser origins allowed by CORS are listed in `CORS_ORIGINS` (comma separated), each a bare origin as the browser sends it: `https://app.example.com` or `http://localhost:5173`, no path, no trailing slash (the app refuses to start otherwise). App-wide HTTP setup (helmet, CORS, trust proxy, docs, shutdown hooks) is in `src/configure-app.ts`.
+Every env var is declared and validated in `src/platform/config/env.validation.ts`; the app refuses to start with an invalid one. Browser origins allowed by CORS are listed in `CORS_ORIGINS` (comma separated), each a bare origin as the browser sends it: `https://app.example.com` or `http://localhost:5173`, no path, no trailing slash (the app refuses to start otherwise). App-wide HTTP setup (helmet, CORS, cookie parsing, trust proxy, docs, shutdown hooks) is in `src/configure-app.ts`.
 
 ### Application logs
 
-In production (`NODE_ENV=production`) the app writes JSON lines with `log`, `warn`, `error`, `fatal`; elsewhere readable text that also keeps `debug` and `verbose` (`createLogger()`, `src/platform/logger/logger.ts`). Both mask `password`, `authorization`, `refreshToken` and `token` in logged objects, never in string messages.
+In production (`NODE_ENV=production`) the app writes JSON lines with `log`, `warn`, `error`, `fatal`; elsewhere readable text that also keeps `debug` and `verbose` (`createLogger()`, `src/platform/logger/logger.ts`). Both mask `password`, `authorization`, `refreshToken`, `token`, `cookie` and `set-cookie` in logged objects, never in string messages.
 
 ### Health and shutdown
 
@@ -305,7 +343,8 @@ Create it on the VPS in the repository root (not in `deploy/`). It is git-ignore
 | `JWT_SECRET` | required: at least 32 characters, `openssl rand -base64 32` |
 | `APP_URL` | required: the URL the email links point to, e.g. `https://app.example.com` |
 | `MAIL_FROM`, `SMTP_URL` | the sender, and `smtp://` / `smtps://` URL; without `SMTP_URL` emails are only logged |
-| `CORS_ORIGINS` | browser origins allowed, comma separated (empty disables CORS) |
+| `CORS_ORIGINS` | browser origins allowed, comma separated (empty disables CORS); also the only origins that may use the `refresh_token` cookie |
+| `REFRESH_COOKIE_SAME_SITE`, `REFRESH_COOKIE_DOMAIN`, `REFRESH_COOKIE_SECURE` | optional: `lax`, unset (only the API host) and `true` in production; see [Domains](#domains) |
 | `REQUIRE_EMAIL_VERIFICATION`, `THROTTLE_LIMIT`, `QUEUE_WORKERS`, `SWAGGER_ENABLED` | optional, see `src/platform/config/env.validation.ts` |
 | `SIGNUP_ENABLED`, `MAX_COMPANIES_PER_USER` | optional: `true` (`false` turns public sign-up off) and `10` (companies a user may create, the personal one included) |
 | `SHUTDOWN_DELAY_MS`, `STOP_GRACE_PERIOD` | optional: `0` and `60s` (see below) |

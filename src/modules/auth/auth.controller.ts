@@ -24,6 +24,7 @@ import {
 import type { StoredUpload } from '@nestjs/storage';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from '#/modules/auth/auth.service';
+import { AuthTokensResponseDto } from '#/modules/auth/dto/auth-tokens-response.dto';
 import { AuthUserResponseDto } from '#/modules/auth/dto/auth-user-response.dto';
 import { ChangeEmailDto } from '#/modules/auth/dto/change-email.dto';
 import { ChangePasswordDto } from '#/modules/auth/dto/change-password.dto';
@@ -32,8 +33,9 @@ import { RefreshTokenDto } from '#/modules/auth/dto/refresh-token.dto';
 import { ResetPasswordDto } from '#/modules/auth/dto/reset-password.dto';
 import { SignInDto } from '#/modules/auth/dto/sign-in.dto';
 import { SignUpDto } from '#/modules/auth/dto/sign-up.dto';
+import { RefreshCookie } from '#/modules/auth/decorators/refresh-cookie.decorator';
+import { UsesRefreshCookie } from '#/modules/auth/decorators/uses-refresh-cookie.decorator';
 import { TokenDto } from '#/modules/auth/dto/token.dto';
-import { TokensResponseDto } from '#/modules/auth/dto/tokens-response.dto';
 import { UpdateProfileDto } from '#/modules/auth/dto/update-profile.dto';
 import { UserResponseDto } from '#/modules/auth/dto/user-response.dto';
 import {
@@ -42,6 +44,10 @@ import {
   AVATAR_TYPES,
   MAX_AVATAR_SIZE,
 } from '#/modules/auth/utils/avatar';
+import {
+  REFRESH_COOKIE_CLEARED,
+  REFRESH_COOKIE_SET,
+} from '#/modules/auth/utils/refresh-cookie';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { ApiCompanyHeader } from '#/modules/authorization/company-header';
 import { ApiErrorResponse } from '#/platform/openapi/api-error-response';
@@ -56,6 +62,12 @@ import { PUBLIC_DISK } from '#/platform/storage/storage.config';
 import { UploadFile } from '#/platform/storage/upload-file.decorator';
 
 const HOUR_IN_MS = 60 * 60_000;
+
+const ORIGIN_NOT_ALLOWED =
+  'The `refresh_token` cookie came with an `Origin` outside `CORS_ORIGINS` (`code: origin_not_allowed`); nothing changed';
+
+const MISSING_REFRESH_TOKEN =
+  'Neither the `refresh_token` cookie nor `refreshToken` (`code: missing_refresh_token`)';
 
 @ApiTags('auth')
 @Can.Anyone()
@@ -83,9 +95,13 @@ export class AuthController {
   @ApiOperation({
     summary: 'Sign in with email and password',
     description:
-      'Returns an access token (15 minutes) and a refresh token (30 days). With `REQUIRE_EMAIL_VERIFICATION=true` an unverified account gets 403 `email_not_verified`.',
+      'Returns an access token (15 minutes) in the body and a refresh token (30 days) in the httpOnly `refresh_token` cookie; with `X-Auth-Transport: body`, in the body and no cookie. With `REQUIRE_EMAIL_VERIFICATION=true` an unverified account gets 403 `email_not_verified`.',
   })
-  @ApiOkResponse({ description: 'Signed in', type: TokensResponseDto })
+  @ApiOkResponse({
+    description: 'Signed in',
+    type: AuthTokensResponseDto,
+    headers: REFRESH_COOKIE_SET,
+  })
   @ApiErrorResponse(400, VALIDATION_FAILED)
   @ApiErrorResponse(401, 'Invalid email or password')
   @ApiErrorResponse(
@@ -95,58 +111,84 @@ export class AuthController {
   @ApiErrorResponse(429, tooManyRequests(5, 'minute'))
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @UsesRefreshCookie('issue')
   @Post('sign-in')
   @HttpCode(200)
-  signIn(@Body() body: SignInDto): Promise<TokensResponseDto> {
+  signIn(@Body() body: SignInDto): Promise<AuthTokensResponseDto> {
     return this.authService.signIn(body);
   }
 
   @ApiOperation({
     summary: 'Exchange a refresh token for a new pair',
-    description: 'Refresh tokens are single use: the one sent stops working.',
+    description:
+      'Reads the `refresh_token` cookie, or without it `refreshToken` from the body. Refresh tokens are single use: the one sent stops working, and the new one goes to the cookie (with `X-Auth-Transport: body`, to the body). A refused token clears the cookie. With the cookie, an `Origin` header must be in `CORS_ORIGINS`; server-side calls (Next.js SSR) send none.',
   })
-  @ApiOkResponse({ description: 'A new token pair', type: TokensResponseDto })
+  @ApiOkResponse({
+    description: 'A new token pair',
+    type: AuthTokensResponseDto,
+    headers: REFRESH_COOKIE_SET,
+  })
   @ApiErrorResponse(400, VALIDATION_FAILED)
   @ApiErrorResponse(
     401,
-    'Invalid, expired, revoked or already used refresh token',
+    `Invalid, expired, revoked or already used refresh token (the cookie is cleared), or ${MISSING_REFRESH_TOKEN}`,
   )
+  @ApiErrorResponse(403, ORIGIN_NOT_ALLOWED)
   @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UsesRefreshCookie('rotate')
   @Post('refresh')
   @HttpCode(200)
-  refresh(@Body() body: RefreshTokenDto): Promise<TokensResponseDto> {
-    return this.authService.refresh(body.refreshToken);
+  refresh(
+    @Body() body: RefreshTokenDto,
+    @RefreshCookie() cookie: string | undefined,
+  ): Promise<AuthTokensResponseDto> {
+    return this.authService.refresh(cookie ?? body.refreshToken);
   }
 
-  @ApiOperation({ summary: 'Sign out: revoke a refresh token' })
+  @ApiOperation({
+    summary: 'Sign out: revoke a refresh token',
+    description:
+      'Revokes the `refresh_token` cookie, or without it `refreshToken` from the body, and clears the cookie. With the cookie, an `Origin` header must be in `CORS_ORIGINS`.',
+  })
   @ApiNoContentResponse({
     description: 'Revoked (also answered for an unknown token)',
+    headers: REFRESH_COOKIE_CLEARED,
   })
   @ApiErrorResponse(400, VALIDATION_FAILED)
+  @ApiErrorResponse(401, MISSING_REFRESH_TOKEN)
+  @ApiErrorResponse(403, ORIGIN_NOT_ALLOWED)
   @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UsesRefreshCookie('revoke')
   @Post('sign-out')
   @HttpCode(204)
-  signOut(@Body() body: RefreshTokenDto) {
-    return this.authService.signOut(body.refreshToken);
+  signOut(
+    @Body() body: RefreshTokenDto,
+    @RefreshCookie() cookie: string | undefined,
+  ) {
+    return this.authService.signOut(cookie ?? body.refreshToken);
   }
 
   @ApiOperation({
     summary: 'Sign out on every device',
     description:
-      "Bumps the user's token version and revokes every refresh token: all access tokens issued before stop working.",
+      "Bumps the user's token version and revokes every refresh token: all access tokens issued before stop working. Clears the `refresh_token` cookie.",
   })
-  @ApiNoContentResponse({ description: 'Signed out everywhere' })
+  @ApiNoContentResponse({
+    description: 'Signed out everywhere',
+    headers: REFRESH_COOKIE_CLEARED,
+  })
   @ApiErrorResponse(401, NO_TOKEN)
   @ApiErrorResponse(429, GLOBAL_LIMIT)
   @ApiBearerAuth()
+  @UsesRefreshCookie('clear')
   @Post('sign-out-all')
   @HttpCode(204)
-  signOutAll(@CurrentUser() user: AuthUser) {
-    return this.authService.signOutEverywhere(user.id);
+  signOutAll(@CurrentUser() authUser: AuthUser) {
+    return this.authService.signOutEverywhere(authUser.id);
   }
 
   @ApiOperation({
@@ -309,9 +351,13 @@ export class AuthController {
   @ApiOperation({
     summary: 'Change the password',
     description:
-      "Bumps the user's token version and revokes every refresh token: tokens issued before stop working; use the returned pair.",
+      "Bumps the user's token version and revokes every refresh token: tokens issued before stop working; use the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body).",
   })
-  @ApiOkResponse({ description: 'A new token pair', type: TokensResponseDto })
+  @ApiOkResponse({
+    description: 'A new token pair',
+    type: AuthTokensResponseDto,
+    headers: REFRESH_COOKIE_SET,
+  })
   @ApiErrorResponse(400, VALIDATION_FAILED)
   @ApiErrorResponse(401, NO_TOKEN)
   @ApiErrorResponse(
@@ -321,14 +367,15 @@ export class AuthController {
   @ApiErrorResponse(429, tooManyRequests(5, 'minute'))
   @ApiBearerAuth()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @UsesRefreshCookie('issue')
   @Post('change-password')
   @HttpCode(200)
   changePassword(
-    @CurrentUser() user: AuthUser,
+    @CurrentUser() authUser: AuthUser,
     @Body() body: ChangePasswordDto,
-  ): Promise<TokensResponseDto> {
+  ): Promise<AuthTokensResponseDto> {
     return this.authService.changePassword(
-      user.id,
+      authUser.id,
       body.currentPassword,
       body.newPassword,
     );
@@ -369,9 +416,13 @@ export class AuthController {
   @ApiOperation({
     summary: 'Confirm the new email with the token from its link',
     description:
-      'Signed in as the account that asked: the link alone grants no session. Sets the email and marks it verified, emails a notice (no link) to the old address, bumps the token version and revokes every refresh token: every session ends but this one, which continues with the returned pair.',
+      'Signed in as the account that asked: the link alone grants no session. Sets the email and marks it verified, emails a notice (no link) to the old address, bumps the token version and revokes every refresh token: every session ends but this one, which continues with the returned pair (the refresh token in the `refresh_token` cookie, or with `X-Auth-Transport: body` in the body).',
   })
-  @ApiOkResponse({ description: 'A new token pair', type: TokensResponseDto })
+  @ApiOkResponse({
+    description: 'A new token pair',
+    type: AuthTokensResponseDto,
+    headers: REFRESH_COOKIE_SET,
+  })
   @ApiErrorResponse(
     400,
     'Invalid body, or an unknown, used, expired or replaced link, or one of another account (`code: invalid_email_change`)',
@@ -384,12 +435,13 @@ export class AuthController {
   @ApiErrorResponse(429, tooManyRequests(10, 'minute'))
   @ApiBearerAuth()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UsesRefreshCookie('issue')
   @Post('change-email/confirm')
   @HttpCode(200)
   confirmEmailChange(
-    @CurrentUser() user: AuthUser,
+    @CurrentUser() authUser: AuthUser,
     @Body() body: TokenDto,
-  ): Promise<TokensResponseDto> {
-    return this.authService.confirmEmailChange(user, body.token);
+  ): Promise<AuthTokensResponseDto> {
+    return this.authService.confirmEmailChange(authUser, body.token);
   }
 }

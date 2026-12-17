@@ -8,6 +8,8 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { UsesRefreshCookie } from '#/modules/auth/decorators/uses-refresh-cookie.decorator';
+import { REFRESH_COOKIE_SET } from '#/modules/auth/utils/refresh-cookie';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { AcceptInvitationDto } from '#/modules/invitation/dto/accept-invitation.dto';
 import { AcceptInvitationResponseDto } from '#/modules/invitation/dto/accept-invitation-response.dto';
@@ -25,11 +27,12 @@ export class InvitationController {
   @ApiOperation({
     summary: 'Accept an invitation with the token from its link',
     description:
-      'The bearer token is optional. When the invited email has no account, `password` is required: the account is created with the email verified, joins the company and gets a token pair (no personal company). When it has one, the caller must be signed in as that email: the membership is activated and the password is not changed. Links are single use and expire in 72 h; a newer invitation to the same email replaces the older.',
+      'The bearer token is optional. When the invited email has no account, `password` is required: the account is created with the email verified, joins the company and gets a token pair (no personal company). When it has one, the caller must be signed in as that email: the membership is activated and the password is not changed. Either way the refresh token goes in the httpOnly `refresh_token` cookie (with `X-Auth-Transport: body`, in the body and no cookie). Links are single use and expire in 72 h; a newer invitation to the same email replaces the older.',
   })
   @ApiOkResponse({
     description: 'Joined the company',
     type: AcceptInvitationResponseDto,
+    headers: REFRESH_COOKIE_SET,
   })
   @ApiErrorResponse(
     400,
@@ -49,6 +52,7 @@ export class InvitationController {
   @Authenticate({ optional: true })
   @Can.Anyone()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UsesRefreshCookie('issue')
   @Post('accept')
   @HttpCode(200)
   accept(
