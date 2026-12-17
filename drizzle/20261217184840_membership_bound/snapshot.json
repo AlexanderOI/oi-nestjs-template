@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "13bda12a-208a-470f-8fd5-e140b6831c65",
+  "prevIds": [
+    "d7b3ff04-b868-4f4c-92aa-e7c946574189"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "memberships",
+        "bound"
+      ],
+      "writes": [
+        "s|col|public.memberships.bound",
+        "n|col|public.memberships.bound",
+        "e|col|public.memberships.bound"
+      ],
+      "reads": [
+        "n|tbl|public.memberships",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "memberships",
+        "name": "bound",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

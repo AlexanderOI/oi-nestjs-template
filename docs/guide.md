@@ -4,7 +4,7 @@ Details for using, running and deploying this API. Start with the [README](../RE
 
 ## Contents
 
-- [Companies, roles and members](#companies-roles-and-members): [`X-Company-Id`](#the-active-company-x-company-id), [endpoints](#endpoints), [pagination](#pagination), [your own profile](#your-own-profile), [changing your own email](#changing-your-own-email), [invitations](#invitations), [rules](#rules), [error codes](#error-codes), [environment](#environment), [pending](#pending)
+- [Companies, roles and members](#companies-roles-and-members): [`X-Company-Id`](#the-active-company-x-company-id), [endpoints](#endpoints), [pagination](#pagination), [your own profile](#your-own-profile), [changing your own email](#changing-your-own-email), [invitations](#invitations), [leaving a company](#leaving-a-company), [rules](#rules), [error codes](#error-codes), [environment](#environment), [pending](#pending)
 - [Signing in from a frontend](#signing-in-from-a-frontend): [the refresh cookie](#the-refresh-cookie), [Next.js with SSR](#nextjs-with-ssr), [clients without cookies](#clients-without-cookies), [domains](#domains)
 - [Background jobs (BullMQ + Redis)](#background-jobs-bullmq--redis)
 - [API docs (OpenAPI)](#api-docs-openapi)
@@ -20,7 +20,7 @@ One account per person (one email, one password), member of any number of compan
 
 ### The active company: `X-Company-Id`
 
-Routes that need a company permission (below: every one with a permission in the `users.*`, `roles.*` or `company.*` family) work in the company named by the `X-Company-Id` header, a single UUID. Without it they answer 400 `company_required`; with a value that is not a UUID, 400 `invalid_company_id`. The caller needs an active membership in an active company there: otherwise 403 `not_a_member` (the same answer for an unknown company, so a non-member learns nothing) or `company_inactive` (a member of a deactivated company). `GET /auth/me` with the header returns the caller's roles and permissions in that company. `/auth/*`, `GET /companies/mine`, `GET /companies/by-slug/:slug`, `POST /companies`, `POST /invitations/accept` and the platform admin's `companies.*` routes need no header.
+Routes that need a company permission (below: every one with a permission in the `users.*`, `roles.*` or `company.*` family) work in the company named by the `X-Company-Id` header, a single UUID. Without it they answer 400 `company_required`; with a value that is not a UUID, 400 `invalid_company_id`. The caller needs an active membership in an active company there: otherwise 403 `not_a_member` (the same answer for an unknown company, so a non-member learns nothing) or `company_inactive` (a member of a deactivated company). `GET /auth/me` with the header returns the caller's roles and permissions in that company; `POST /companies/:id/leave` needs it too, equal to `:id`. `/auth/*`, `GET /companies/mine`, `GET /companies/by-slug/:slug`, `POST /companies`, `POST /invitations/accept` and the platform admin's `companies.*` routes need no header.
 
 ### Endpoints
 
@@ -35,6 +35,7 @@ Companies:
 | `PATCH /companies/:id` `{ name?, slug? }` | `company.edit`, with `X-Company-Id` equal to `:id` | renames it. Every slug a company had stays reserved for it: another company can never take it (409 `slug_taken`), `GET /companies/by-slug/:slug` still finds the company by it, and the company may go back to it |
 | `PUT /companies/:id/logo` (multipart, field `logo`), `DELETE /companies/:id/logo` | `company.edit`, with `X-Company-Id` equal to `:id` | uploads or replaces the logo (JPEG, PNG or WebP detected from the bytes, up to 2 MiB; the previous file is deleted), or removes it. Both answer the company. Every company response carries `logoUrl`, its public URL, or `""` without logo |
 | `GET /companies` ([paginated](#pagination), `sort`: `createdAt` or `name`, `q`), `GET /companies/:id` | `companies.view` (platform admin) | every company; `q` searches the name |
+| `POST /companies/:id/leave` | an active member, with `X-Company-Id` equal to `:id` | 204: the caller leaves the company (see [Leaving a company](#leaving-a-company)) |
 | `POST /companies/:id/deactivate`, `/reactivate` | `companies.deactivate` (platform admin) | members lose access at once (`company_inactive`), and get it back |
 | `POST /invitations/accept` | public, optional bearer token; 10 per minute | accepts an invitation (see below) |
 
@@ -53,7 +54,7 @@ Members (another company's user id is 404):
 | Route | Needs | |
 | --- | --- | --- |
 | `GET /users` ([paginated](#pagination), `sort`: `createdAt` (of the membership: when it was created, by the invitation for an existing account), `name` or `email`, `q`, `status`: `active` or `disabled`) | `users.view` | active and disabled members, with roles and status; `q` searches name, email and username. Someone invited is not a member until they accept, account or not: they appear only in `GET /users/invitations` |
-| `GET /users/:userId` | `users.view` | one member; an invited account is 404, like a non-member (as are the routes below) |
+| `GET /users/:userId` | `users.view` | one member; an invited account is 404, like a non-member (as are the routes below). Every member carries `bound`: true when accepting this company's invitation created the account, which then cannot leave the company |
 | `GET /users/invitations` ([paginated](#pagination), `sort`: `createdAt` (sent) or `email`, `q`) | `users.view` | pending (not accepted, not expired) invitations, `q` searching the email, to emails with or without an account, in the same shape: `invitationId`, `email`, `roles` (those still in the company), `expiresAt`, `invitedBy` (`{ id, name }`, null once that account is deleted), `createdAt` |
 | `DELETE /users/invitations/:invitationId` | `users.create` | 204: cancels a pending invitation; its link answers `invalid_invitation` and an `invited` membership of its email is removed (an active or disabled one stays). The caller must be able to assign each of its roles still in the company (403 `permission_escalation`). Unknown, accepted, expired or another company's id: the same 404 |
 | `POST /users/invitations/:invitationId/resend` | `users.create` | a new 72 h link for a pending invitation, expired ones included (resending is how an expired invitation gets a fresh link), with its roles still in the company; the previous link stops working. Same escalation rule as cancelling; unknown, accepted or another company's id: the same 404; 409 `already_member`/`member_disabled` when the email now belongs to a member |
@@ -94,6 +95,13 @@ The client posts the token to `POST /invitations/accept`:
 - Existing account: it must be signed in as the invited email (bearer token); it only gets its membership activated, with the invitation's roles.
 - An unknown, used, expired or replaced link, or one of a deactivated company, is the same 400 `invalid_invitation`. A link only ever joins the company that sent it.
 
+### Leaving a company
+
+`POST /companies/:id/leave` (no permission needed, `X-Company-Id` equal to `:id`, else 403 `company_mismatch`) deletes the caller's membership and its roles. Their account, sessions and other companies keep working (tokens are not revoked); requests with that company's `X-Company-Id` answer 403 `not_a_member` at once. Coming back needs a new invitation. The last company may be left too: `GET /companies/mine` then answers `[]`.
+
+- An account created by accepting a company's invitation belongs to it (`bound: true` in `GET /users`) and cannot leave it: 403 `company_bound`. Signing up, `admin:create` and inviting an existing account never bind. Members of before this rule count as bound when they created no company, are not the platform admin and belong to exactly one (see [access-control.md](access-control.md#invitations-and-memberships)).
+- The last active Admin cannot leave (409 `last_admin`): give the `Admin` role to someone else first.
+
 ### Rules
 
 - No escalation: nobody grants, changes or removes a permission they do not hold. Creating or editing a role, the caller must hold every permission it has now and every permission it will have; deleting one, every permission it has. Giving or taking a role from a member, or inviting with it, the caller must hold all its permissions; re-inviting an email also checks the roles the new invitation drops. The `Admin` role is given or taken only by one of its holders or the platform admin. Deactivating, reactivating or resetting the password of a member needs the same: the caller must be able to assign every role the member holds, so a manager cannot lock out an Admin. Admins and the platform admin hold everything, so this never stops them. Refusals are 403 `permission_escalation`.
@@ -117,7 +125,8 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 | `company_limit_reached` | 403 | the caller created `MAX_COMPANIES_PER_USER` companies already |
 | `platform_admin_required` | 403 | `adminEmail` sent by someone who is not the platform admin |
 | `slug_taken` | 409 | the company slug is taken, now or before, by another company |
-| `company_mismatch` | 403 | `PATCH /companies/:id` or `/companies/:id/logo` with `X-Company-Id` of another company |
+| `company_mismatch` | 403 | `PATCH /companies/:id`, `/companies/:id/logo` or `POST /companies/:id/leave` with `X-Company-Id` of another company |
+| `company_bound` | 403 | leaving the company whose invitation created the account |
 | `invalid_invitation` | 400 | unknown, used, expired, replaced or cancelled invitation, or of a deactivated company |
 | `password_required` | 400 | accepting for a new email without `password` |
 | `sign_in_required` | 401 | the invited email has an account: sign in as it first |

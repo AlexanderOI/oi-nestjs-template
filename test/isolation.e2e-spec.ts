@@ -814,4 +814,81 @@ describe('Company isolation (e2e)', () => {
       expect(other).toEqual([{ companyId: b.company.id }]);
     });
   });
+
+  // frontend-readiness T6: leaving only ever removes the caller's membership
+  // in the header's company.
+  describe('POST /companies/:id/leave', () => {
+    const MISMATCH = {
+      statusCode: 403,
+      error: 'Forbidden',
+      message: 'X-Company-Id must be the company in the path',
+      code: 'company_mismatch',
+    };
+
+    const memberState = async (companyId: string, userId: string) => ({
+      status: await membership(companyId, userId),
+      roles: (
+        await db
+          .select({ roleId: membershipRoles.roleId })
+          .from(membershipRoles)
+          .where(
+            and(eq(membershipRoles.companyId, companyId), eq(membershipRoles.userId, userId)),
+          )
+      ).map((row) => row.roleId),
+    });
+
+    it("never removes a membership of B from A's side, for A's users and the platform admin, changing nothing", async () => {
+      const root = await platformAdmin();
+      const before = await rows();
+      const states = async () => ({
+        bAdmin: await memberState(b.company.id, b.admin.id),
+        bMember: await memberState(b.company.id, b.member.id),
+        bothInB: await memberState(b.company.id, both.id),
+        aAdmin: await memberState(a.company.id, a.admin.id),
+        aMember: await memberState(a.company.id, a.member.id),
+      });
+      const was = await states();
+      const leave = (user: SignedUpUser, id: string, header?: string) =>
+        auth(http().post(`/companies/${id}/leave`), user, header);
+
+      for (const user of [a.admin, a.member, root]) {
+        expect((await leave(user, b.company.id, a.company.id).expect(403)).body).toEqual(MISMATCH);
+        // The platform admin passes the header check in any company.
+        expect((await leave(user, a.company.id, b.company.id).expect(403)).body).toEqual(
+          user === root ? MISMATCH : NOT_A_MEMBER,
+        );
+        expect((await leave(user, b.company.id, b.company.id).expect(403)).body).toEqual(
+          NOT_A_MEMBER,
+        );
+        expect((await leave(user, b.company.id).expect(400)).body.code).toBe('company_required');
+      }
+      expect((await leave(both, b.company.id, a.company.id).expect(403)).body).toEqual(MISMATCH);
+
+      expect(await rows()).toEqual(before);
+      expect(await states()).toEqual(was);
+      expect(was.bothInB).toEqual({ status: 'active', roles: [b.role.id] });
+    });
+
+    it('removes only the membership in the company left, keeping the other company untouched', async () => {
+      const leaver = await signUp('leaver_ab');
+      await invite(a.company.id, leaver.email, a.admin.id, [a.role.id]);
+      await accept({ token: invitationToken(leaver.email) }, leaver).expect(200);
+      await invite(b.company.id, leaver.email, b.admin.id, [b.role.id]);
+      await accept({ token: invitationToken(leaver.email) }, leaver).expect(200);
+      const inB = await memberState(b.company.id, leaver.id);
+      const before = await rows();
+
+      await auth(http().post(`/companies/${a.company.id}/leave`), leaver, a.company.id).expect(204);
+
+      expect(await memberState(a.company.id, leaver.id)).toEqual({ status: null, roles: [] });
+      expect(await memberState(b.company.id, leaver.id)).toEqual(inB);
+      expect(inB).toEqual({ status: 'active', roles: [b.role.id] });
+      expect(await rows()).toEqual({
+        ...before,
+        memberships: before.memberships - 1,
+        membershipRoles: before.membershipRoles - 1,
+      });
+      await auth(http().get('/auth/me'), leaver, b.company.id).expect(200);
+    });
+  });
 });

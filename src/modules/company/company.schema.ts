@@ -50,6 +50,8 @@ export type MembershipStatus = (typeof MEMBERSHIP_STATUSES)[number];
 
 // Text with a check rather than a pgEnum: a new status is a constraint swap,
 // not an ALTER TYPE that can't run inside the migration's transaction.
+// `bound`: the company's invitation created the account, which therefore
+// belongs to it and cannot leave it.
 export const memberships = pgTable(
   'memberships',
   {
@@ -60,6 +62,7 @@ export const memberships = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     status: text().$type<MembershipStatus>().notNull(),
+    bound: boolean().notNull().default(false),
     invitedBy: uuid('invited_by').references(() => users.id, {
       onDelete: 'set null',
     }),

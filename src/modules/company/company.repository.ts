@@ -283,6 +283,39 @@ export class CompanyRepository {
     return row?.status ?? null;
   }
 
+  // FOR UPDATE: the membership is about to be deleted. Take it after
+  // RoleRepository.lockCompany() and before any role lock.
+  async lockMembership(
+    companyId: string,
+    userId: string,
+    tx: Transaction,
+  ): Promise<{ status: MembershipStatus; bound: boolean } | null> {
+    const [row] = await tx
+      .select({ status: memberships.status, bound: memberships.bound })
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.companyId, companyId),
+          eq(memberships.userId, userId),
+        ),
+      )
+      .for('update');
+
+    return row ?? null;
+  }
+
+  // Its membership_roles rows go with it (cascade).
+  async removeMembership(companyId: string, userId: string, tx: Transaction) {
+    await tx
+      .delete(memberships)
+      .where(
+        and(
+          eq(memberships.companyId, companyId),
+          eq(memberships.userId, userId),
+        ),
+      );
+  }
+
   async addMembership(
     data: {
       companyId: string;
@@ -320,16 +353,17 @@ export class CompanyRepository {
   }
 
   // Only an invited membership turns active: a disabled one is not reactivated
-  // by an invitation. True when it ends up active.
+  // by an invitation. `bound` is set only on a new row: an invited one belongs
+  // to an account that existed before. True when it ends up active.
   async activateMembership(
     companyId: string,
     userId: string,
-    invitedBy: string | null,
+    { invitedBy, bound }: { invitedBy: string | null; bound: boolean },
     tx: Transaction,
   ): Promise<boolean> {
     await tx
       .insert(memberships)
-      .values({ companyId, userId, status: 'active', invitedBy })
+      .values({ companyId, userId, status: 'active', invitedBy, bound })
       .onConflictDoUpdate({
         target: [memberships.companyId, memberships.userId],
         set: { status: 'active' },

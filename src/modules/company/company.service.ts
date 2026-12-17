@@ -10,6 +10,7 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { InjectDisk, type StorageDisk } from '@nestjs/storage';
 import type { Database, Transaction } from '#/database';
 import type { AuthUser } from '#/modules/authorization/auth-user';
+import { companyRequired } from '#/modules/authorization/company-header';
 import { SlugTakenError } from '#/modules/company/company.errors';
 import {
   type Company,
@@ -45,6 +46,14 @@ const slugTaken = () =>
   });
 
 const notFound = () => new NotFoundException('Company not found');
+
+const notAMember = () =>
+  new ForbiddenException({
+    statusCode: 403,
+    error: 'Forbidden',
+    message: 'You are not a member of this company',
+    code: 'not_a_member',
+  });
 
 @Injectable()
 export class CompanyService {
@@ -148,6 +157,55 @@ export class CompanyService {
     if (!company) throw notFound();
 
     return this.withLogoUrl(company);
+  }
+
+  // Deletes the caller's membership and, with it, its roles. Locks company,
+  // membership, then roles, the order of every change that can remove an
+  // Admin. The account and its tokens are untouched: access ends because every
+  // request with X-Company-Id checks the membership.
+  async leave(authUser: AuthUser, id: string) {
+    if (authUser.companyId === null) throw companyRequired();
+    const companyId = await companyInPath(authUser, id);
+
+    await this.db.transaction(async (tx) => {
+      await this.roleRepository.lockCompany(companyId, tx);
+      const membership = await this.companyRepository.lockMembership(
+        companyId,
+        authUser.id,
+        tx,
+      );
+
+      if (membership?.status !== 'active') throw notAMember();
+
+      if (membership.bound) {
+        throw new ForbiddenException({
+          statusCode: 403,
+          error: 'Forbidden',
+          message: 'You cannot leave the company your account belongs to',
+          code: 'company_bound',
+        });
+      }
+
+      const held = await this.roleRepository.lockForGrant(
+        companyId,
+        await this.roleRepository.memberRoleIds(companyId, authUser.id, tx),
+        tx,
+      );
+
+      if (
+        held.some((role) => role.isSystem) &&
+        (await this.roleRepository.otherActiveAdmins(companyId, authUser.id, tx)) === 0
+      ) {
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          message: 'The company must keep at least one active Admin',
+          code: 'last_admin',
+        });
+      }
+
+      await this.companyRepository.removeMembership(companyId, authUser.id, tx);
+    });
   }
 
   async page(query: ListCompaniesQueryDto) {

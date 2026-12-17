@@ -20,6 +20,7 @@ export interface Member {
   name: string;
   username: string;
   status: MemberStatus;
+  bound: boolean;
   roles: { id: string; name: string }[];
   isAdmin: boolean;
 }
@@ -37,6 +38,7 @@ const columns = {
   name: users.name,
   username: users.username,
   status: sql<MemberStatus>`${memberships.status}`,
+  bound: memberships.bound,
 };
 
 const isMember = ne(memberships.status, 'invited');
@@ -173,40 +175,6 @@ export class MemberRepository {
           eq(memberships.userId, userId),
         ),
       );
-  }
-
-  async otherActiveAdmins(
-    companyId: string,
-    userId: string,
-    tx: Transaction,
-  ): Promise<number> {
-    const [row] = await tx
-      .select({ n: count() })
-      .from(memberships)
-      .innerJoin(
-        membershipRoles,
-        and(
-          eq(membershipRoles.companyId, memberships.companyId),
-          eq(membershipRoles.userId, memberships.userId),
-        ),
-      )
-      .innerJoin(
-        roles,
-        and(
-          eq(roles.id, membershipRoles.roleId),
-          eq(roles.companyId, membershipRoles.companyId),
-        ),
-      )
-      .where(
-        and(
-          eq(memberships.companyId, companyId),
-          eq(memberships.status, 'active'),
-          ne(memberships.userId, userId),
-          eq(roles.isSystem, true),
-        ),
-      );
-
-    return row.n;
   }
 
   private async withRoles(

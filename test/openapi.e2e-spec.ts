@@ -145,6 +145,10 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     statuses: ['200', '400', '401', '403', '404', '429'],
     bearer: true,
   },
+  'post /companies/{id}/leave': {
+    statuses: ['204', '400', '401', '403', '409', '429'],
+    bearer: true,
+  },
   // The bearer token is optional there (an existing account must send it).
   'post /invitations/accept': {
     statuses: ['200', '400', '401', '403', '409', '429'],
@@ -347,12 +351,13 @@ describe('OpenAPI document (e2e)', () => {
   });
 
   // companies S7: renaming happens in the active company, and so do the logo
-  // routes (frontend-readiness T7b).
-  it('documents the required X-Company-Id header on PATCH /companies/{id} and its logo routes', () => {
+  // routes (frontend-readiness T7b) and leaving it (T6).
+  it('documents the required X-Company-Id header on PATCH /companies/{id}, its logo routes and leave', () => {
     for (const [path, method] of [
       ['/companies/{id}', 'patch'],
       ['/companies/{id}/logo', 'put'],
       ['/companies/{id}/logo', 'delete'],
+      ['/companies/{id}/leave', 'post'],
     ] as const) {
       const op = live.paths[path][method] as Operation & {
         parameters?: { name: string; in: string; required?: boolean }[];

@@ -172,6 +172,7 @@ describe('Company members (e2e)', () => {
         status: 'active',
         roles: [{ id: adminRoleId, name: 'Admin' }],
         isAdmin: true,
+        bound: false,
       });
       expect(byId[manager.id]).toMatchObject({
         status: 'active',
@@ -268,6 +269,7 @@ describe('Company members (e2e)', () => {
         status: 'active',
         roles: [{ id: editorsId, name: 'Editors' }],
         isAdmin: false,
+        bound: false,
       });
       const outsider = await signUp('outsider');
       // An invited account is not a member until it accepts.
@@ -298,6 +300,20 @@ describe('Company members (e2e)', () => {
         .set('X-Company-Id', companyId)
         .expect(200);
       expect(me.body.roles).toEqual([{ id: editorsId, name: 'Editors' }]);
+      // frontend-readiness T6: the invitation created the account, so the
+      // member cannot leave the company.
+      expect(await member({ id: me.body.id } as SignedUpUser)).toEqual({
+        userId: me.body.id,
+        email: 'new.person@example.com',
+        name: me.body.name,
+        username: me.body.username,
+        status: 'active',
+        roles: [{ id: editorsId, name: 'Editors' }],
+        isAdmin: false,
+        bound: true,
+      });
+      const listed = await as(http().get('/users').query({ q: 'new.person@' }), owner).expect(200);
+      expect(listed.body.items.map((m: { bound: boolean }) => m.bound)).toEqual([true]);
     });
 
     it('refuses roles the caller cannot grant, and the Admin role to non-Admins, creating nothing', async () => {
@@ -706,6 +722,7 @@ describe('Company members (e2e)', () => {
           status: 'active',
           roles: [{ id: editorsId, name: 'Editors' }],
           isAdmin: false,
+          bound: false,
         },
       ]);
       expect(body.nextCursor).toBe(latest.id);

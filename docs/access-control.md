@@ -95,8 +95,8 @@ Inviting:
 Accepting (`POST /invitations/accept`, optional bearer token, 10 per minute):
 
 - The token is checked first: unknown, used, expired, replaced, or of a deactivated company is the same 400 `invalid_invitation`.
-- A new email needs `password` (400 `password_required`) and gets a verified account, no personal company, and a token pair.
-- An existing account must be signed in as that email (401 `sign_in_required`, 403 `invitation_email_mismatch`) and only gets its membership activated.
+- A new email needs `password` (400 `password_required`) and gets a verified account, no personal company, and a token pair. Its membership is `bound` (`memberships.bound`): the account belongs to that company and cannot leave it.
+- An existing account must be signed in as that email (401 `sign_in_required`, 403 `invitation_email_mismatch`) and only gets its membership activated, never bound. Sign-up and `admin:create` never bind either.
 - The claim is one conditional `UPDATE ... WHERE accepted_at IS NULL AND expires_at > now()` in the acceptance transaction, so a token is used once.
 
 Managing:
@@ -105,6 +105,14 @@ Managing:
 - `InvitationService.cancel(companyId, invitationId, grantor)` (`DELETE /users/invitations/:invitationId`) locks company, invitation, then roles, checks `assertMayAssign()` on the roles it drops, and deletes the invitation and only an `invited` membership.
 - `InvitationService.resend()` (`POST /users/invitations/:invitationId/resend`, expired ones included) does the same checks and replaces the token.
 - An `invited` membership is not a member: `MemberRepository` never returns it (`GET /users`, `/users/:userId` and its actions answer 404), so invitations with and without an account look the same.
+
+Leaving (`POST /companies/:id/leave`, `CompanyService.leave()`):
+
+- `@Can.Anyone()` with `X-Company-Id` equal to `:id` (`companyInPath()`, 403 `company_mismatch`); without an active membership the global guard answers 403 `not_a_member` (the service answers the same to the platform admin who is not a member).
+- It locks the company, the membership (`CompanyRepository.lockMembership()`, `FOR UPDATE`), then the caller's roles, and refuses a `bound` membership (403 `company_bound`) and the last active Admin (409 `last_admin`).
+- It deletes the membership, and its `membership_roles` with it (cascade); other companies' rows are untouched. `users.tokenVersion` is not bumped. Coming back needs a new invitation.
+- Existing memberships were backfilled by `drizzle/*_backfill_bound_memberships`: a membership is bound when its account created no company (`companies.created_by`), is not a platform admin (those come from `admin:create`, never from an invitation), and has exactly one membership that is not `invited`. An `invited` row neither counts nor is bound; a `disabled` one counts, so an account whose only membership is disabled is bound to it.
+- During the rollout the previous version keeps serving after the migration ran, and it does not know the column: an account its invitations create meanwhile gets `bound = false` (the column default), so it may leave that company.
 
 Never insert memberships from another module: members join through `InvitationService.invite()`, which refuses roles of another company (400 `invalid_roles`).
 
@@ -115,7 +123,7 @@ Anything that grants permissions, roles or members' access follows the rules of 
 - No escalation: nobody grants, changes or removes a permission they do not hold (403 `permission_escalation`). A role's current and new permissions must both be among `user.permissions`, and the `Admin` role moves only at the hands of one of its holders or the platform admin.
 - Reuse `assertHolds()` (permissions set on or removed from something) and `assertMayAssign()` (roles given or taken, including the `Admin` rule) from `src/modules/role/utils/escalation.ts`, on the roles read with `RoleRepository.lockForGrant()` in the same transaction; never re-check permissions inline.
 - Call `InvitationService.invite()` from a request with the caller as `grantor` (`AuthUser` fits `Grantor`): it then checks both the roles given and the ones the replaced pending invitation drops, so re-inviting leaves no escalation hole. Without `grantor` no escalation is checked: leave it out only where no caller's grant is involved.
-- Anything that can remove an active Admin (its role, its membership) locks in this order inside one transaction: the company row (`RoleRepository.lockCompany()`), then the membership (`MemberRepository.lockStatus()`), then the roles (`lockForGrant()`/`lockForUpdate()`), and checks `MemberRepository.otherActiveAdmins()` after locking (409 `last_admin`). Another order risks deadlocks with `MemberService` and `InvitationService`.
+- Anything that can remove an active Admin (its role, its membership) locks in this order inside one transaction: the company row (`RoleRepository.lockCompany()`), then the membership (`MemberRepository.lockStatus()`, or `CompanyRepository.lockMembership()` when leaving), then the roles (`lockForGrant()`/`lockForUpdate()`), and checks `RoleRepository.otherActiveAdmins()` after locking (409 `last_admin`). Another order risks deadlocks with `MemberService`, `CompanyService.leave()` and `InvitationService`.
 - Deactivating a membership (`memberships.status = 'disabled'`) never bumps `users.tokenVersion`: that would sign the user out of every company. Access ends because `JwtAuth` checks the membership on every request with `X-Company-Id`.
 - Members routes refuse to act on the caller (403 `self_action_forbidden`): their own account goes through `/auth/*`.
 

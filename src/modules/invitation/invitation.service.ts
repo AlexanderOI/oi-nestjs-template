@@ -376,7 +376,7 @@ export class InvitationService {
         throw invalidInvitation();
       }
 
-      await this.join(invitation, userId, tx);
+      await this.join(invitation, userId, false, tx);
     });
 
     const owner = await this.userRepository.findTokenOwner(userId);
@@ -438,7 +438,7 @@ export class InvitationService {
             throw new UsernameCollision();
           }
 
-          await this.join(invitation, user.user.id, tx);
+          await this.join(invitation, user.user.id, true, tx);
 
           return user;
         });
@@ -465,16 +465,18 @@ export class InvitationService {
     throw new Error('Could not find a free username');
   }
 
-  // A membership disabled since the invitation stays disabled.
+  // A membership disabled since the invitation stays disabled. `bound` when
+  // the invitation created the account: it then belongs to the company.
   private async join(
     invitation: PendingInvitation,
     userId: string,
+    bound: boolean,
     tx: Transaction,
   ) {
     const active = await this.companyRepository.activateMembership(
       invitation.companyId,
       userId,
-      invitation.invitedBy,
+      { invitedBy: invitation.invitedBy, bound },
       tx,
     );
 

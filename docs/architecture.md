@@ -45,7 +45,7 @@ src/
       utils/               refresh-cookie.ts (cookie name, options, set/clear/read), avatar.ts
       dto/ handlers/ mails/ stores/
     authorization/         permission catalog, PermissionPolicy, @RequirePermission(), AuthUser; utils/error-descriptions.ts
-    company/               companies, their slug history (company_slugs) and memberships (company.schema.ts), /companies; utils/: slug.ts, logo.ts, company-in-path.ts
+    company/               companies, their slug history (company_slugs) and memberships (company.schema.ts), /companies (leaving one included); utils/: slug.ts, logo.ts, company-in-path.ts
     invitation/            POST /invitations/accept, InvitationService, InvitationRepository, the invitation email; InvitationModule and CompanyModule import each other with forwardRef
     member/                /users: the company's members and pending invitations; MemberRepository, no tables of its own
     permission/            GET /permissions: the company permission catalog with labels (no service or tables)

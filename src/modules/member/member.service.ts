@@ -220,7 +220,7 @@ export class MemberService {
     userId: string,
     tx: Transaction,
   ) {
-    if ((await this.memberRepository.otherActiveAdmins(companyId, userId, tx)) > 0) {
+    if ((await this.roleRepository.otherActiveAdmins(companyId, userId, tx)) > 0) {
       return;
     }
 

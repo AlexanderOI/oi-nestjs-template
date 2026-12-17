@@ -141,6 +141,14 @@ describe('Invitations (e2e)', () => {
     expect(mine.body).toEqual([
       expect.objectContaining({ id: companyId, isAdmin: true }),
     ]);
+    // frontend-readiness T6: the invitation created the account, so it
+    // belongs to this company.
+    expect(
+      await db
+        .select({ status: memberships.status, bound: memberships.bound })
+        .from(memberships)
+        .where(eq(memberships.userId, me.body.id)),
+    ).toEqual([{ status: 'active', bound: true }]);
     const [{ n }] = await db
       .select({ n: count() })
       .from(companies)
@@ -372,6 +380,15 @@ describe('Invitations (e2e)', () => {
       .set('X-Company-Id', companyId)
       .expect(200);
     expect(me.body.roles).toEqual([expect.objectContaining({ name: 'Admin' })]);
+    // frontend-readiness T6: an existing account is bound to no company.
+    expect(
+      (
+        await db
+          .select({ bound: memberships.bound })
+          .from(memberships)
+          .where(eq(memberships.userId, invitee.id))
+      ).map((row) => row.bound),
+    ).toEqual([false, false]);
     await http()
       .post('/auth/sign-in')
       .send({ email: invitee.email, password: 'secret-123' })

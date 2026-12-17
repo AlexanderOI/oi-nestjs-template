@@ -3,6 +3,7 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   inArray,
@@ -419,6 +420,42 @@ export class RoleRepository {
       );
 
     await this.grant(companyId, userId, roleIds, tx);
+  }
+
+  // Run after locking the company, the membership and its roles: those locks
+  // keep the count true until the transaction commits.
+  async otherActiveAdmins(
+    companyId: string,
+    userId: string,
+    tx: Transaction,
+  ): Promise<number> {
+    const [row] = await tx
+      .select({ n: count() })
+      .from(memberships)
+      .innerJoin(
+        membershipRoles,
+        and(
+          eq(membershipRoles.companyId, memberships.companyId),
+          eq(membershipRoles.userId, memberships.userId),
+        ),
+      )
+      .innerJoin(
+        roles,
+        and(
+          eq(roles.id, membershipRoles.roleId),
+          eq(roles.companyId, membershipRoles.companyId),
+        ),
+      )
+      .where(
+        and(
+          eq(memberships.companyId, companyId),
+          eq(memberships.status, 'active'),
+          ne(memberships.userId, userId),
+          eq(roles.isSystem, true),
+        ),
+      );
+
+    return row.n;
   }
 
   async names(

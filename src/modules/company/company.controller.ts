@@ -17,12 +17,14 @@ import { Can } from '@nestjs/authorization';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
 import type { StoredUpload } from '@nestjs/storage';
 import type { AuthUser } from '#/modules/authorization/auth-user';
+import { ApiCompanyHeader } from '#/modules/authorization/company-header';
 import { RequirePermission } from '#/modules/authorization/require-permission.decorator';
 import { CompanyService } from '#/modules/company/company.service';
 import { CompanyBySlugResponseDto } from '#/modules/company/dto/company-by-slug-response.dto';
@@ -210,6 +212,32 @@ export class CompanyController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CompanyResponseDto> {
     return this.companyService.removeLogo(authUser, id);
+  }
+
+  @ApiOperation({
+    summary: 'Leave the company',
+    description:
+      'The caller stops being a member of the company in the path, which must be the one in X-Company-Id: the membership and its roles are deleted, and coming back needs a new invitation. The account, its sessions and its other companies keep working; requests with this X-Company-Id answer 403 `not_a_member` at once. The last company may be left too: GET /companies/mine then answers an empty list. An account created by accepting this company\'s invitation (`bound` in GET /users) cannot leave it.',
+  })
+  @ApiNoContentResponse({ description: 'Left' })
+  @ApiErrorResponse(400, BAD_ID_OR_HEADER)
+  @ApiErrorResponse(
+    403,
+    'Not an active member (`code: not_a_member`, also the platform admin who is not one), deactivated company (`code: company_inactive`), X-Company-Id is another company (`code: company_mismatch`), or the account was created by this company\'s invitation (`code: company_bound`)',
+  )
+  @ApiErrorResponse(
+    409,
+    'The caller is the last active Admin of the company (`code: last_admin`)',
+  )
+  @ApiCompanyHeader({ required: true })
+  @Can.Anyone()
+  @Post(':id/leave')
+  @HttpCode(204)
+  leave(
+    @CurrentUser() authUser: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    return this.companyService.leave(authUser, id);
   }
 
   @ApiOperation({

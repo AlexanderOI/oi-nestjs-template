@@ -45,7 +45,7 @@ This file holds the rules for every task. Before working in an area, read its gu
 - Never write a custom guard, JWT logic or password hashing: extend `src/modules/auth/`.
 - Company-owned data: the table has `company_id` (in a composite foreign key when it points at another company-owned row). Every repository method on those rows takes a required `companyId` and filters on it, lookups by id included. The service passes `user.companyId`, never a body or query value. Every new company-scoped route is covered in `test/isolation.e2e-spec.ts`.
 - No permission escalation: grants and role changes use `assertHolds()` / `assertMayAssign()` (`src/modules/role/utils/escalation.ts`) on roles read with `RoleRepository.lockForGrant()` in the same transaction; never re-check inline. `InvitationService.invite()` called from a request always gets the caller as `grantor`.
-- Anything that can remove an active Admin locks the company, then the membership, then the roles, in one transaction, and checks `MemberRepository.otherActiveAdmins()` after locking (409 `last_admin`). Another order risks deadlocks.
+- Anything that can remove an active Admin locks the company, then the membership, then the roles, in one transaction, and checks `RoleRepository.otherActiveAdmins()` after locking (409 `last_admin`). Another order risks deadlocks.
 - Members join only through `InvitationService`; never insert memberships from another module. Deactivating a membership never bumps `users.tokenVersion`.
 - Invitation and email tokens are stored only as hashes; email job ids are never built from a secret. Never interpolate secrets into log messages.
 - `JwtAuth` builds `AuthUser` with at most two queries per request: keep it at that cost.

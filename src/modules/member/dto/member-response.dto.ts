@@ -29,6 +29,12 @@ export class MemberResponseDto {
   status: MemberStatus;
 
   @ApiProperty({
+    description:
+      'Whether the account was created by accepting this company\'s invitation: it belongs to the company and cannot leave it',
+  })
+  bound: boolean;
+
+  @ApiProperty({
     type: [MemberRoleResponseDto],
     description: 'The Admin role first, then by name',
   })

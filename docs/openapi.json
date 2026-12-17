@@ -496,6 +496,10 @@
       },
       "MemberResponseDto": {
         "properties": {
+          "bound": {
+            "description": "Whether the account was created by accepting this company's invitation: it belongs to the company and cannot leave it",
+            "type": "boolean"
+          },
           "email": {
             "type": "string"
           },
@@ -532,6 +536,7 @@
         "required": [
           "userId",
           "status",
+          "bound",
           "roles",
           "isAdmin",
           "email",
@@ -2906,6 +2911,96 @@
           }
         ],
         "summary": "Deactivate a company (platform admin)",
+        "tags": [
+          "companies"
+        ]
+      }
+    },
+    "/companies/{id}/leave": {
+      "post": {
+        "description": "The caller stops being a member of the company in the path, which must be the one in X-Company-Id: the membership and its roles are deleted, and coming back needs a new invitation. The account, its sessions and its other companies keep working; requests with this X-Company-Id answer 403 `not_a_member` at once. The last company may be left too: GET /companies/mine then answers an empty list. An account created by accepting this company's invitation (`bound` in GET /users) cannot leave it.",
+        "operationId": "CompanyController_leave",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Left"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The id is not a UUID, or no X-Company-Id (`code: company_required`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not an active member (`code: not_a_member`, also the platform admin who is not one), deactivated company (`code: company_inactive`), X-Company-Id is another company (`code: company_mismatch`), or the account was created by this company's invitation (`code: company_bound`)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is the last active Admin of the company (`code: last_admin`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Leave the company",
         "tags": [
           "companies"
         ]
