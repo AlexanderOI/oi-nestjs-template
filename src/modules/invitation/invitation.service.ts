@@ -17,10 +17,10 @@ import { CompanyRepository } from '#/modules/company/company.repository';
 import type { AcceptInvitationDto } from '#/modules/invitation/dto/accept-invitation.dto';
 import {
   InvitationRepository,
-  type InvitationSort,
   type PendingInvitation,
 } from '#/modules/invitation/invitation.repository';
 import { InvitationMail } from '#/modules/invitation/mails/invitation.mail';
+import type { InvitationSort } from '#/modules/invitation/utils/invitation-sorts';
 import {
   assertMayAssign,
   type Grantor,

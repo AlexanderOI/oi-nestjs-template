@@ -18,7 +18,7 @@ import {
   invalidRoles,
 } from '#/modules/role/utils/escalation';
 import { RoleRepository } from '#/modules/role/role.repository';
-import type { InvitationSort } from '#/modules/invitation/invitation.repository';
+import type { InvitationSort } from '#/modules/invitation/utils/invitation-sorts';
 import type { ListInvitationsQueryDto } from '#/modules/member/dto/list-invitations-query.dto';
 import type {
   ListMembersQueryDto,

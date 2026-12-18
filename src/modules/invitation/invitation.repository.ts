@@ -4,17 +4,11 @@ import { and, count, eq, exists, gt, isNull, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { companies } from '#/modules/company/company.schema';
 import { invitations } from '#/modules/invitation/invitation.schema';
+import type { InvitationSort } from '#/modules/invitation/utils/invitation-sorts';
 import { users } from '#/modules/user/user.schema';
-import {
-  InvalidCursorError,
-  type PageWindow,
-  toPage,
-} from '#/platform/pagination/pagination';
-import { keyset, orderBy } from '#/platform/pagination/utils/keyset';
+import type { Page, PageWindow } from '#/platform/pagination/pagination';
+import { keysetPage } from '#/platform/pagination/utils/keyset-page';
 import { contains } from '#/platform/pagination/utils/search';
-
-export const INVITATION_SORTS = ['createdAt', 'email'] as const;
-export type InvitationSort = (typeof INVITATION_SORTS)[number];
 
 export interface PendingInvitation {
   id: string;
@@ -86,51 +80,46 @@ export class InvitationRepository {
   // `after` may be an invitation of the company accepted or expired since the
   // previous page: it still marks the position. Any other id, another
   // company's included, is InvalidCursorError.
-  async page(companyId: string, window: PageWindow<InvitationSort>) {
-    const { limit, after, offset, sort, q } = window;
-    const key = sortKeys[sort.field];
-    const filter = and(
-      eq(invitations.companyId, companyId),
-      live(),
-      q ? contains(invitations.email, q) : undefined,
-    );
-    const afterItem = (id: string) =>
-      this.db
-        .select({ key, id: invitations.id })
-        .from(invitations)
-        .where(and(eq(invitations.companyId, companyId), eq(invitations.id, id)));
-
-    const [rows, [{ total }], found] = await Promise.all([
-      this.db
-        .select({
-          id: invitations.id,
-          email: invitations.email,
-          roleIds: invitations.roleIds,
-          expiresAt: invitations.expiresAt,
-          createdAt: invitations.createdAt,
-          invitedById: users.id,
-          invitedByName: users.name,
-        })
-        .from(invitations)
-        .leftJoin(users, eq(users.id, invitations.invitedBy))
-        .where(
-          and(
-            filter,
-            after
-              ? keyset(key, invitations.id, sort.direction, afterItem(after))
-              : undefined,
+  async page(
+    companyId: string,
+    window: PageWindow<InvitationSort>,
+  ): Promise<Page<ListedInvitation>> {
+    return keysetPage(window, {
+      keys: sortKeys,
+      id: invitations.id,
+      filter: and(
+        eq(invitations.companyId, companyId),
+        live(),
+        window.q ? contains(invitations.email, window.q) : undefined,
+      ),
+      rows: ({ where, orderBy, limit, offset }) =>
+        this.db
+          .select({
+            id: invitations.id,
+            email: invitations.email,
+            roleIds: invitations.roleIds,
+            expiresAt: invitations.expiresAt,
+            createdAt: invitations.createdAt,
+            invitedById: users.id,
+            invitedByName: users.name,
+          })
+          .from(invitations)
+          .leftJoin(users, eq(users.id, invitations.invitedBy))
+          .where(where)
+          .orderBy(...orderBy)
+          .limit(limit)
+          .offset(offset),
+      count: (where) =>
+        this.db.select({ total: count() }).from(invitations).where(where),
+      item: (key, id) =>
+        this.db
+          .select({ key, id: invitations.id })
+          .from(invitations)
+          .where(
+            and(eq(invitations.companyId, companyId), eq(invitations.id, id)),
           ),
-        )
-        .orderBy(...orderBy(key, invitations.id, sort.direction))
-        .limit(limit + 1)
-        .offset(offset),
-      this.db.select({ total: count() }).from(invitations).where(filter),
-      after ? afterItem(after) : [],
-    ]);
-
-    if (after && found.length === 0) throw new InvalidCursorError();
-
-    return toPage<ListedInvitation>(rows, window, total, (row) => row.id);
+      cursorOf: (row) => row.id,
+    });
   }
 
   // Locked until `tx` ends; `expired: true` also finds an expired one.

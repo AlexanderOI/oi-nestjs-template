@@ -27,6 +27,7 @@ export const companies = pgTable(
   (t) => [
     index('companies_created_by_idx').on(t.createdBy),
     index('companies_created_at_id_idx').on(t.createdAt, t.id),
+    index('companies_lower_name_id_idx').on(sql`lower(${t.name})`, t.id),
   ],
 );
 

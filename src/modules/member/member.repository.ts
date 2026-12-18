@@ -6,12 +6,8 @@ import { memberships } from '#/modules/company/company.schema';
 import type { MemberSort } from '#/modules/member/dto/list-members-query.dto';
 import { membershipRoles, roles } from '#/modules/role/role.schema';
 import { users } from '#/modules/user/user.schema';
-import {
-  InvalidCursorError,
-  type PageWindow,
-  toPage,
-} from '#/platform/pagination/pagination';
-import { keyset, orderBy } from '#/platform/pagination/utils/keyset';
+import type { PageWindow } from '#/platform/pagination/pagination';
+import { keysetPage } from '#/platform/pagination/utils/keyset-page';
 import { contains } from '#/platform/pagination/utils/search';
 
 export interface Member {
@@ -62,8 +58,7 @@ export class MemberRepository {
     window: PageWindow<MemberSort>,
     { status }: MemberFilter,
   ) {
-    const { limit, after, offset, sort, q } = window;
-    const key = sortKeys[sort.field];
+    const { q } = window;
     const filter = and(
       eq(memberships.companyId, companyId),
       isMember,
@@ -76,46 +71,40 @@ export class MemberRepository {
           )
         : undefined,
     );
-    const afterItem = (userId: string) =>
-      this.db
-        .select({ key, userId: memberships.userId })
-        .from(memberships)
-        .innerJoin(users, eq(users.id, memberships.userId))
-        .where(
-          and(
-            eq(memberships.companyId, companyId),
-            eq(memberships.userId, userId),
-            isMember,
+
+    const page = await keysetPage(window, {
+      keys: sortKeys,
+      id: memberships.userId,
+      filter,
+      rows: ({ where, orderBy, limit, offset }) =>
+        this.db
+          .select(columns)
+          .from(memberships)
+          .innerJoin(users, eq(users.id, memberships.userId))
+          .where(where)
+          .orderBy(...orderBy)
+          .limit(limit)
+          .offset(offset),
+      count: (where) =>
+        this.db
+          .select({ total: count() })
+          .from(memberships)
+          .innerJoin(users, eq(users.id, memberships.userId))
+          .where(where),
+      item: (key, userId) =>
+        this.db
+          .select({ key, userId: memberships.userId })
+          .from(memberships)
+          .innerJoin(users, eq(users.id, memberships.userId))
+          .where(
+            and(
+              eq(memberships.companyId, companyId),
+              eq(memberships.userId, userId),
+              isMember,
+            ),
           ),
-        );
-
-    const [rows, [{ total }], found] = await Promise.all([
-      this.db
-        .select(columns)
-        .from(memberships)
-        .innerJoin(users, eq(users.id, memberships.userId))
-        .where(
-          and(
-            filter,
-            after
-              ? keyset(key, memberships.userId, sort.direction, afterItem(after))
-              : undefined,
-          ),
-        )
-        .orderBy(...orderBy(key, memberships.userId, sort.direction))
-        .limit(limit + 1)
-        .offset(offset),
-      this.db
-        .select({ total: count() })
-        .from(memberships)
-        .innerJoin(users, eq(users.id, memberships.userId))
-        .where(filter),
-      after ? afterItem(after) : [],
-    ]);
-
-    if (after && found.length === 0) throw new InvalidCursorError();
-
-    const page = toPage(rows, window, total, (row) => row.userId);
+      cursorOf: (row) => row.userId,
+    });
 
     return { ...page, items: await this.withRoles(companyId, page.items, this.db) };
   }

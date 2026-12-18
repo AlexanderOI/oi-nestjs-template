@@ -3,12 +3,8 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { isUniqueViolation } from '#/platform/database/errors';
-import {
-  InvalidCursorError,
-  type PageWindow,
-  toPage,
-} from '#/platform/pagination/pagination';
-import { keyset, orderBy } from '#/platform/pagination/utils/keyset';
+import type { PageWindow } from '#/platform/pagination/pagination';
+import { keysetPage } from '#/platform/pagination/utils/keyset-page';
 import { contains } from '#/platform/pagination/utils/search';
 import type { CompanySort } from '#/modules/company/dto/list-companies-query.dto';
 import {
@@ -135,37 +131,27 @@ export class CompanyRepository {
   }
 
   async page(window: PageWindow<CompanySort>) {
-    const { limit, after, offset, sort, q } = window;
-    const key = sortKeys[sort.field];
-    const filter = q ? contains(companies.name, q) : undefined;
-    const afterItem = (id: string) =>
-      this.db
-        .select({ key, id: companies.id })
-        .from(companies)
-        .where(eq(companies.id, id));
-
-    const [rows, [{ total }], found] = await Promise.all([
-      this.db
-        .select(columns)
-        .from(companies)
-        .where(
-          and(
-            filter,
-            after
-              ? keyset(key, companies.id, sort.direction, afterItem(after))
-              : undefined,
-          ),
-        )
-        .orderBy(...orderBy(key, companies.id, sort.direction))
-        .limit(limit + 1)
-        .offset(offset),
-      this.db.select({ total: count() }).from(companies).where(filter),
-      after ? afterItem(after) : [],
-    ]);
-
-    if (after && found.length === 0) throw new InvalidCursorError();
-
-    return toPage(rows, window, total, (row) => row.id);
+    return keysetPage(window, {
+      keys: sortKeys,
+      id: companies.id,
+      filter: window.q ? contains(companies.name, window.q) : undefined,
+      rows: ({ where, orderBy, limit, offset }) =>
+        this.db
+          .select(columns)
+          .from(companies)
+          .where(where)
+          .orderBy(...orderBy)
+          .limit(limit)
+          .offset(offset),
+      count: (where) =>
+        this.db.select({ total: count() }).from(companies).where(where),
+      item: (key, id) =>
+        this.db
+          .select({ key, id: companies.id })
+          .from(companies)
+          .where(eq(companies.id, id)),
+      cursorOf: (row) => row.id,
+    });
   }
 
   // Updates companies before reserving in company_slugs, the order create

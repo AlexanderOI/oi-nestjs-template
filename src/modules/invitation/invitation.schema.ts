@@ -33,6 +33,7 @@ export const invitations = pgTable(
       t.createdAt,
       t.id,
     ),
+    index('invitations_company_id_email_id_idx').on(t.companyId, t.email, t.id),
     uniqueIndex('invitations_pending_company_id_email_key')
       .on(t.companyId, t.email)
       .where(sql`${t.acceptedAt} is null`),
