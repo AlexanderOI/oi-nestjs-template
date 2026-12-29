@@ -6,6 +6,17 @@ describe('validateEnv', () => {
     JWT_SECRET: 'a'.repeat(32),
     APP_URL: 'http://localhost:5173',
   };
+  const production = {
+    ...valid,
+    NODE_ENV: 'production',
+    STORAGE_DRIVER: 's3',
+    S3_ENDPOINT: 'https://account123.r2.cloudflarestorage.com',
+    S3_PUBLIC_BUCKET: 'app-public',
+    S3_PRIVATE_BUCKET: 'app-private',
+    S3_PUBLIC_URL: 'https://cdn.example.com',
+    AWS_ACCESS_KEY_ID: 'r2-access-key',
+    AWS_SECRET_ACCESS_KEY: 'r2-secret-key',
+  };
 
   it('applies defaults and converts numbers', () => {
     const env = validateEnv({ ...valid, PORT: '8000' });
@@ -122,15 +133,29 @@ describe('validateEnv', () => {
     expect(env.STORAGE_SIGNING_KEY).toBeUndefined();
   });
 
+  it.each([
+    ['unset', {}],
+    ['local', { STORAGE_DRIVER: 'local', STORAGE_SIGNING_KEY: 'k'.repeat(32) }],
+  ])(
+    'refuses production with STORAGE_DRIVER %s (local files are lost on every deploy)',
+    (_case, storage) => {
+      expect(() =>
+        validateEnv({ ...valid, NODE_ENV: 'production', ...storage }),
+      ).toThrow('NODE_ENV=production needs STORAGE_DRIVER=s3');
+    },
+  );
+
+  it('accepts production with STORAGE_DRIVER=s3', () => {
+    expect(validateEnv(production).STORAGE_DRIVER).toBe('s3');
+  });
+
   it('defaults the refresh cookie to SameSite lax, no domain, Secure only in production', () => {
     const env = validateEnv(valid);
 
     expect(env.REFRESH_COOKIE_SAME_SITE).toBe('lax');
     expect(env.REFRESH_COOKIE_DOMAIN).toBeUndefined();
     expect(env.REFRESH_COOKIE_SECURE).toBe(false);
-    expect(
-      validateEnv({ ...valid, NODE_ENV: 'production' }).REFRESH_COOKIE_SECURE,
-    ).toBe(true);
+    expect(validateEnv(production).REFRESH_COOKIE_SECURE).toBe(true);
     expect(
       validateEnv({ ...valid, NODE_ENV: 'test' }).REFRESH_COOKIE_SECURE,
     ).toBe(false);
@@ -138,8 +163,7 @@ describe('validateEnv', () => {
 
   it('reads the refresh cookie settings', () => {
     const env = validateEnv({
-      ...valid,
-      NODE_ENV: 'production',
+      ...production,
       REFRESH_COOKIE_SAME_SITE: 'none',
       REFRESH_COOKIE_DOMAIN: '.example.com',
       REFRESH_COOKIE_SECURE: 'true',
@@ -152,8 +176,7 @@ describe('validateEnv', () => {
     });
     expect(
       validateEnv({
-        ...valid,
-        NODE_ENV: 'production',
+        ...production,
         REFRESH_COOKIE_SECURE: 'false',
       }).REFRESH_COOKIE_SECURE,
     ).toBe(false);
@@ -165,8 +188,7 @@ describe('validateEnv', () => {
 
   it('treats an empty REFRESH_COOKIE_SAME_SITE, REFRESH_COOKIE_DOMAIN or REFRESH_COOKIE_SECURE as unset', () => {
     const env = validateEnv({
-      ...valid,
-      NODE_ENV: 'production',
+      ...production,
       REFRESH_COOKIE_SAME_SITE: '',
       REFRESH_COOKIE_DOMAIN: '',
       REFRESH_COOKIE_SECURE: '',
@@ -179,8 +201,7 @@ describe('validateEnv', () => {
 
   it('accepts REFRESH_COOKIE_SAME_SITE=none in production without REFRESH_COOKIE_SECURE (Secure by default)', () => {
     const env = validateEnv({
-      ...valid,
-      NODE_ENV: 'production',
+      ...production,
       REFRESH_COOKIE_SAME_SITE: 'none',
     });
 
@@ -193,7 +214,7 @@ describe('validateEnv', () => {
     ['the development default', {}],
     [
       'NODE_ENV=production and REFRESH_COOKIE_SECURE=false',
-      { NODE_ENV: 'production', REFRESH_COOKIE_SECURE: 'false' },
+      { ...production, REFRESH_COOKIE_SECURE: 'false' },
     ],
   ])(
     'rejects REFRESH_COOKIE_SAME_SITE=none with %s (browsers drop it without Secure)',

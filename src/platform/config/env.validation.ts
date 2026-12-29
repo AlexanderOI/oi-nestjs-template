@@ -172,8 +172,20 @@ export class EnvironmentVariables {
 
   // local: two folders under STORAGE_ROOT, served by the app (development and
   // tests). s3: two buckets of an S3-compatible store (Cloudflare R2 in
-  // production), which need every S3_* and AWS_* variable below.
+  // production), which need every S3_* and AWS_* variable below. Production
+  // refuses local: the container's files are lost on every deploy.
   @IsIn(['local', 's3'])
+  @ValidateBy({
+    name: 'productionNeedsS3',
+    validator: {
+      validate: (value: unknown, args) =>
+        value !== 'local' ||
+        (args?.object as EnvironmentVariables | undefined)?.NODE_ENV !==
+          'production',
+      defaultMessage: () =>
+        'NODE_ENV=production needs STORAGE_DRIVER=s3 (local files are lost on every deploy)',
+    },
+  })
   STORAGE_DRIVER: 'local' | 's3' = 'local';
 
   @IsString()

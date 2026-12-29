@@ -330,7 +330,7 @@ Uploaded files live on two disks (`src/platform/storage/`, see [architecture.md]
 
 | Variable | |
 | --- | --- |
-| `STORAGE_DRIVER` | `local` (default; development and tests) or `s3` (Cloudflare R2 in production) |
+| `STORAGE_DRIVER` | `local` (default; development and tests) or `s3` (Cloudflare R2 or another S3-compatible store), required with `NODE_ENV=production` |
 | `STORAGE_ROOT` | `local` only: the folder that holds `public/` and `private/`, default `./storage` (git-ignored) |
 | `STORAGE_SIGNING_KEY` | `local` only, required there: at least 32 characters (`openssl rand -base64 32`); signs the private files' URLs |
 | `S3_ENDPOINT` | `s3`: `https://<account id>.r2.cloudflarestorage.com` |
@@ -339,7 +339,7 @@ Uploaded files live on two disks (`src/platform/storage/`, see [architecture.md]
 | `S3_PUBLIC_URL` | `s3`: the public bucket's public domain or CDN, e.g. `https://files.example.com`; `url()` builds the public URLs under it |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | `s3`: the R2 API token's access key id and secret |
 
-With `s3` the app refuses to start unless every `S3_*` and `AWS_*` variable is set; with `local` it needs `STORAGE_SIGNING_KEY`.
+With `s3` the app refuses to start unless every `S3_*` and `AWS_*` variable is set; with `local` it needs `STORAGE_SIGNING_KEY`. With `NODE_ENV=production` it also refuses `local`: the container's files are lost on every deploy.
 
 With `local` the app serves the files itself at `http://localhost:PORT`: `GET /public/<key>` (public disk) and `GET /files?key=...&signature=...` (private disk, signed URLs). Both routes answer 404 with `s3`: the CDN serves the public bucket and R2 verifies its own signed URLs. Files on a container's disk are lost on every deploy and not shared between instances: never use `local` in production.
 
@@ -384,11 +384,11 @@ Create it on the VPS in the repository root (not in `deploy/`). It is git-ignore
 | `SIGNUP_ENABLED`, `MAX_COMPANIES_PER_USER` | optional: `true` (`false` turns public sign-up off) and `10` (companies a user may create, the personal one included) |
 | `SHUTDOWN_DELAY_MS`, `STOP_GRACE_PERIOD` | optional: `0` and `60s` (see below) |
 | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_USERNAME` | optional: the first admin (see [First admin](#first-admin)) |
-| `STORAGE_DRIVER=s3`, `S3_ENDPOINT`, `S3_PUBLIC_BUCKET`, `S3_PRIVATE_BUCKET`, `S3_PUBLIC_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | required: Cloudflare R2 (see [File storage (R2)](#file-storage-r2)). Without `STORAGE_DRIVER=s3` the app uses local disks, which need `STORAGE_SIGNING_KEY` to start and lose the files on every deploy |
+| `STORAGE_DRIVER=s3`, `S3_ENDPOINT`, `S3_PUBLIC_BUCKET`, `S3_PRIVATE_BUCKET`, `S3_PUBLIC_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | required: Cloudflare R2 (see [File storage (R2)](#file-storage-r2)). Without `STORAGE_DRIVER=s3` the app refuses to start in production |
 
 The compose file sets `NODE_ENV=production`, `PORT=3000`, `TRUST_PROXY=1` (one proxy: Caddy) and builds `DATABASE_URL` and `REDIS_URL` for the internal hostnames from the two passwords: don't set them in the file.
 
-> **Upgrading a deployment made before file storage existed:** add the storage variables above to `.env.production` **before** deploying. The release step does not load the app, so it passes without them; then the new app exits at startup (`STORAGE_SIGNING_KEY is required with STORAGE_DRIVER=local`, or the validation error for a missing `S3_*` variable) and keeps restarting, after the old one was already replaced.
+> **Upgrading a deployment made before file storage existed:** add the storage variables above to `.env.production` **before** deploying. The release step does not load the app, so it passes without them; then the new app exits at startup (`NODE_ENV=production needs STORAGE_DRIVER=s3`, or the validation error for a missing `S3_*` variable) and keeps restarting, after the old one was already replaced.
 
 ### Deploying
 
