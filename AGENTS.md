@@ -4,13 +4,13 @@ NestJS 12 API template: ESM, Bun, Drizzle + PostgreSQL, BullMQ + Redis, Vitest. 
 
 This file holds the rules for every task. Before working in an area, read its guide:
 
-| Before you touch | Read |
-| --- | --- |
-| modules, controllers, services, repositories, DTOs, schemas, migrations, errors, OpenAPI decorators | [`docs/architecture.md`](docs/architecture.md) |
-| auth, permissions, roles, companies, members, invitations, or any company-owned table | [`docs/access-control.md`](docs/access-control.md) |
-| queues, workers, jobs, emails | [`docs/background-jobs.md`](docs/background-jobs.md) |
-| env vars, logs, health, shutdown, Redis, Docker deploy | [`docs/guide.md`](docs/guide.md) (Operations, Deploy) |
-| API behaviour: routes, limits, error codes | [`docs/guide.md`](docs/guide.md), `docs/openapi.json` |
+| Before you touch                                                                                    | Read                                                  |
+| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| modules, controllers, services, repositories, DTOs, schemas, migrations, errors, OpenAPI decorators | [`docs/architecture.md`](docs/architecture.md)        |
+| auth, permissions, roles, companies, members, invitations, or any company-owned table               | [`docs/access-control.md`](docs/access-control.md)    |
+| queues, workers, jobs, emails                                                                       | [`docs/background-jobs.md`](docs/background-jobs.md)  |
+| env vars, logs, health, shutdown, Redis, Docker deploy                                              | [`docs/guide.md`](docs/guide.md) (Operations, Deploy) |
+| API behaviour: routes, limits, error codes                                                          | [`docs/guide.md`](docs/guide.md), `docs/openapi.json` |
 
 ## Commands
 
