@@ -33,7 +33,9 @@ export const companies = pgTable(
 
 // Every slug a company has had, its current one included: a slug stays
 // reserved for its company forever, so an old link never leads to another
-// company. The primary key is what refuses a slug to a second company.
+// company. The primary key is what refuses a slug to a second company, and
+// the companies_reserve_slug trigger (a custom migration) reserves the slugs
+// of any write to companies, the app's or not.
 export const companySlugs = pgTable(
   'company_slugs',
   {

@@ -121,7 +121,7 @@ export class CompanyController {
   @ApiOperation({
     summary: 'Find one of your companies by its slug',
     description:
-      'Resolves a current or earlier slug (slugs a company had stay reserved for it) for an active member of the active company, or for the platform admin; needs no X-Company-Id. `redirected` is true for an earlier slug: redirect to `slug`. Any other company answers 404 exactly like a missing slug.',
+      'Resolves a current or earlier slug (slugs a company had stay reserved for it; case and surrounding spaces are ignored) for an active member of the active company, or for the platform admin; needs no X-Company-Id. `redirected` is true for an earlier slug: redirect to `slug`. Any other company answers 404 exactly like a missing slug.',
   })
   @ApiOkResponse({ type: CompanyBySlugResponseDto })
   @ApiErrorResponse(404, 'No such company, or not one of yours')

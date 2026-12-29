@@ -137,8 +137,8 @@ describe('migrations: company slug history', { timeout: 30_000 }, () => {
       ),
     ).rejects.toMatchObject({ code: '23505' });
     await client.exec(`DELETE FROM companies WHERE slug = 'acme'`);
-    expect(await rows('SELECT count(*)::int AS n FROM company_slugs')).toEqual([
-      { n: 0 },
+    expect(await rows('SELECT slug FROM company_slugs')).toEqual([
+      { slug: 'globex' },
     ]);
   });
 });

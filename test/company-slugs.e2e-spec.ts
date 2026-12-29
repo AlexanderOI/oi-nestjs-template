@@ -298,13 +298,40 @@ describe('Company slugs (e2e)', () => {
       });
     });
 
+    it('trims and lowercases the slug before looking it up', async () => {
+      const { owner, id } = await renamed('case-old', 'case-new');
+      const stranger = await signUp();
+      const missing = await bySlug(stranger, 'case-missing').expect(404);
+
+      for (const slug of ['CASE-NEW', 'Case-New', encodeURIComponent(' case-new ')]) {
+        expect((await bySlug(owner, slug).expect(200)).body).toEqual({
+          id,
+          slug: 'case-new',
+          name: 'Co case-old',
+          logoUrl: '',
+          redirected: false,
+        });
+        expect((await bySlug(stranger, slug).expect(404)).text).toBe(missing.text);
+      }
+      for (const slug of ['CASE-OLD', encodeURIComponent('case-old ')]) {
+        expect((await bySlug(owner, slug).expect(200)).body).toEqual({
+          id,
+          slug: 'case-new',
+          name: 'Co case-old',
+          logoUrl: '',
+          redirected: true,
+        });
+        expect((await bySlug(stranger, slug).expect(404)).text).toBe(missing.text);
+      }
+    });
+
     it('answers 401 without a token', async () => {
       const res = await bySlug(null, 'find-me').expect(401);
       expect(res.body.code).toBe('missing_credentials');
     });
 
     it('answers every slug the caller may not see byte for byte like a missing one', async () => {
-      const { id } = await renamed('hid-old', 'hid-new');
+      const { owner, id } = await renamed('hid-old', 'hid-new');
       const stranger = await signUp();
       const offOwner = await signUp();
       const root = await platformAdmin();
@@ -318,6 +345,13 @@ describe('Company slugs (e2e)', () => {
       for (const slug of ['hid-old', 'hid-new', 'HID-NEW', encodeURIComponent('hid-new ')]) {
         const res = await bySlug(stranger, slug).expect(404);
         expect(res.text).toBe(missing.text);
+      }
+      for (const slug of ['HID-NEW', encodeURIComponent('hid-new ')]) {
+        expect((await bySlug(owner, slug).expect(200)).body).toMatchObject({
+          id,
+          slug: 'hid-new',
+          redirected: false,
+        });
       }
       for (const slug of ['hid-off', 'hid-off-new']) {
         const res = await bySlug(offOwner, slug).expect(404);

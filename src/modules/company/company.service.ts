@@ -296,18 +296,20 @@ export class CompanyService {
     return this.withLogoUrl(company);
   }
 
-  // A slug of a company the caller may not see answers like a missing one, so
-  // nobody learns which slugs exist.
+  // A slug of a company the caller may not see answers like a missing one, in
+  // the same single query, so nobody learns which slugs exist. Slugs are
+  // stored lowercase, so `ACME` or ` acme ` find `acme`.
   async findBySlug(authUser: AuthUser, slug: string) {
-    const company = await this.companyRepository.findBySlug(slug);
-    if (!company || !(await this.maySee(authUser, company))) throw notFound();
+    const wanted = slug.trim().toLowerCase();
+    const company = await this.companyRepository.findVisibleBySlug(wanted, authUser);
+    if (!company) throw notFound();
 
     return {
       id: company.id,
       slug: company.slug,
       name: company.name,
       logoUrl: this.logoUrl(company.logo),
-      redirected: company.slug !== slug,
+      redirected: company.slug !== wanted,
     };
   }
 
@@ -365,16 +367,6 @@ export class CompanyService {
 
   private logoUrl(logo: string) {
     return logo && this.publicFiles.url(logo);
-  }
-
-  private async maySee(authUser: AuthUser, company: Company) {
-    if (authUser.isPlatformAdmin) return true;
-    if (!company.active) return false;
-
-    return (
-      (await this.companyRepository.membershipStatus(company.id, authUser.id)) ===
-      'active'
-    );
   }
 
   private async deleteLogoFile(key: string) {

@@ -1,6 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { Database, Executor, Transaction } from '#/database';
 import { isUniqueViolation } from '#/platform/database/errors';
 import type { PageWindow } from '#/platform/pagination/pagination';
@@ -88,21 +99,40 @@ export class CompanyRepository {
     return new Set([...current, ...reserved].map((row) => row.slug));
   }
 
-  // The company whose current or earlier slug it is; whoever asks must check
-  // they may see it.
-  async findBySlug(slug: string): Promise<Company | null> {
+  // The company whose current or earlier slug it is, only when the viewer may
+  // see it: the platform admin, or an active member of the active company.
+  // One query of the same shape whether the slug exists, is hidden or is
+  // visible, so its timing does not tell them apart.
+  async findVisibleBySlug(
+    slug: string,
+    viewer: { id: string; isPlatformAdmin: boolean },
+  ): Promise<Company | null> {
     const [company] = await this.db
       .select(columns)
       .from(companies)
+      .leftJoin(
+        memberships,
+        and(
+          eq(memberships.companyId, companies.id),
+          eq(memberships.userId, viewer.id),
+          eq(memberships.status, 'active'),
+        ),
+      )
       .where(
-        or(
-          eq(companies.slug, slug),
-          inArray(
-            companies.id,
-            this.db
-              .select({ id: companySlugs.companyId })
-              .from(companySlugs)
-              .where(eq(companySlugs.slug, slug)),
+        and(
+          or(
+            eq(companies.slug, slug),
+            inArray(
+              companies.id,
+              this.db
+                .select({ id: companySlugs.companyId })
+                .from(companySlugs)
+                .where(eq(companySlugs.slug, slug)),
+            ),
+          ),
+          or(
+            sql`${viewer.isPlatformAdmin}::boolean`,
+            and(eq(companies.active, true), isNotNull(memberships.userId)),
           ),
         ),
       )
