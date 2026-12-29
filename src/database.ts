@@ -12,6 +12,12 @@ export const relations = defineRelations(schema, (r) => ({
     invitations: r.many.invitations(),
     slugs: r.many.companySlugs(),
   },
+  auditLogs: {
+    user: r.one.users({
+      from: r.auditLogs.userId,
+      to: r.users.id,
+    }),
+  },
   companySlugs: {
     company: r.one.companies({
       from: r.companySlugs.companyId,

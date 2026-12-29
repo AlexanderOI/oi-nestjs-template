@@ -11,6 +11,8 @@ import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database, Transaction } from '#/database';
+import { AuditAction } from '#/modules/audit/audit-actions';
+import { AuditService } from '#/modules/audit/audit.service';
 import { linkMailJobId } from '#/modules/auth/mails/mail-job-id';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { CompanyRepository } from '#/modules/company/company.repository';
@@ -21,6 +23,7 @@ import {
 } from '#/modules/invitation/invitation.repository';
 import { InvitationMail } from '#/modules/invitation/mails/invitation.mail';
 import type { InvitationSort } from '#/modules/invitation/utils/invitation-sorts';
+import { invitationSnapshot } from '#/modules/invitation/utils/snapshot';
 import {
   assertMayAssign,
   type Grantor,
@@ -65,6 +68,7 @@ const hashToken = (token: string) =>
 class UsernameCollision extends Error {}
 
 export interface CreatedInvitation {
+  id: string;
   token: string;
   email: string;
   companyName: string;
@@ -86,6 +90,7 @@ export class InvitationService {
     private readonly mails: MailQueue,
     templates: MailTemplates,
     configService: ConfigService<EnvironmentVariables, true>,
+    private readonly auditService: AuditService,
   ) {
     templates.register(INVITATION_TEMPLATE, InvitationMail);
 
@@ -109,7 +114,7 @@ export class InvitationService {
     const wanted = [...new Set(roleIds.map((id) => id.toLowerCase()))];
     const normalized = email.trim().toLowerCase();
 
-    const created = await this.db.transaction(async (tx) => {
+    const { created, granted } = await this.db.transaction(async (tx) => {
       await this.roleRepository.lockCompany(companyId, tx);
       const pending =
         (await this.invitationRepository.pendingRoleIds(companyId, normalized, tx)) ??
@@ -127,17 +132,30 @@ export class InvitationService {
 
       if (grantor) assertMayAssign(grantor, found);
 
-      return this.create(
-        {
-          companyId,
-          companyName: company.name,
-          email: normalized,
-          invitedBy,
-          roleIds: wanted,
-        },
-        tx,
-      );
+      return {
+        created: await this.create(
+          {
+            companyId,
+            companyName: company.name,
+            email: normalized,
+            invitedBy,
+            roleIds: wanted,
+          },
+          tx,
+        ),
+        granted: found.filter((role) => wanted.includes(role.id)),
+      };
     });
+
+    if (invitedBy !== null) {
+      this.auditService.record({
+        action: AuditAction.INVITE_USER,
+        userId: invitedBy,
+        companyId,
+        entityId: created.id,
+        after: invitationSnapshot(created.email, granted),
+      });
+    }
 
     await this.send(created);
 
@@ -196,7 +214,7 @@ export class InvitationService {
     }
 
     const token = randomBytes(32).toString('base64url');
-    const { expiresAt } = await this.invitationRepository.replacePending(
+    const { id, expiresAt } = await this.invitationRepository.replacePending(
       {
         companyId,
         email: normalized,
@@ -208,7 +226,7 @@ export class InvitationService {
       tx,
     );
 
-    return { token, email: normalized, companyName, expiresAt };
+    return { id, token, email: normalized, companyName, expiresAt };
   }
 
   // The same fields whether or not the email has an account; only roles still
@@ -243,8 +261,12 @@ export class InvitationService {
   // Locks company, invitation, then roles, as invite() does. Cancelling drops
   // its roles, so `grantor` must be able to assign them; 404 whatever the
   // reason. Only an `invited` membership of its email is deleted.
-  async cancel(companyId: string, invitationId: string, grantor: Grantor) {
-    await this.db.transaction(async (tx) => {
+  async cancel(
+    companyId: string,
+    invitationId: string,
+    grantor: Grantor & { id: string },
+  ) {
+    const cancelled = await this.db.transaction(async (tx) => {
       await this.roleRepository.lockCompany(companyId, tx);
       const invitation = await this.invitationRepository.lockPending(
         companyId,
@@ -254,10 +276,13 @@ export class InvitationService {
 
       if (!invitation) throw invitationNotFound();
 
-      assertMayAssign(
-        grantor,
-        await this.roleRepository.lockForGrant(companyId, invitation.roleIds, tx),
+      const found = await this.roleRepository.lockForGrant(
+        companyId,
+        invitation.roleIds,
+        tx,
       );
+
+      assertMayAssign(grantor, found);
 
       await this.invitationRepository.delete(companyId, invitationId, tx);
       const userId = await this.userRepository.findIdByEmail(invitation.email, tx);
@@ -265,6 +290,16 @@ export class InvitationService {
       if (userId) {
         await this.companyRepository.removeInvitedMembership(companyId, userId, tx);
       }
+
+      return invitationSnapshot(invitation.email, found);
+    });
+
+    this.auditService.record({
+      action: AuditAction.CANCEL_INVITATION,
+      userId: grantor.id,
+      companyId,
+      entityId: invitationId,
+      before: cancelled,
     });
   }
 
@@ -280,7 +315,7 @@ export class InvitationService {
     const company = await this.companyRepository.findById(companyId);
     if (!company) throw invitationNotFound();
 
-    const created = await this.db.transaction(async (tx) => {
+    const { created, found } = await this.db.transaction(async (tx) => {
       await this.roleRepository.lockCompany(companyId, tx);
       const invitation = await this.invitationRepository.lockPending(
         companyId,
@@ -299,16 +334,27 @@ export class InvitationService {
 
       assertMayAssign(grantor, found);
 
-      return this.create(
-        {
-          companyId,
-          companyName: company.name,
-          email: invitation.email,
-          invitedBy,
-          roleIds: found.map((role) => role.id),
-        },
-        tx,
-      );
+      return {
+        created: await this.create(
+          {
+            companyId,
+            companyName: company.name,
+            email: invitation.email,
+            invitedBy,
+            roleIds: found.map((role) => role.id),
+          },
+          tx,
+        ),
+        found,
+      };
+    });
+
+    this.auditService.record({
+      action: AuditAction.RESEND_INVITATION,
+      userId: invitedBy,
+      companyId,
+      entityId: created.id,
+      after: invitationSnapshot(created.email, found),
     });
 
     await this.send(created);
@@ -370,7 +416,7 @@ export class InvitationService {
       });
     }
 
-    await this.db.transaction(async (tx) => {
+    const roles = await this.db.transaction(async (tx) => {
       const claimed = await this.invitationRepository.claim(
         invitation.companyId,
         tokenHash,
@@ -381,8 +427,10 @@ export class InvitationService {
         throw invalidInvitation();
       }
 
-      await this.join(invitation, userId, false, tx);
+      return this.join(invitation, userId, false, tx);
     });
+
+    this.recordAccepted(invitation, userId, roles);
 
     const owner = await this.userRepository.findTokenOwner(userId);
 
@@ -443,10 +491,12 @@ export class InvitationService {
             throw new UsernameCollision();
           }
 
-          await this.join(invitation, user.user.id, true, tx);
+          const roles = await this.join(invitation, user.user.id, true, tx);
 
-          return user;
+          return { ...user, roles };
         });
+
+        this.recordAccepted(invitation, created.user.id, created.roles);
 
         return this.issue(
           invitation.companyId,
@@ -493,6 +543,26 @@ export class InvitationService {
       invitation.roleIds,
       tx,
     );
+
+    return this.roleRepository.names(
+      invitation.companyId,
+      invitation.roleIds,
+      tx,
+    );
+  }
+
+  private recordAccepted(
+    { id, companyId, email }: PendingInvitation,
+    userId: string,
+    roles: { id: string; name: string }[],
+  ) {
+    this.auditService.record({
+      action: AuditAction.ACCEPT_INVITATION,
+      userId,
+      companyId,
+      entityId: id,
+      after: invitationSnapshot(email, roles),
+    });
   }
 
   private async issue(companyId: string, userId: string, tokenVersion: number) {

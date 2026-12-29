@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthenticationModule } from '@nestjs/authentication';
+import { AuditModule } from '#/modules/audit/audit.module';
 import { AuthController } from '#/modules/auth/auth.controller';
 import { AuthService } from '#/modules/auth/auth.service';
 import { DrizzleEmailTokenStore } from '#/modules/auth/stores/drizzle-email-token.store';
@@ -42,6 +43,7 @@ import { UserModule } from '#/modules/user/user.module';
         };
       },
     }),
+    AuditModule,
     MailModule,
     UserModule,
     RoleModule,

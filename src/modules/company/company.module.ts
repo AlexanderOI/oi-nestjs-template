@@ -1,4 +1,5 @@
 import { forwardRef, Module } from '@nestjs/common';
+import { AuditModule } from '#/modules/audit/audit.module';
 import { CompanyController } from '#/modules/company/company.controller';
 import { CompanyRepository } from '#/modules/company/company.repository';
 import { CompanyService } from '#/modules/company/company.service';
@@ -7,7 +8,12 @@ import { RoleModule } from '#/modules/role/role.module';
 import { UserModule } from '#/modules/user/user.module';
 
 @Module({
-  imports: [RoleModule, UserModule, forwardRef(() => InvitationModule)],
+  imports: [
+    AuditModule,
+    RoleModule,
+    UserModule,
+    forwardRef(() => InvitationModule),
+  ],
   controllers: [CompanyController],
   providers: [CompanyRepository, CompanyService],
   exports: [CompanyService, CompanyRepository],

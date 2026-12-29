@@ -60,6 +60,7 @@ describe('CompanyService.findBySlug', { timeout: 30_000 }, () => {
       {} as InvitationService,
       {} as ConfigService<EnvironmentVariables, true>,
       {} as StorageDisk,
+      { record: vi.fn() } as never,
     );
     queries.length = 0;
   });

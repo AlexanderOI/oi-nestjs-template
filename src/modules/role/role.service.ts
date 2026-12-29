@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import type { Database } from '#/database';
+import { AuditAction } from '#/modules/audit/audit-actions';
+import { AuditService } from '#/modules/audit/audit.service';
 import type { CompanyPermission } from '#/modules/authorization/permissions';
 import { assertHolds } from '#/modules/role/utils/escalation';
 import { RoleNameTakenError } from '#/modules/role/role.errors';
@@ -14,8 +16,10 @@ import {
   type RoleChanges,
   RoleRepository,
 } from '#/modules/role/role.repository';
+import { roleSnapshot } from '#/modules/role/utils/snapshot';
 
 export interface RoleCaller {
+  id: string;
   companyId: string;
   permissions: readonly CompanyPermission[];
 }
@@ -48,6 +52,7 @@ export class RoleService {
   constructor(
     @InjectDrizzle() private readonly db: Database,
     private readonly roleRepository: RoleRepository,
+    private readonly auditService: AuditService,
   ) {}
 
   list(companyId: string): Promise<Role[]> {
@@ -68,7 +73,7 @@ export class RoleService {
     assertHolds(caller, data.permissions);
     const { companyId } = caller;
 
-    return this.db
+    const role = await this.db
       .transaction(async (tx) => {
         await this.roleRepository.lockCompany(companyId, tx);
 
@@ -85,6 +90,16 @@ export class RoleService {
         return (await this.roleRepository.findById(companyId, roleId, tx))!;
       })
       .catch(mapNameTaken);
+
+    this.auditService.record({
+      action: AuditAction.CREATE_ROLE,
+      userId: caller.id,
+      companyId,
+      entityId: role.id,
+      after: roleSnapshot(role),
+    });
+
+    return role;
   }
 
   // The role row stays locked until commit, so concurrent edits and deletes
@@ -96,7 +111,7 @@ export class RoleService {
   ): Promise<Role> {
     const { companyId } = caller;
 
-    return this.db
+    const { before, after } = await this.db
       .transaction(async (tx) => {
         if (changes.name !== undefined) {
           await this.roleRepository.lockCompany(companyId, tx);
@@ -117,15 +132,31 @@ export class RoleService {
         }
 
         await this.roleRepository.update(companyId, roleId, changes, tx);
+        const updated = await this.roleRepository.findById(
+          companyId,
+          roleId,
+          tx,
+        );
 
-        return (await this.roleRepository.findById(companyId, roleId, tx))!;
+        return { before: role, after: updated! };
       })
       .catch(mapNameTaken);
+
+    this.auditService.record({
+      action: AuditAction.UPDATE_ROLE,
+      userId: caller.id,
+      companyId,
+      entityId: after.id,
+      before: roleSnapshot(before),
+      after: roleSnapshot(after),
+    });
+
+    return after;
   }
 
   async delete(caller: RoleCaller, roleId: string): Promise<void> {
     const { companyId } = caller;
-    await this.db.transaction(async (tx) => {
+    const deleted = await this.db.transaction(async (tx) => {
       const role = await this.roleRepository.lockForUpdate(companyId, roleId, tx);
       if (!role) throw notFound();
       if (role.isSystem) throw readonly();
@@ -133,6 +164,16 @@ export class RoleService {
       assertHolds(caller, role.permissions);
 
       await this.roleRepository.delete(companyId, roleId, tx);
+
+      return role;
+    });
+
+    this.auditService.record({
+      action: AuditAction.DELETE_ROLE,
+      userId: caller.id,
+      companyId,
+      entityId: deleted.id,
+      before: roleSnapshot(deleted),
     });
   }
 }

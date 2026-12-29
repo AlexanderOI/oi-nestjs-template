@@ -1,11 +1,13 @@
 import { Module, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { validateEnv } from '#/platform/config/env.validation';
 import { relations } from '#/database';
 import { DatabaseModule } from '#/platform/database/database.module';
 import { MailModule } from '#/platform/mail/mail.module';
 import { QueueModule } from '#/platform/queue/queue.module';
+import { AuditModule } from '#/modules/audit/audit.module';
 import { AuthModule } from '#/modules/auth/auth.module';
 import { CompanyModule } from '#/modules/company/company.module';
 import { InvitationModule } from '#/modules/invitation/invitation.module';
@@ -25,6 +27,8 @@ import { FileStorageModule } from '#/platform/storage/storage.module';
     MailModule,
     QueueModule,
     FileStorageModule,
+    EventEmitterModule.forRoot(),
+    AuditModule,
     AuthModule,
     CompanyModule,
     InvitationModule,

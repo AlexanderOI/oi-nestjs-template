@@ -192,14 +192,16 @@ export class CompanyRepository {
   async update(
     id: string,
     changes: { name?: string; slug?: string },
-  ): Promise<Company | null> {
+  ): Promise<{ company: Company; previous: Company } | null> {
     if (changes.name === undefined && changes.slug === undefined) {
-      return this.findById(id);
+      const company = await this.findById(id);
+
+      return company && { company, previous: company };
     }
 
     return this.db.transaction(async (tx) => {
       const [current] = await tx
-        .select({ slug: companies.slug })
+        .select(columns)
         .from(companies)
         .where(eq(companies.id, id))
         .for('update');
@@ -224,7 +226,7 @@ export class CompanyRepository {
         }
       }
 
-      return company;
+      return { company, previous: current };
     });
   }
 
@@ -250,6 +252,7 @@ export class CompanyRepository {
     });
   }
 
+  // Null when there is no such company or it already was so.
   async setActive(
     id: string,
     active: boolean,
@@ -258,7 +261,7 @@ export class CompanyRepository {
     const [company] = await db
       .update(companies)
       .set({ active })
-      .where(eq(companies.id, id))
+      .where(and(eq(companies.id, id), ne(companies.active, active)))
       .returning(columns);
 
     return company ?? null;

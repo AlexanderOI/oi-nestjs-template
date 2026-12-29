@@ -69,6 +69,7 @@ function effectivePermissions(
 
 export interface GrantableRole {
   id: string;
+  name: string;
   isSystem: boolean;
   permissions: CompanyPermission[];
 }
@@ -236,9 +237,17 @@ export class RoleRepository {
     companyId: string,
     roleId: string,
     tx: Transaction,
-  ): Promise<{ isSystem: boolean; permissions: CompanyPermission[] } | null> {
+  ): Promise<Pick<
+    Role,
+    'id' | 'name' | 'description' | 'isSystem' | 'permissions'
+  > | null> {
     const [role] = await tx
-      .select({ isSystem: roles.isSystem })
+      .select({
+        id: roles.id,
+        name: roles.name,
+        description: roles.description,
+        isSystem: roles.isSystem,
+      })
       .from(roles)
       .where(and(eq(roles.companyId, companyId), eq(roles.id, roleId)))
       .for('update');
@@ -250,7 +259,7 @@ export class RoleRepository {
       .where(eq(rolePermissions.roleId, roleId));
 
     return {
-      isSystem: role.isSystem,
+      ...role,
       permissions: effectivePermissions(
         role.isSystem,
         stored.map((row) => row.permission),
@@ -353,7 +362,7 @@ export class RoleRepository {
     if (roleIds.length === 0) return [];
 
     const found = await db
-      .select({ id: roles.id, isSystem: roles.isSystem })
+      .select({ id: roles.id, name: roles.name, isSystem: roles.isSystem })
       .from(roles)
       .where(and(eq(roles.companyId, companyId), inArray(roles.id, roleIds)))
       .orderBy(asc(roles.id))

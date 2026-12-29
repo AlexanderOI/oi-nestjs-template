@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import type { Database, Executor, Transaction } from '#/database';
+import { AuditAction } from '#/modules/audit/audit-actions';
+import { AuditService } from '#/modules/audit/audit.service';
 import { AuthService } from '#/modules/auth/auth.service';
 import { InvitationService } from '#/modules/invitation/invitation.service';
 import {
@@ -18,6 +20,7 @@ import {
   invalidRoles,
 } from '#/modules/role/utils/escalation';
 import { RoleRepository } from '#/modules/role/role.repository';
+import { roleRefs } from '#/modules/role/utils/snapshot';
 import type { InvitationSort } from '#/modules/invitation/utils/invitation-sorts';
 import type { ListInvitationsQueryDto } from '#/modules/member/dto/list-invitations-query.dto';
 import type {
@@ -56,6 +59,7 @@ export class MemberService {
     private readonly roleRepository: RoleRepository,
     private readonly invitationService: InvitationService,
     private readonly authService: AuthService,
+    private readonly auditService: AuditService,
   ) {}
 
   page(companyId: string, query: ListMembersQueryDto) {
@@ -108,7 +112,7 @@ export class MemberService {
     assertNotSelf(caller, userId);
     const { companyId } = caller;
 
-    return this.db.transaction(async (tx) => {
+    const { member, before, after } = await this.db.transaction(async (tx) => {
       await this.roleRepository.lockCompany(companyId, tx);
       const status = await this.memberRepository.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
@@ -142,9 +146,29 @@ export class MemberService {
       }
 
       await this.roleRepository.replaceMemberRoles(companyId, userId, wanted, tx);
+      const updated = await this.memberRepository.findOne(
+        companyId,
+        userId,
+        tx,
+      );
 
-      return (await this.memberRepository.findOne(companyId, userId, tx))!;
+      return {
+        member: updated!,
+        before: found.filter((role) => current.includes(role.id)),
+        after: found.filter((role) => wanted.includes(role.id)),
+      };
     });
+
+    this.auditService.record({
+      action: AuditAction.UPDATE_USER_ROLES,
+      userId: caller.id,
+      companyId,
+      entityId: userId,
+      before: { roles: roleRefs(before) },
+      after: { roles: roleRefs(after) },
+    });
+
+    return member;
   }
 
   // Only this membership: the account and its tokens are untouched, and access
@@ -153,7 +177,7 @@ export class MemberService {
     assertNotSelf(caller, userId);
     const { companyId } = caller;
 
-    return this.db.transaction(async (tx) => {
+    const { member, status } = await this.db.transaction(async (tx) => {
       await this.roleRepository.lockCompany(companyId, tx);
       const status = await this.memberRepository.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
@@ -168,15 +192,32 @@ export class MemberService {
         await this.memberRepository.setStatus(companyId, userId, 'disabled', tx);
       }
 
-      return (await this.memberRepository.findOne(companyId, userId, tx))!;
+      const updated = await this.memberRepository.findOne(
+        companyId,
+        userId,
+        tx,
+      );
+
+      return { member: updated!, status };
     });
+
+    this.auditService.record({
+      action: AuditAction.DEACTIVATE_USER,
+      userId: caller.id,
+      companyId,
+      entityId: userId,
+      before: { status },
+      after: { status: 'disabled' },
+    });
+
+    return member;
   }
 
   async reactivate(caller: MemberCaller, userId: string): Promise<Member> {
     assertNotSelf(caller, userId);
     const { companyId } = caller;
 
-    return this.db.transaction(async (tx) => {
+    const { member, status } = await this.db.transaction(async (tx) => {
       const status = await this.memberRepository.lockStatus(companyId, userId, tx);
       if (status === null) throw notFound();
 
@@ -185,8 +226,25 @@ export class MemberService {
         await this.memberRepository.setStatus(companyId, userId, 'active', tx);
       }
 
-      return (await this.memberRepository.findOne(companyId, userId, tx))!;
+      const updated = await this.memberRepository.findOne(
+        companyId,
+        userId,
+        tx,
+      );
+
+      return { member: updated!, status };
     });
+
+    this.auditService.record({
+      action: AuditAction.REACTIVATE_USER,
+      userId: caller.id,
+      companyId,
+      entityId: userId,
+      before: { status },
+      after: { status: 'active' },
+    });
+
+    return member;
   }
 
   async passwordReset(caller: MemberCaller, userId: string) {
@@ -195,6 +253,13 @@ export class MemberService {
     await this.heldRoles(caller, userId);
 
     this.authService.forgotPassword(member.email);
+
+    this.auditService.record({
+      action: AuditAction.RESET_USER_PASSWORD,
+      userId: caller.id,
+      companyId: caller.companyId,
+      entityId: userId,
+    });
   }
 
   // Turning a member off or on, or resetting their password, is refused to

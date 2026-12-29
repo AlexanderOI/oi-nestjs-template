@@ -50,6 +50,7 @@ describe('AuthService.deleteAccount lock order', { timeout: 30_000 }, () => {
       {} as never,
       {} as never,
       { url: (key: string) => key } as never,
+      { record: vi.fn() } as never,
     );
     service = new AuthService(
       db as never,
@@ -65,6 +66,7 @@ describe('AuthService.deleteAccount lock order', { timeout: 30_000 }, () => {
       {} as never,
       { url: (key: string) => key, delete: vi.fn() } as never,
       { register: vi.fn() } as never,
+      { record: vi.fn() } as never,
     );
 
     [{ id: userId }, { id: otherId }] = await db

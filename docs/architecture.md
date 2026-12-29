@@ -8,6 +8,7 @@ How the code is organized and how to add to it. The rules every task must follow
 - [Where new code goes](#where-new-code-goes)
 - [Adding a feature](#adding-a-feature)
 - [Repositories and transactions](#repositories-and-transactions)
+- [Recording an action](#recording-an-action)
 - [Pagination](#pagination)
 - [Files](#files)
 - [Tables and migrations](#tables-and-migrations)
@@ -39,6 +40,7 @@ src/
     storage/               @nestjs/storage: the public and private disks (storage.config.ts: local or R2), @UploadFile(), discardOnError(), file-types.ts, FilesController (serves the local disks)
     utils/                 helpers shared by platform folders: withTimeout()
   modules/                 business, one folder per feature
+    audit/                 the audit log: audit-actions.ts (the catalog), AuditService.record() and its listener, /audit-logs; audit.schema.ts
     auth/                  sign-up/in, JWT + refresh tokens, email verification, password reset, email change; auth.schema.ts (token tables)
       refresh-cookie.interceptor.ts  moves the refresh token to the refresh_token cookie, clears it, checks Origin when reading or setting it
       decorators/          @UsesRefreshCookie(mode), @RefreshCookie()
@@ -104,6 +106,15 @@ Cover the feature with an e2e test using `createTestApp()`. A company-scoped fea
 - Never queue a job or call out inside the transaction: do it after it commits.
 - Repositories throw domain errors, never HTTP exceptions (see [Errors](#errors)). `isUniqueViolation()` (`#/platform/database/errors`) tells a unique-constraint error apart.
 
+## Recording an action
+
+The audit log (`src/modules/audit/`) records what members, admins and users change; [guide.md](guide.md#audit-log) lists what is recorded and what is not. Record every action a new module adds:
+
+1. Add it to the `AuditAction` enum in `audit-actions.ts` and give it its English description, which users read and each record stores, in `AUDIT_DESCRIPTIONS` (a missing one does not compile). An action on the caller's own account also goes in `OWN_ACCOUNT_ACTIONS` and is recorded with `companyId: null`, so no company sees it. Always pass the enum member, never its string.
+2. Import `AuditModule` and call `AuditService.record({ action, userId, companyId, entityId, before, after })` after the transaction commits, only when something changed, and before queueing an email or calling out, which may fail. It returns nothing and never throws: do not await it.
+
+`before` is null when something was created and `after` when it was deleted; when both are given and equal, nothing is recorded. Pass explicit public fields, never a row: no password, hash or token (sensitive keys are removed as a safety net, not as the filter), and nothing the company may not see, such as whether an invited email has an account.
+
 ## Pagination
 
 Every paginated list uses `src/platform/pagination/`: newest first by default, a `sort` among the list's fields, an optional `q` search, cursor and page number both. The cursor (`after`, `nextCursor`) is always the id of the last item, whatever the sort.
@@ -150,7 +161,12 @@ Rules:
 Every error answers the same body, built by the global `AllExceptionsFilter` (`src/platform/errors/all-exceptions.filter.ts`, an `APP_FILTER`, so tests get it too):
 
 ```json
-{ "statusCode": 409, "error": "Conflict", "message": "Email or username already registered", "code": "optional_machine_code" }
+{
+  "statusCode": 409,
+  "error": "Conflict",
+  "message": "Email or username already registered",
+  "code": "optional_machine_code"
+}
 ```
 
 - `message` is a string, or the list of messages for a validation 400.

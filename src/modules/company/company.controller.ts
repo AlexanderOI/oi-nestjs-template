@@ -253,9 +253,10 @@ export class CompanyController {
   @Post(':id/deactivate')
   @HttpCode(200)
   deactivate(
+    @CurrentUser() authUser: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CompanyResponseDto> {
-    return this.companyService.setActive(id, false);
+    return this.companyService.setActive(authUser.id, id, false);
   }
 
   @ApiOperation({ summary: 'Reactivate a company (platform admin)' })
@@ -267,8 +268,9 @@ export class CompanyController {
   @Post(':id/reactivate')
   @HttpCode(200)
   reactivate(
+    @CurrentUser() authUser: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CompanyResponseDto> {
-    return this.companyService.setActive(id, true);
+    return this.companyService.setActive(authUser.id, id, true);
   }
 }

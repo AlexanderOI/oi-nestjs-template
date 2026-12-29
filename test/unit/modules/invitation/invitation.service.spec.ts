@@ -1,6 +1,7 @@
 import type { PasswordHasher, TokenService } from '@nestjs/authentication';
 import type { ConfigService } from '@nestjs/config';
 import type { Database } from '#/database';
+import type { AuditService } from '#/modules/audit/audit.service';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import type { CompanyRepository } from '#/modules/company/company.repository';
 import type { InvitationRepository } from '#/modules/invitation/invitation.repository';
@@ -35,7 +36,10 @@ describe('InvitationService.accept: bound membership', () => {
       }),
       findTokenOwner: vi.fn().mockResolvedValue({ tokenVersion: 3 }),
     };
-    const roles = { grant: vi.fn().mockResolvedValue(undefined) };
+    const roles = {
+      grant: vi.fn().mockResolvedValue(undefined),
+      names: vi.fn().mockResolvedValue([]),
+    };
     const invitations = {
       findPending: vi.fn().mockResolvedValue(invitation),
       claim: vi.fn().mockResolvedValue(true),
@@ -58,6 +62,7 @@ describe('InvitationService.accept: bound membership', () => {
       {
         get: vi.fn().mockReturnValue('http://app.test'),
       } as unknown as ConfigService<EnvironmentVariables, true>,
+      { record: vi.fn() } as unknown as AuditService,
     );
     return { service, companies, roles };
   };

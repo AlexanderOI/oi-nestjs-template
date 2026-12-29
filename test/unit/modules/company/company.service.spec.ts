@@ -46,6 +46,7 @@ describe('CompanyService.createPersonal', () => {
       {} as InvitationService,
       {} as ConfigService<EnvironmentVariables, true>,
       {} as StorageDisk,
+      { record: vi.fn() } as never,
     );
     return { service, companies, roles };
   };
@@ -95,6 +96,7 @@ describe('CompanyService.mine', () => {
       {} as InvitationService,
       {} as ConfigService<EnvironmentVariables, true>,
       publicFiles as unknown as StorageDisk,
+      { record: vi.fn() } as never,
     );
 
     await expect(service.mine('u1')).resolves.toEqual([

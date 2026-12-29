@@ -4,7 +4,7 @@ Details for using, running and deploying this API. Start with the [README](../RE
 
 ## Contents
 
-- [Companies, roles and members](#companies-roles-and-members): [`X-Company-Id`](#the-active-company-x-company-id), [endpoints](#endpoints), [pagination](#pagination), [your own profile](#your-own-profile), [changing your own email](#changing-your-own-email), [invitations](#invitations), [leaving a company](#leaving-a-company), [rules](#rules), [error codes](#error-codes), [environment](#environment), [not included](#not-included)
+- [Companies, roles and members](#companies-roles-and-members): [`X-Company-Id`](#the-active-company-x-company-id), [endpoints](#endpoints), [pagination](#pagination), [your own profile](#your-own-profile), [changing your own email](#changing-your-own-email), [invitations](#invitations), [leaving a company](#leaving-a-company), [rules](#rules), [error codes](#error-codes), [environment](#environment), [audit log](#audit-log)
 - [Signing in from a frontend](#signing-in-from-a-frontend): [the refresh cookie](#the-refresh-cookie), [Next.js with SSR](#nextjs-with-ssr), [clients without cookies](#clients-without-cookies), [domains](#domains)
 - [Background jobs (BullMQ + Redis)](#background-jobs-bullmq--redis)
 - [API docs (OpenAPI)](#api-docs-openapi)
@@ -87,7 +87,7 @@ Company admins change only what belongs to the company (roles and membership sta
 
 What a deletion does:
 
-- The account stays as a record with its `name`, so whatever names it (companies it created, invitations it sent, the audit later) keeps showing it. Its email becomes `deleted+<id>@invalid` and its username `deleted-<id>`, so both are free to sign up again; its password is emptied (no input signs in), its avatar image is deleted and `verified` turns false.
+- The account stays as a record with its `name`, so whatever names it (companies it created, invitations it sent, the audit log) keeps showing it. Its email becomes `deleted+<id>@invalid` and its username `deleted-<id>`, so both are free to sign up again; its password is emptied (no input signs in), its avatar image is deleted and `verified` turns false.
 - Every session ends: the token version is bumped and every refresh token revoked, so access tokens, refresh tokens and sign-in all answer 401 afterwards. Pending email links (verification, reset, email change) are deleted.
 - Its memberships and their roles are deleted in every company, and so are the pending invitations to its email; the invitations it sent stay.
 - A company where it was the only active member (its personal company, for instance) is deactivated, not deleted; one with other active members keeps working.
@@ -187,9 +187,18 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 
 Send `after` or `page`, not both (400 `pagination_conflict`); with neither, the first page. The response is `{ items, nextCursor, total }`: `nextCursor` is the id of the page's last item (a user id in `GET /users`), null on the last page, and `total` counts every item of the list, `q` and filters applied.
 
-### Not included
+### Audit log
 
-- Audit log: nothing records who invited, changed roles, deactivated or reset whom.
+Each record says who performed an action, which one, on what (`entityId`), when, and the data before and after. `before` is null when something was created, `after` when it was deleted.
+
+Recorded, once the change is saved:
+
+- In a company: creating, updating, deactivating, reactivating and leaving it, and changing or removing its logo; inviting, resending, cancelling and accepting an invitation; changing a member's roles, deactivating, reactivating and resetting the password of a member; creating, updating and deleting a role.
+- On your own account, saved without a company: updating the profile, changing or removing the avatar, changing the password or the email, deleting the account.
+
+Not recorded: reads, the effects an account deletion has on its companies (memberships removed, a company deactivated), sign-up, signing in or out, verifying an email, setting a new password through the forgot-password link, refused requests, and actions that change nothing (deactivating an already disabled member). A request that fails after saving its change is recorded: an invitation whose email could not be queued answers 500 but exists, so it has its record. Passwords, hashes and tokens are never stored: a password change or reset has neither `before` nor `after`.
+
+Records are kept forever: no route reads, updates or deletes one, and nothing expires them. They are saved after the response, so that auditing never fails or delays a request: a record that cannot be saved is only logged, and a crash can lose the records in flight (a normal shutdown waits for them, up to 5 seconds).
 
 ## Signing in from a frontend
 

@@ -31,6 +31,7 @@ describe('AuthService without a refresh token', () => {
       {} as never,
       {} as never,
       { register: vi.fn() } as never,
+      { record: vi.fn() } as never,
     );
   });
 

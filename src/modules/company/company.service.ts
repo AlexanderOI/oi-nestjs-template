@@ -9,6 +9,8 @@ import { ConfigService } from '@nestjs/config';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { InjectDisk, type StorageDisk } from '@nestjs/storage';
 import type { Database, Transaction } from '#/database';
+import { AuditAction } from '#/modules/audit/audit-actions';
+import { AuditService } from '#/modules/audit/audit.service';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import { companyRequired } from '#/modules/authorization/company-header';
 import {
@@ -25,9 +27,14 @@ import {
   type CreatedInvitation,
   InvitationService,
 } from '#/modules/invitation/invitation.service';
+import { invitationSnapshot } from '#/modules/invitation/utils/snapshot';
 import { companyInPath } from '#/modules/company/utils/company-in-path';
 import { nextFreeSlug, slugify } from '#/modules/company/utils/slug';
-import { RoleRepository } from '#/modules/role/role.repository';
+import { companySnapshot } from '#/modules/company/utils/snapshot';
+import {
+  ADMIN_ROLE_NAME,
+  RoleRepository,
+} from '#/modules/role/role.repository';
 import { UserRepository } from '#/modules/user/user.repository';
 import type {
   CompanySort,
@@ -70,6 +77,7 @@ export class CompanyService {
     private readonly invitationService: InvitationService,
     private readonly configService: ConfigService<EnvironmentVariables, true>,
     @InjectDisk(PUBLIC_DISK) private readonly publicFiles: StorageDisk,
+    private readonly auditService: AuditService,
   ) {}
 
   async createPersonal(user: { id: string; username: string }, tx: Transaction) {
@@ -97,7 +105,7 @@ export class CompanyService {
       });
     }
 
-    const { company, invitation } = await this.db.transaction(async (tx) => {
+    const { company, invited } = await this.db.transaction(async (tx) => {
       if (!authUser.isPlatformAdmin) {
         await this.userRepository.lockForUpdate(authUser.id, tx);
         const created = await this.companyRepository.countCreatedBy(authUser.id, tx);
@@ -118,13 +126,14 @@ export class CompanyService {
         tx,
       );
 
-      let invitation: CreatedInvitation | null = null;
+      let invited: { invitation: CreatedInvitation; adminRole: string } | null =
+        null;
 
       if (adminEmail === undefined) {
         await this.makeAdmin(company.id, authUser.id, tx);
       } else {
         const adminRole = await this.roleRepository.createSystemAdmin(company.id, tx);
-        invitation = await this.invitationService.create(
+        const invitation = await this.invitationService.create(
           {
             companyId: company.id,
             companyName: company.name,
@@ -134,14 +143,34 @@ export class CompanyService {
           },
           tx,
         );
+        invited = { invitation, adminRole };
       }
 
-      return { company, invitation };
+      return { company, invited };
     });
 
-    if (invitation) {
+    this.auditService.record({
+      action: AuditAction.CREATE_COMPANY,
+      userId: authUser.id,
+      companyId: company.id,
+      entityId: company.id,
+      after: companySnapshot(company),
+    });
+
+    if (invited) {
+      const { invitation, adminRole } = invited;
       await this.invitationService.send(invitation).catch((error: unknown) => {
         this.logger.error('Could not queue the invitation email', error);
+      });
+
+      this.auditService.record({
+        action: AuditAction.INVITE_USER,
+        userId: authUser.id,
+        companyId: company.id,
+        entityId: invitation.id,
+        after: invitationSnapshot(invitation.email, [
+          { id: adminRole, name: ADMIN_ROLE_NAME },
+        ]),
       });
     }
 
@@ -150,16 +179,25 @@ export class CompanyService {
 
   async update(authUser: AuthUser, id: string, changes: UpdateCompanyDto) {
     const companyId = await companyInPath(authUser, id);
-    const company = await this.companyRepository
+    const updated = await this.companyRepository
       .update(companyId, changes)
       .catch((error: unknown) => {
         if (error instanceof SlugTakenError) throw slugTaken();
         throw error;
       });
 
-    if (!company) throw notFound();
+    if (!updated) throw notFound();
 
-    return this.withLogoUrl(company);
+    this.auditService.record({
+      action: AuditAction.UPDATE_COMPANY,
+      userId: authUser.id,
+      companyId,
+      entityId: companyId,
+      before: companySnapshot(updated.previous),
+      after: companySnapshot(updated.company),
+    });
+
+    return this.withLogoUrl(updated.company);
   }
 
   // Deletes the caller's membership and, with it, its roles. Locks company,
@@ -170,7 +208,7 @@ export class CompanyService {
     if (authUser.companyId === null) throw companyRequired();
     const companyId = await companyInPath(authUser, id);
 
-    await this.db.transaction(async (tx) => {
+    const roles = await this.db.transaction(async (tx) => {
       await this.roleRepository.lockCompany(companyId, tx);
       const membership = await this.companyRepository.lockMembership(
         companyId,
@@ -208,6 +246,16 @@ export class CompanyService {
       }
 
       await this.companyRepository.removeMembership(companyId, authUser.id, tx);
+
+      return held.map((role) => role.name).sort((a, b) => a.localeCompare(b));
+    });
+
+    this.auditService.record({
+      action: AuditAction.LEAVE_COMPANY,
+      userId: authUser.id,
+      companyId,
+      entityId: companyId,
+      before: { roles },
     });
   }
 
@@ -313,9 +361,19 @@ export class CompanyService {
     };
   }
 
-  async setActive(id: string, active: boolean) {
+  async setActive(userId: string, id: string, active: boolean) {
     const company = await this.companyRepository.setActive(id, active);
-    if (!company) throw notFound();
+    if (!company) return this.findOne(id);
+
+    const status = (on: boolean) => ({ status: on ? 'active' : 'inactive' });
+    this.auditService.record({
+      action: active ? AuditAction.REACTIVATE_COMPANY : AuditAction.DEACTIVATE_COMPANY,
+      userId,
+      companyId: company.id,
+      entityId: company.id,
+      before: status(!active),
+      after: status(active),
+    });
 
     return this.withLogoUrl(company);
   }
@@ -346,6 +404,15 @@ export class CompanyService {
       },
     );
 
+    this.auditService.record({
+      action: AuditAction.UPDATE_COMPANY_LOGO,
+      userId: authUser.id,
+      companyId: company.id,
+      entityId: company.id,
+      before: previous ? { logo: previous } : null,
+      after: { logo: key },
+    });
+
     await this.deleteLogoFile(previous);
 
     return this.withLogoUrl(company);
@@ -355,6 +422,16 @@ export class CompanyService {
     const companyId = await companyInPath(authUser, id);
     const removed = await this.companyRepository.replaceLogo(companyId, '');
     if (!removed) throw notFound();
+
+    if (removed.previous) {
+      this.auditService.record({
+        action: AuditAction.DELETE_COMPANY_LOGO,
+        userId: authUser.id,
+        companyId,
+        entityId: companyId,
+        before: { logo: removed.previous },
+      });
+    }
 
     await this.deleteLogoFile(removed.previous);
 

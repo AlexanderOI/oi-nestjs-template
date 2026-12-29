@@ -17,6 +17,11 @@ import {
   TokenService,
 } from '@nestjs/authentication';
 import type { Database } from '#/database';
+import {
+  AuditAction,
+  type OWN_ACCOUNT_ACTIONS,
+} from '#/modules/audit/audit-actions';
+import { AuditService } from '#/modules/audit/audit.service';
 import type { SignInDto } from '#/modules/auth/dto/sign-in.dto';
 import type { AuthUser } from '#/modules/authorization/auth-user';
 import type { SignUpDto } from '#/modules/auth/dto/sign-up.dto';
@@ -25,6 +30,7 @@ import { ChangeEmailMail } from '#/modules/auth/mails/change-email.mail';
 import { EmailChangedMail } from '#/modules/auth/mails/email-changed.mail';
 import { linkMailJobId } from '#/modules/auth/mails/mail-job-id';
 import { DrizzleEmailTokenStore } from '#/modules/auth/stores/drizzle-email-token.store';
+import { profileSnapshot } from '#/modules/auth/utils/snapshot';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import { MailQueue } from '#/platform/mail/mail.queue';
 import { MailTemplates } from '#/platform/mail/mail.templates';
@@ -88,6 +94,7 @@ export class AuthService {
     private readonly mails: MailQueue,
     @InjectDisk(PUBLIC_DISK) private readonly publicFiles: StorageDisk,
     templates: MailTemplates,
+    private readonly auditService: AuditService,
   ) {
     templates.register(CHANGE_EMAIL_TEMPLATE, ChangeEmailMail);
     templates.register(EMAIL_CHANGED_TEMPLATE, EmailChangedMail);
@@ -214,6 +221,8 @@ export class AuthService {
 
     const passwordHash = await this.passwordHasher.hash(newPassword);
     const tokenVersion = await this.userRepository.updatePassword(userId, passwordHash);
+    this.recordOwn(AuditAction.CHANGE_PASSWORD, userId);
+
     await this.tokenService.revokeAll(userId);
     await this.emailTokens.deleteUserEmailTokens(userId, 'email-change');
 
@@ -322,6 +331,11 @@ export class AuthService {
         throw error;
       });
 
+    this.recordOwn(AuditAction.CHANGE_EMAIL, user.id, {
+      before: { email: changed.previousEmail },
+      after: { email: changed.email },
+    });
+
     await this.tokenService.revokeAll(user.id);
 
     await this.mails
@@ -368,6 +382,9 @@ export class AuthService {
     }
 
     const { avatar } = await this.softDeleteAccount(authUser);
+    this.recordOwn(AuditAction.DELETE_ACCOUNT, authUser.id, {
+      before: { name: authUser.name },
+    });
 
     await this.tokenService.revokeAll(authUser.id);
     await this.deleteAvatarFile(avatar);
@@ -398,7 +415,13 @@ export class AuthService {
         throw error;
       });
 
-    return this.withAvatarUrl({ ...user, ...updated });
+    const profile = { ...user, ...updated };
+    this.recordOwn(AuditAction.UPDATE_PROFILE, user.id, {
+      before: profileSnapshot(user),
+      after: profileSnapshot(profile),
+    });
+
+    return this.withAvatarUrl(profile);
   }
 
   withAvatarUrl<T extends { avatar: string }>(user: T): T {
@@ -415,6 +438,11 @@ export class AuthService {
       () => this.userRepository.replaceAvatar(user.id, key),
     );
 
+    this.recordOwn(AuditAction.UPDATE_AVATAR, user.id, {
+      before: previous ? { avatar: previous } : null,
+      after: { avatar: key },
+    });
+
     await this.deleteAvatarFile(previous);
 
     return this.withAvatarUrl({ ...user, ...updated });
@@ -425,6 +453,12 @@ export class AuthService {
       user.id,
       '',
     );
+
+    if (previous) {
+      this.recordOwn(AuditAction.DELETE_AVATAR, user.id, {
+        before: { avatar: previous },
+      });
+    }
 
     await this.deleteAvatarFile(previous);
 
@@ -459,6 +493,21 @@ export class AuthService {
 
     await this.publicFiles.delete(key).catch((error: unknown) => {
       this.logger.error('Could not delete the previous avatar', error);
+    });
+  }
+
+  // Own-account actions belong to no company, so no company sees them.
+  private recordOwn(
+    action: (typeof OWN_ACCOUNT_ACTIONS)[number],
+    userId: string,
+    data: { before?: unknown; after?: unknown } = {},
+  ) {
+    this.auditService.record({
+      action,
+      userId,
+      companyId: null,
+      entityId: userId,
+      ...data,
     });
   }
 

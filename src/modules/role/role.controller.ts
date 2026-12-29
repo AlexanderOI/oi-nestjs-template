@@ -43,7 +43,11 @@ const NAME_TAKEN =
 // RequirePermission() refuses a company permission without X-Company-Id.
 function activeCompany(user: AuthUser): RoleCaller {
   if (user.companyId === null) throw companyRequired();
-  return { companyId: user.companyId, permissions: user.permissions };
+  return {
+    id: user.id,
+    companyId: user.companyId,
+    permissions: user.permissions,
+  };
 }
 
 @ApiTags('roles')

@@ -67,7 +67,7 @@ describe('CompanyRepository slug lock order', { timeout: 30_000 }, () => {
 
     const renamed = await repository.update(company!.id, { slug: 'acme-new' });
 
-    expect(renamed?.slug).toBe('acme-new');
+    expect(renamed?.company.slug).toBe('acme-new');
     expect(writes()).toEqual([
       'update companies',
       'insert into company_slugs',
