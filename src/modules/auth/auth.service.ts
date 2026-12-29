@@ -477,6 +477,7 @@ export class AuthService {
           await this.companyService.releaseAccount(authUser.id, locked, tx);
           await this.invitationService.dropPendingTo(authUser.email, tx);
           await this.emailTokens.deleteAllUserEmailTokens(authUser.id, tx);
+          await this.auditService.forgetEmails(authUser, tx);
 
           return this.userRepository.softDelete(authUser.id, tx);
         });

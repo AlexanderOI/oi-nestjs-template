@@ -3,8 +3,8 @@ import { companies } from '../company/company.schema.js';
 import { users } from '../user/user.schema.js';
 import { timestamptz } from '../../platform/database/utils/columns.js';
 
-// Insert only: nothing updates or deletes a row. `created_at` is when the
-// action happened, so it has no default.
+// Insert only, except that deleting an account clears its email from the rows
+// that held it. `created_at` is when the action happened, so it has no default.
 export const auditLogs = pgTable(
   'audit_logs',
   {

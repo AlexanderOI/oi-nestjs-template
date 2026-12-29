@@ -113,7 +113,7 @@ The audit log (`src/modules/audit/`) records what members, admins and users chan
 1. Add it to the `AuditAction` enum in `audit-actions.ts` and give it its English description, which users read and each record stores, in `AUDIT_DESCRIPTIONS` (a missing one does not compile). An action on the caller's own account also goes in `OWN_ACCOUNT_ACTIONS` and is recorded with `companyId: null`, so no company sees it. Always pass the enum member, never its string.
 2. Import `AuditModule` and call `AuditService.record({ action, userId, companyId, entityId, before, after })` after the transaction commits, only when something changed, and before queueing an email or calling out, which may fail. It returns nothing and never throws: do not await it.
 
-`before` is null when something was created and `after` when it was deleted; when both are given and equal, nothing is recorded. Pass explicit public fields, never a row: no password, hash or token (sensitive keys are removed as a safety net, not as the filter), and nothing the company may not see, such as whether an invited email has an account.
+`before` is null when something was created and `after` when it was deleted; when both are given and equal, nothing is recorded. Pass explicit public fields, never a row: no password, hash or token (sensitive keys are removed as a safety net, not as the filter), and nothing the company may not see, such as whether an invited email has an account. Record a user's email only as a top-level `email` of an existing action that has one: deleting the account clears those (`AuditRepository.forgetEmails()`), so extend it when a new action records an email.
 
 ## Pagination
 

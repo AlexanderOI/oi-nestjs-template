@@ -856,6 +856,194 @@ describe('Audit records of each action (e2e)', () => {
     });
   });
 
+  describe('a deleted account', () => {
+    it('leaves its email in no record, and every other record as it was', async () => {
+      const { admin, company } = await side();
+      const other = await side();
+      const user = await signUp();
+      const oldEmail = user.email;
+      const email = 'forgotten@example.com';
+      const guest = 'invited-by-them@example.com';
+      const invite = (by: SignedUpUser, companyId: string, to: string) =>
+        as(http().post('/users'), by, companyId)
+          .send({ email: to, roleIds: [] })
+          .expect(201);
+      const [own] = await t.db
+        .select({ id: memberships.companyId })
+        .from(memberships)
+        .where(eq(memberships.userId, user.id));
+      await clear();
+
+      await join(admin, company.id, user, []);
+      await invite(user, own.id, guest);
+      await as(http().post('/auth/change-email'), user)
+        .send({ newEmail: email, currentPassword: PASSWORD })
+        .expect(202);
+      const changed = await as(http().post('/auth/change-email/confirm'), user)
+        .set('X-Auth-Transport', 'body')
+        .send({ token: linkToken(email, '/change-email') })
+        .expect(200);
+      const session = { token: changed.body.accessToken as string };
+      await invite(other.admin, other.company.id, email);
+      // The old address is free: this invitation is for whoever has it now.
+      const reinvited = new Date();
+      await invite(admin, company.id, oldEmail);
+      const before = await logged();
+      expect(before).toHaveLength(6);
+
+      await as(http().delete('/auth/me'), session)
+        .send({ password: 'not-the-password' })
+        .expect(401);
+      expect(await logged()).toEqual(before);
+
+      await as(http().delete('/auth/me'), session)
+        .send({ password: PASSWORD })
+        .expect(204);
+
+      const after = await logged();
+      const blank = (data: unknown) =>
+        data && { ...(data as object), email: null };
+      const kept = before.filter(
+        (row) =>
+          row.action === 'INVITE_USER' &&
+          (row.userId === user.id || row.createdAt >= reinvited),
+      );
+      expect(kept).toHaveLength(2);
+      for (const row of before) {
+        expect(
+          after.find(({ id }) => id === row.id),
+          row.action,
+        ).toEqual(
+          kept.includes(row)
+            ? row
+            : { ...row, before: blank(row.before), after: blank(row.after) },
+        );
+      }
+      expect(after).toHaveLength(7);
+      expect(JSON.stringify(after)).not.toContain(email);
+    });
+
+    const changeEmail = async (user: SignedUpUser, newEmail: string) => {
+      await as(http().post('/auth/change-email'), user)
+        .send({ newEmail, currentPassword: PASSWORD })
+        .expect(202);
+      const { body } = await as(http().post('/auth/change-email/confirm'), user)
+        .set('X-Auth-Transport', 'body')
+        .send({ token: linkToken(newEmail, '/change-email') })
+        .expect(200);
+      return { ...user, email: newEmail, token: body.accessToken as string };
+    };
+
+    const inviteTo = (by: SignedUpUser, companyId: string, email: string) =>
+      as(http().post('/users'), by, companyId)
+        .send({ email, roleIds: [] })
+        .expect(201);
+
+    const remove = (user: SignedUpUser) =>
+      as(http().delete('/auth/me'), user)
+        .send({ password: PASSWORD })
+        .expect(204);
+
+    it('leaves none of its earlier addresses, accepted or not', async () => {
+      const x = await side();
+      const y = await side();
+      const early = 'before-signing-up@example.com';
+      await clear();
+      await inviteTo(y.admin, y.company.id, early);
+
+      const user = await signUp();
+      await inviteTo(x.admin, x.company.id, user.email);
+      await as(
+        http().delete(
+          `/users/invitations/${await invitationOf(x.company.id, user.email)}`,
+        ),
+        x.admin,
+        x.company.id,
+      ).expect(204);
+      await inviteTo(y.admin, y.company.id, user.email);
+      const moved = await changeEmail(user, 'second-address@example.com');
+      await inviteTo(x.admin, x.company.id, moved.email);
+      const last = await changeEmail(moved, early);
+      expect(await logged()).toHaveLength(7);
+
+      await remove(last);
+
+      const text = JSON.stringify(await logged());
+      for (const email of [user.email, moved.email, early]) {
+        expect(text).not.toContain(email);
+      }
+    });
+
+    it('keeps the records of whoever held one of its addresses before or after', async () => {
+      const { admin, company } = await side();
+      const shared = 'shared-address@example.com';
+      await clear();
+
+      const first = await changeEmail(await signUp(), shared);
+      await join(admin, company.id, first, []);
+      await changeEmail(first, 'first-moved-on@example.com');
+      const ofFirst = await logged();
+      expect(ofFirst).toHaveLength(4);
+
+      const second = await changeEmail(await signUp(), shared);
+      await inviteTo(admin, company.id, shared);
+      const gone = await changeEmail(second, 'second-moved-on@example.com');
+      const ofSecond = (await logged()).slice(ofFirst.length);
+      expect(ofSecond).toHaveLength(3);
+
+      const third = await changeEmail(await signUp(), shared);
+      const other = await side();
+      await inviteTo(other.admin, other.company.id, shared);
+      const all = await logged();
+
+      await remove(gone);
+
+      const after = await logged();
+      const erased = new Set(ofSecond.map(({ id }) => id));
+      for (const row of all) {
+        const now = after.find(({ id }) => id === row.id)!;
+        if (erased.has(row.id)) {
+          expect(JSON.stringify(now), row.action).not.toContain('@');
+        } else {
+          expect(now, row.action).toEqual(row);
+        }
+      }
+      expect(third.email).toBe(shared);
+    });
+
+    // The cancellation may come after the address changed hands.
+    it('treats a cancelled invitation as of when it was sent', async () => {
+      const { admin, company } = await side();
+      const address = 'cancelled-later@example.com';
+      const cancel = async () =>
+        as(
+          http().delete(
+            `/users/invitations/${await invitationOf(company.id, address)}`,
+          ),
+          admin,
+          company.id,
+        ).expect(204);
+      const cancelled = async () =>
+        (await logged()).filter(({ action }) => action === 'CANCEL_INVITATION');
+      await clear();
+
+      const first = await changeEmail(await signUp(), address);
+      await inviteTo(admin, company.id, address);
+      const gone = await changeEmail(first, 'cancelled-moved-on@example.com');
+      const second = await changeEmail(await signUp(), address);
+      await cancel();
+      const [row] = await cancelled();
+
+      await remove(second);
+      expect(await cancelled()).toEqual([row]);
+
+      await remove(gone);
+      expect(await cancelled()).toEqual([
+        { ...row, before: { email: null, roles: [] } },
+      ]);
+    });
+  });
+
   it('has recorded every action of the catalog, and no password, hash or token', async () => {
     await logged();
     const stored = await t.db.select({ password: users.password }).from(users);

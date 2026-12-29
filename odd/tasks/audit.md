@@ -7,7 +7,7 @@ Work on `main`. No commits unless the user asks.
 
 - S1 Table (L1): "Quiero un tabla que guarde lo siguiente: El usuario que realizo la accion. El nombre de la accion, debe ser unico, por ejemplo una accion seria DELETE_USER o UPDATE_USER. Una descripcion de la accion que se muestre de forma amigable al usuario del front. Una columna jsonb que guarde el antes y otro que guarde el despues de los datos. la fecha y hora minuto y segundo en que se realizo la accion, en una columna".
   - One table `audit_logs`: `id` uuid PK, `user_id` uuid null (FK users, set null), `action` text, `description` text, `before` jsonb null, `after` jsonb null, `created_at` timestamptz (when the action happened, not when the row was inserted), `company_id` uuid null (FK companies, cascade), `entity_id` text null (id of what was affected).
-  - Indexes `(company_id, created_at, id)` and `(company_id, user_id, created_at)`. Insert only: nothing in the API updates or deletes a row.
+  - Indexes `(company_id, created_at, id)` and `(company_id, user_id, created_at)`. Insert only, except L8's erasure of a deleted account's email.
 - S2 Catalog: action names are the members of the `AuditAction` enum, each with an English description ("Si por ahora en ingles"). The event is given the enum member, never a string (L5). The row stores the catalog's description.
   - Company: CREATE_COMPANY, UPDATE_COMPANY, UPDATE_COMPANY_LOGO, DELETE_COMPANY_LOGO, DEACTIVATE_COMPANY, REACTIVATE_COMPANY, LEAVE_COMPANY
   - Users: INVITE_USER, RESEND_INVITATION, CANCEL_INVITATION, ACCEPT_INVITATION, UPDATE_USER_ROLES, DEACTIVATE_USER, REACTIVATE_USER, RESET_USER_PASSWORD
@@ -29,9 +29,9 @@ Work on `main`. No commits unless the user asks.
 
 ## Tasks
 
-- T1 [S1 S2 S3 S4] audit module core: schema, migration, catalog, AuditService, listener, shutdown drain, unit tests. Status: done (L4). Risk: none. Commit: -
-- T2 [S3 S4] record the events from role, member, invitation, company and auth services, with e2e tests per action. Risk: item 3 (services other behavior uses). Status: done (L4). Commit: -
-- T3 [S5] read API, permission, isolation tests, docs, OpenAPI. Risk: item 2 (permissions). Status: done (L4). Commit: -
+- T1 [S1 S2 S3 S4] audit module core: schema, migration, catalog, AuditService, listener, shutdown drain, unit tests. Status: done (L4). Risk: none. Commit: f7b2bab (recording), 343ba66 (read API)
+- T2 [S3 S4] record the events from role, member, invitation, company and auth services, with e2e tests per action. Risk: item 3 (services other behavior uses). Status: done (L4). Commit: f7b2bab (recording), 343ba66 (read API)
+- T3 [S5] read API, permission, isolation tests, docs, OpenAPI. Risk: item 2 (permissions). Status: done (L4). Commit: f7b2bab (recording), 343ba66 (read API)
 
 ## Log
 
@@ -54,3 +54,4 @@ El registro de auditoria no debe afectar en nada a los endpoints por lo que debe
 - L5 (user, verbatim): "Veo que estas utilizando lo 'UPDATE_COMPANY_LOGO', como strings, quiero que uses un enum en lugar de strings asi en el json que se pasa al evento, luego inicia la revision de gentle ai". AuditAction is now an enum; AUDIT_DESCRIPTIONS holds the descriptions.
 - L6 (evidence, native review): review-10ded047819010e1 over a bad slice (module without the services that record) ended escalated: R3-no-audit-producers, not fixable with docs alone. Re-sliced with the user's consent: part 1 = recording (module, services, tests), part 2 = read API and docs. Part 1 review-2fb295c68bacb84f approved. Advisories fixed: a lost insert is logged with user, company, entity and time; INVITE_USER on company creation is recorded before queueing the email; the repeated deactivation body is tested. Open: R1-001, CHANGE_EMAIL and ACCEPT_INVITATION rows keep the real email after the account is deleted; R4-002, the shutdown timeout logs only a count; R4-003, the exact total grows with the history.
 - L7 (evidence, native review): part 2 review-c45782a13e148cdd approved. Doc advisories fixed after it (slug example, `after` description, null before/after of a password reset). Open: R1-001, a deleted account's email stays readable to audit.view holders in ACCEPT_INVITATION rows (needs the user's decision); R2-004, AuditService/AuditLogService names.
+- L8 (user, verbatim): "Has los commits y luego has el punto 1". Commits f7b2bab (exactly the tree approved as part 1) and 343ba66. Point 1: deleting an account sets its email to null, in the deletion's transaction, in CHANGE_EMAIL and ACCEPT_INVITATION rows and also in the invitation rows (INVITE_USER, RESEND_INVITATION, CANCEL_INVITATION) that carried the same address, since they show it too. The independent verify broke the first version (an earlier address could survive; another holder of the same address lost its data). Now every address the account has had is taken from its CHANGE_EMAIL rows with the period it held it, and invitations of other holders before or after are kept. Accepted: a record still being written when the deletion commits keeps the address; the update may scan the table.

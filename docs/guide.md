@@ -205,7 +205,7 @@ Recorded, once the change is saved:
 
 Not recorded: reads, the effects an account deletion has on its companies (memberships removed, a company deactivated), sign-up, signing in or out, verifying an email, setting a new password through the forgot-password link, refused requests, and actions that change nothing (deactivating an already disabled member). A request that fails after saving its change is recorded: an invitation whose email could not be queued answers 500 but exists, so it has its record. Passwords, hashes and tokens are never stored: a password change or reset has neither `before` nor `after`.
 
-Records are kept forever: no route updates or deletes one, and nothing expires them. They are saved after the response, so that auditing never fails or delays a request: a record that cannot be saved is only logged, and a crash can lose the records in flight (a normal shutdown waits for them, up to 5 seconds).
+Records are kept forever: no route updates or deletes one, and nothing expires them. The one change is when an account is deleted: every email address it has had becomes null in the records of its email changes and of the invitations it accepted or was sent, in any company, and the rest of each record stays. They are saved after the response, so that auditing never fails or delays a request: a record that cannot be saved is only logged, and a crash can lose the records in flight (a normal shutdown waits for them, up to 5 seconds).
 
 ## Signing in from a frontend
 
