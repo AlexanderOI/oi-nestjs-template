@@ -13,17 +13,21 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '../../..');
+const checkEnv = 'run --rm --no-deps app node dist/check-env.js';
+const checkFailed =
+  'ERROR: the environment check failed: nothing was migrated and the running version was left untouched. Fix .env.production (see the output above) and deploy again.';
 const releaseFailed =
   'ERROR: the release step failed: the running version was left untouched. Fix the cause (see the output above) and deploy again.';
 
 // Stubs for docker and git: each records its arguments; docker also records the
-// APP_ENV_FILE it sees and the content of that file, and fails the release step
-// with STUB_RELEASE_EXIT.
+// APP_ENV_FILE it sees and the content of that file, and fails the environment
+// check with STUB_CHECK_EXIT and the release step with STUB_RELEASE_EXIT.
 const dockerStub = `#!/bin/sh
 printf '%s\\n' "docker $*" >> "$STUB_DIR/calls.log"
 printf '%s\\n' "$APP_ENV_FILE" >> "$STUB_DIR/env.log"
 if [ -f "$APP_ENV_FILE" ]; then head -n 1 "$APP_ENV_FILE" >> "$STUB_DIR/content.log"; else echo missing >> "$STUB_DIR/content.log"; fi
 case "$*" in
+  *"dist/check-env.js"*) exit "\${STUB_CHECK_EXIT:-0}" ;;
   *"run --rm release"*) exit "\${STUB_RELEASE_EXIT:-0}" ;;
 esac
 exit 0
@@ -126,7 +130,7 @@ describe('scripts/deploy.sh', { timeout: 30_000 }, () => {
     expect(calls()).toEqual([]);
   });
 
-  it('pulls, builds, releases, starts and lists, in that order, with .env.production', () => {
+  it('pulls, builds, checks the environment, releases, starts and lists, in that order, with .env.production', () => {
     writeFileSync(join(work, '.env.production'), 'MARK=default\n');
 
     const result = deploy();
@@ -136,6 +140,7 @@ describe('scripts/deploy.sh', { timeout: 30_000 }, () => {
     expect(calls()).toEqual([
       'git pull --ff-only',
       compose('.env.production', 'build'),
+      compose('.env.production', checkEnv),
       compose('.env.production', 'run --rm release'),
       compose('.env.production', 'up -d'),
       compose('.env.production', 'ps'),
@@ -151,6 +156,7 @@ describe('scripts/deploy.sh', { timeout: 30_000 }, () => {
     expect(result.status).toBe(0);
     expect(calls()).toEqual([
       compose('.env.production', 'build'),
+      compose('.env.production', checkEnv),
       compose('.env.production', 'run --rm release'),
       compose('.env.production', 'up -d'),
       compose('.env.production', 'ps'),
@@ -183,6 +189,33 @@ describe('scripts/deploy.sh', { timeout: 30_000 }, () => {
     expectAppEnvFile(envFile, 'MARK=absolute');
   });
 
+  // Bad variables must stop the deploy before the database is migrated.
+  it('exits 1 before the release step when the environment check fails', () => {
+    writeFileSync(join(work, '.env.production'), 'MARK=default\n');
+
+    const result = deploy({ STUB_CHECK_EXIT: '1' });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe(`${checkFailed}\n`);
+    expect(calls()).toEqual([
+      'git pull --ff-only',
+      compose('.env.production', 'build'),
+      compose('.env.production', checkEnv),
+    ]);
+  });
+
+  it('names ENV_FILE in the error when the environment check fails', () => {
+    writeFileSync(join(work, 'prod.vars'), 'MARK=custom\n');
+
+    const result = deploy({ ENV_FILE: 'prod.vars', STUB_CHECK_EXIT: '1' });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(
+      `${checkFailed.replace('.env.production', 'prod.vars')}\n`,
+    );
+  });
+
   // A failed release must leave the running version serving: no up, no ps.
   it('exits 1 and never replaces the app when the release step fails', () => {
     writeFileSync(join(work, '.env.production'), 'MARK=default\n');
@@ -194,6 +227,7 @@ describe('scripts/deploy.sh', { timeout: 30_000 }, () => {
     expect(calls()).toEqual([
       'git pull --ff-only',
       compose('.env.production', 'build'),
+      compose('.env.production', checkEnv),
       compose('.env.production', 'run --rm release'),
     ]);
   });

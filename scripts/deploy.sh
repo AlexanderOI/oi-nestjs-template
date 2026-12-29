@@ -1,7 +1,8 @@
 #!/bin/sh
 # Deploys on the VPS, from the repository root: sh scripts/deploy.sh
-# The release step (migrations + admin:create) runs before the running app is replaced,
-# so a failed release leaves the current version serving.
+# The new image checks its environment variables, then the release step (migrations +
+# admin:create) runs, both before the running app is replaced: a failure in either
+# leaves the current version serving.
 # ENV_FILE overrides .env.production; DEPLOY_SKIP_PULL=1 skips git pull.
 set -eu
 
@@ -23,6 +24,12 @@ if [ "${DEPLOY_SKIP_PULL:-}" != 1 ]; then
 fi
 
 compose build
+
+# --no-deps: without it Compose would run the release step first.
+if ! compose run --rm --no-deps app node dist/check-env.js; then
+  echo "ERROR: the environment check failed: nothing was migrated and the running version was left untouched. Fix $ENV_FILE (see the output above) and deploy again." >&2
+  exit 1
+fi
 
 if ! compose run --rm release; then
   echo 'ERROR: the release step failed: the running version was left untouched. Fix the cause (see the output above) and deploy again.' >&2

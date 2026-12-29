@@ -388,7 +388,7 @@ Create it on the VPS in the repository root (not in `deploy/`). It is git-ignore
 
 The compose file sets `NODE_ENV=production`, `PORT=3000`, `TRUST_PROXY=1` (one proxy: Caddy) and builds `DATABASE_URL` and `REDIS_URL` for the internal hostnames from the two passwords: don't set them in the file.
 
-> **Upgrading a deployment made before file storage existed:** add the storage variables above to `.env.production` **before** deploying. The release step does not load the app, so it passes without them; then the new app exits at startup (`NODE_ENV=production needs STORAGE_DRIVER=s3`, or the validation error for a missing `S3_*` variable) and keeps restarting, after the old one was already replaced.
+> **Upgrading a deployment made before file storage existed:** add the storage variables above to `.env.production` **before** deploying. If the server's copy of `scripts/deploy.sh` predates the environment check (`grep check-env scripts/deploy.sh` finds nothing), run `git pull --ff-only` first: the script pulls its own update too late to use it in that same run. Without the variables the deploy then stops at that check (`NODE_ENV=production needs STORAGE_DRIVER=s3`, or the validation error for a missing `S3_*` variable) and the old app keeps serving. Running Compose by hand skips that check: the new app would replace the old one and keep restarting.
 
 ### Deploying
 
@@ -409,19 +409,20 @@ $ sh scripts/deploy.sh
 1. Stops if `.env.production` doesn't exist (`ENV_FILE=<path>` uses another file).
 2. `git pull --ff-only` (skipped with `DEPLOY_SKIP_PULL=1`).
 3. Builds both images.
-4. Runs the release step on its own (`docker compose ... run --rm release`), while the current app keeps serving. If it fails, the script stops there, says the running version was left untouched, and exits 1.
-5. `docker compose ... up -d`: replaces the app (and anything else whose image or configuration changed). The release step runs once more first (see below); it is idempotent, so it migrates nothing new.
-6. Prints `docker compose ... ps`.
+4. Checks the environment variables with the new image (`docker compose ... run --rm --no-deps app node dist/check-env.js`, the same validation the app runs at startup, plus building the S3 disks and the mail transport). If one is missing or invalid, it says what is wrong without printing values, migrates nothing, leaves the running version untouched and exits 1. It doesn't connect to anything: a wrong but well-formed credential passes.
+5. Runs the release step on its own (`docker compose ... run --rm release`), while the current app keeps serving. If it fails, the script stops there, says the running version was left untouched, and exits 1.
+6. `docker compose ... up -d`: replaces the app (and anything else whose image or configuration changed). The release step runs once more first (see below); it is idempotent, so it migrates nothing new.
+7. Prints `docker compose ... ps`.
 
 The new migrations are applied while the previous version is still serving: keep them compatible with it (add columns and tables first, drop what the old code uses in a later deploy).
 
-Background, if you run Compose by hand (from the repository root): `--env-file .env.production` is required, because Compose reads the passwords and `DOMAIN` for the `${...}` in `deploy/compose.yml` from it, and stops with `required variable ... is missing a value` without it (`env_file:` in the services only passes the file into the containers; it resolves against `deploy/`, so it defaults to `../.env.production`, and an `APP_ENV_FILE` override must be absolute). A plain `docker compose -f deploy/compose.yml --env-file .env.production up -d --build` also runs the release step before the app: when the image or configuration changed Compose recreates the `release` container, otherwise it starts the exited one again, and `app` has `depends_on: release: condition: service_completed_successfully`. But Compose stops the running app container before it runs the release step (it recreates containers before starting them), so if the release fails the site answers 502 until a deploy succeeds. That's why `scripts/deploy.sh` runs the release step first. Never pass `--no-deps` or name only `app`: that skips the release step.
+Background, if you run Compose by hand (from the repository root): `--env-file .env.production` is required, because Compose reads the passwords and `DOMAIN` for the `${...}` in `deploy/compose.yml` from it, and stops with `required variable ... is missing a value` without it (`env_file:` in the services only passes the file into the containers; it resolves against `deploy/`, so it defaults to `../.env.production`, and an `APP_ENV_FILE` override must be absolute). A plain `docker compose -f deploy/compose.yml --env-file .env.production up -d --build` also runs the release step before the app: when the image or configuration changed Compose recreates the `release` container, otherwise it starts the exited one again, and `app` has `depends_on: release: condition: service_completed_successfully`. But Compose stops the running app container before it runs the release step (it recreates containers before starting them), so if the release fails the site answers 502 until a deploy succeeds. That's why `scripts/deploy.sh` runs the release step first. Never pass `--no-deps` to `up` or name only `app`: that skips the release step.
 
 ### First admin
 
 Without `ADMIN_EMAIL` the release step migrates, logs `WARNING: ADMIN_EMAIL is not set: skipping admin:create` and the deploy goes on. To create the admin, add `ADMIN_EMAIL` (and `ADMIN_USERNAME` if the part before `@` isn't a valid username) to `.env.production` and run `sh scripts/deploy.sh` again.
 
-The generated password is printed once, in the terminal output of `scripts/deploy.sh`, by step 4 of the deploy that creates the admin: copy it then. `docker compose ... logs release` does not have it: it holds the run from step 5, which only says the admin already exists. Change it with `POST /auth/change-password`. You may leave `ADMIN_EMAIL` set: later runs change nothing.
+The generated password is printed once, in the terminal output of `scripts/deploy.sh`, by step 5 of the deploy that creates the admin: copy it then. `docker compose ... logs release` does not have it: it holds the run from step 6, which only says the admin already exists. Change it with `POST /auth/change-password`. You may leave `ADMIN_EMAIL` set: later runs change nothing.
 
 ### Logs
 
@@ -433,7 +434,7 @@ $ docker compose -f deploy/compose.yml --env-file .env.production logs release c
 
 ### When the release step fails
 
-A failed migration or `admin:create` (invalid `ADMIN_EMAIL`, unverified existing account, username taken) exits 1. `scripts/deploy.sh` stops at step 4 with `ERROR: the release step failed: the running version was left untouched` and exits 1: the previous app keeps running and serving, and the new version is never started. The error is in the script's output (the `run --rm` container is removed). Fix the cause (`.env.production`, or a new migration: never edit a committed one) and run `sh scripts/deploy.sh` again. Migrations already applied stay applied.
+A failed migration or `admin:create` (invalid `ADMIN_EMAIL`, unverified existing account, username taken) exits 1. `scripts/deploy.sh` stops at step 5 with `ERROR: the release step failed: the running version was left untouched` and exits 1: the previous app keeps running and serving, and the new version is never started. The error is in the script's output (the `run --rm` container is removed). Fix the cause (`.env.production`, or a new migration: never edit a committed one) and run `sh scripts/deploy.sh` again. Migrations already applied stay applied.
 
 ### Shutdown
 
