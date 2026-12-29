@@ -159,10 +159,6 @@ export class CompanyService {
 
     if (invited) {
       const { invitation, adminRole } = invited;
-      await this.invitationService.send(invitation).catch((error: unknown) => {
-        this.logger.error('Could not queue the invitation email', error);
-      });
-
       this.auditService.record({
         action: AuditAction.INVITE_USER,
         userId: authUser.id,
@@ -171,6 +167,10 @@ export class CompanyService {
         after: invitationSnapshot(invitation.email, [
           { id: adminRole, name: ADMIN_ROLE_NAME },
         ]),
+      });
+
+      await this.invitationService.send(invitation).catch((error: unknown) => {
+        this.logger.error('Could not queue the invitation email', error);
       });
     }
 

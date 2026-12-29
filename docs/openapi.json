@@ -52,6 +52,159 @@
         ],
         "type": "object"
       },
+      "AuditActionResponseDto": {
+        "properties": {
+          "action": {
+            "enum": [
+              "CREATE_COMPANY",
+              "UPDATE_COMPANY",
+              "UPDATE_COMPANY_LOGO",
+              "DELETE_COMPANY_LOGO",
+              "DEACTIVATE_COMPANY",
+              "REACTIVATE_COMPANY",
+              "LEAVE_COMPANY",
+              "INVITE_USER",
+              "RESEND_INVITATION",
+              "CANCEL_INVITATION",
+              "ACCEPT_INVITATION",
+              "UPDATE_USER_ROLES",
+              "DEACTIVATE_USER",
+              "REACTIVATE_USER",
+              "RESET_USER_PASSWORD",
+              "CREATE_ROLE",
+              "UPDATE_ROLE",
+              "DELETE_ROLE"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "description"
+        ],
+        "type": "object"
+      },
+      "AuditLogPageResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditLogResponseDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `after` for the next page; null on the last one",
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "total": {
+            "description": "How many items the list has in all",
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "total"
+        ],
+        "type": "object"
+      },
+      "AuditLogResponseDto": {
+        "properties": {
+          "action": {
+            "enum": [
+              "CREATE_COMPANY",
+              "UPDATE_COMPANY",
+              "UPDATE_COMPANY_LOGO",
+              "DELETE_COMPANY_LOGO",
+              "DEACTIVATE_COMPANY",
+              "REACTIVATE_COMPANY",
+              "LEAVE_COMPANY",
+              "INVITE_USER",
+              "RESEND_INVITATION",
+              "CANCEL_INVITATION",
+              "ACCEPT_INVITATION",
+              "UPDATE_USER_ROLES",
+              "DEACTIVATE_USER",
+              "REACTIVATE_USER",
+              "RESET_USER_PASSWORD",
+              "CREATE_ROLE",
+              "UPDATE_ROLE",
+              "DELETE_ROLE"
+            ],
+            "type": "string"
+          },
+          "after": {
+            "description": "The data after the action; null when something was deleted or there is nothing to show (a password reset)",
+            "nullable": true,
+            "type": "object"
+          },
+          "before": {
+            "description": "The data before the action; null when something was created or there is nothing to show (a password reset)",
+            "nullable": true,
+            "type": "object"
+          },
+          "createdAt": {
+            "description": "When the action was performed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "description": "The action in words, to show to users",
+            "type": "string"
+          },
+          "entityId": {
+            "description": "The id of what was affected",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "user": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AuditUserResponseDto"
+              }
+            ],
+            "description": "Who performed it. An account deleted with `DELETE /auth/me` keeps its name here; null only when its row is gone",
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "description",
+          "user",
+          "entityId",
+          "before",
+          "after",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "AuditUserResponseDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "AuthTokensResponseDto": {
         "properties": {
           "accessToken": {
@@ -117,7 +270,8 @@
                 "roles.view",
                 "roles.create",
                 "roles.edit",
-                "roles.delete"
+                "roles.delete",
+                "audit.view"
               ],
               "type": "string"
             },
@@ -344,7 +498,8 @@
                 "roles.view",
                 "roles.create",
                 "roles.edit",
-                "roles.delete"
+                "roles.delete",
+                "audit.view"
               ],
               "type": "string"
             },
@@ -717,7 +872,8 @@
             "enum": [
               "company",
               "users",
-              "roles"
+              "roles",
+              "audit"
             ],
             "example": "users",
             "type": "string"
@@ -748,7 +904,8 @@
               "roles.view",
               "roles.create",
               "roles.edit",
-              "roles.delete"
+              "roles.delete",
+              "audit.view"
             ],
             "example": "users.view",
             "type": "string"
@@ -825,7 +982,8 @@
                 "roles.view",
                 "roles.create",
                 "roles.edit",
-                "roles.delete"
+                "roles.delete",
+                "audit.view"
               ],
               "type": "string"
             },
@@ -1068,7 +1226,8 @@
                 "roles.view",
                 "roles.create",
                 "roles.edit",
-                "roles.delete"
+                "roles.delete",
+                "audit.view"
               ],
               "type": "string"
             },
@@ -1141,6 +1300,270 @@
   },
   "openapi": "3.0.0",
   "paths": {
+    "/audit-logs": {
+      "get": {
+        "description": "Who did what in the company, with the data before and after, the newest first unless `sort=createdAt`. Filter by `action`, `userId` and a period: `from` included, `to` excluded. Pass `nextCursor` (a record id) as `after`, with the same `sort` and filters, for the next page, or `page` to jump to a page; `total` counts the records matching the filters. Actions on one's own account are not part of any company.",
+        "operationId": "AuditController_list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "description": "The `nextCursor` of the previous page, with the same `sort`, search and filters; not with `page`",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jumps to this page (1-based); not with `after`",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "description": "The field to order by, ascending; with a leading `-`, descending. Ties go by id",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "-createdAt",
+              "enum": [
+                "createdAt",
+                "-createdAt"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "enum": [
+                "CREATE_COMPANY",
+                "UPDATE_COMPANY",
+                "UPDATE_COMPANY_LOGO",
+                "DELETE_COMPANY_LOGO",
+                "DEACTIVATE_COMPANY",
+                "REACTIVATE_COMPANY",
+                "LEAVE_COMPANY",
+                "INVITE_USER",
+                "RESEND_INVITATION",
+                "CANCEL_INVITATION",
+                "ACCEPT_INVITATION",
+                "UPDATE_USER_ROLES",
+                "DEACTIVATE_USER",
+                "REACTIVATE_USER",
+                "RESET_USER_PASSWORD",
+                "CREATE_ROLE",
+                "UPDATE_ROLE",
+                "DELETE_ROLE"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Who performed the action",
+            "in": "query",
+            "name": "userId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Actions performed at this instant or later",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Actions performed before this instant, itself excluded; not earlier than `from`",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogPageResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid `limit`, `after`, `page`, `sort` or filter, `from` later than `to`, both `page` and `after` (`code: pagination_conflict`), an `after` that is not a record of the company (`code: invalid_cursor`), or No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `audit.view` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The company's audit log",
+        "tags": [
+          "audit-logs"
+        ]
+      }
+    },
+    "/audit-logs/actions": {
+      "get": {
+        "description": "With their descriptions, to build the `action` filter.",
+        "operationId": "AuditController_actions",
+        "parameters": [
+          {
+            "description": "The active company: the caller must be an active member of it, and it must be active. 400 `company_required` without it, `invalid_company_id` when it is not a UUID; 403 `not_a_member` (also for an unknown company) or `company_inactive`.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditActionResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No X-Company-Id (`code: company_required`) or not a UUID (`code: invalid_company_id`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token (`code: missing_credentials` when there is none)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No `audit.view` in the company, not a member (`code: not_a_member`) or deactivated company (`code: company_inactive`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: THROTTLE_LIMIT per minute (default 100)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The actions a company can see in its audit log",
+        "tags": [
+          "audit-logs"
+        ]
+      }
+    },
     "/auth/change-email": {
       "post": {
         "description": "Emails `APP_URL/change-email?token=...` (24 h, single use) to `newEmail`; a new request, a password change or sign-out-all cancels the pending one. An address that belongs to another account gets the same 202 and no email, so the answer reveals no account. 500 when the email cannot be queued: retry later.",
@@ -2414,7 +2837,7 @@
             }
           },
           {
-            "description": "The `nextCursor` of the previous page, with the same `sort` and `q`; not with `page`",
+            "description": "The `nextCursor` of the previous page, with the same `sort`, search and filters; not with `page`",
             "in": "query",
             "name": "after",
             "required": false,
@@ -4397,7 +4820,7 @@
             }
           },
           {
-            "description": "The `nextCursor` of the previous page, with the same `sort` and `q`; not with `page`",
+            "description": "The `nextCursor` of the previous page, with the same `sort`, search and filters; not with `page`",
             "in": "query",
             "name": "after",
             "required": false,
@@ -4644,7 +5067,7 @@
             }
           },
           {
-            "description": "The `nextCursor` of the previous page, with the same `sort` and `q`; not with `page`",
+            "description": "The `nextCursor` of the previous page, with the same `sort`, search and filters; not with `page`",
             "in": "query",
             "name": "after",
             "required": false,

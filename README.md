@@ -1,6 +1,6 @@
 # oi-nest-template
 
-NestJS (ESM) API template with Bun, Drizzle + PostgreSQL, JWT auth, multi-company roles and permissions, invitations, BullMQ email queue, health checks, OpenAPI docs and Vitest tests.
+NestJS (ESM) API template with Bun, Drizzle + PostgreSQL, JWT auth, multi-company roles and permissions, invitations, audit log, BullMQ email queue, health checks, OpenAPI docs and Vitest tests.
 
 ## Requirements
 

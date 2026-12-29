@@ -652,6 +652,23 @@ describe('Audit records of each action (e2e)', () => {
       });
     });
 
+    // Queueing the email may stall or fail; the invitation is already saved.
+    it('records the invitation of its Admin before queueing the email', async () => {
+      const platform = await platformAdmin();
+      await clear();
+      let atQueueing: string[] = [];
+      vi.spyOn(t.queues.mail, 'add').mockImplementation(async () => {
+        atQueueing = (await logged()).map(({ action }) => action);
+        throw new Error('no queue');
+      });
+
+      await as(http().post('/companies'), platform)
+        .send({ name: 'Queue Co', adminEmail: 'queue-admin@example.com' })
+        .expect(201);
+
+      expect(atQueueing.sort()).toEqual(['CREATE_COMPANY', 'INVITE_USER']);
+    });
+
     it('records deactivating and reactivating it', async () => {
       const { company } = await side();
       const platform = await platformAdmin();
@@ -662,14 +679,21 @@ describe('Audit records of each action (e2e)', () => {
         entityId: company.id,
       };
 
-      await run(() => as(http().post(`${url}/deactivate`), platform), 200);
+      const { body: deactivated } = await run(
+        () => as(http().post(`${url}/deactivate`), platform),
+        200,
+      );
       await expectRow(AuditAction.DEACTIVATE_COMPANY, {
         ...row,
         before: { status: 'active' },
         after: { status: 'inactive' },
       });
 
-      await run(() => as(http().post(`${url}/deactivate`), platform), 200);
+      const { body: repeated } = await run(
+        () => as(http().post(`${url}/deactivate`), platform),
+        200,
+      );
+      expect(repeated).toEqual(deactivated);
       await expectNothing();
 
       await run(() => as(http().post(`${url}/reactivate`), platform), 200);

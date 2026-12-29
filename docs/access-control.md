@@ -47,6 +47,7 @@ Email change:
      company: ['edit'],
      users: ['view', 'create', 'edit', 'delete'],
      roles: ['view', 'create', 'edit', 'delete'],
+     audit: ['view'],
      invoices: ['view', 'create'], // new
    } as const;
    ```
@@ -71,6 +72,7 @@ Roles:
 - Roles are stored with their permissions in `role_permissions`; stored permissions outside the company catalog are ignored.
 - A member gets roles through `membership_roles`, whose composite foreign keys keep every role inside the membership's company.
 - A system role (`roles.is_system`, the company's `Admin`) holds every company permission, computed, not stored. It is read-only (403 `system_role_readonly`).
+- `audit.view` guards the company's audit log (`GET /audit-logs`, `GET /audit-logs/actions`). Its records show data of every module, so grant it like a permission to read all of them.
 - A user with `users.is_platform_admin` has every platform permission, and every company permission in any active company, member or not.
 - `/roles` manages roles with `roles.*` permissions and `/users` assigns them to members with `users.*` (`PUT /users/:userId/roles`).
 
@@ -85,7 +87,7 @@ Roles:
 - Every slug a company has had, its current one included, is a row of `company_slugs` (`slug` primary key, `company_id`), so a slug stays reserved for its company forever and an old link never leads to another company. The database decides: creating a company inserts into `companies` and then its slug there, and a rename, after locking the company row, updates `companies.slug` (unique too) and then reserves the new slug (`INSERT ... ON CONFLICT (slug) DO UPDATE ... WHERE company_id = <the same company>`, which returns nothing when another company holds it: 409 `slug_taken`, and the whole transaction rolls back). Both write `companies` before `company_slugs`, so a create and a rename to the same slug cannot deadlock; keep that order. A company going back to one of its earlier slugs finds it already reserved for itself. Never write `companies.slug` or `company_slugs` outside `CompanyRepository`.
 - The database enforces the history for any other writer too (a script, manual SQL, the previous app version during a deploy): the `companies_reserve_slug` trigger (`drizzle/20261218015801_company_slug_reservation_trigger`, PL/pgSQL `reserve_company_slug()`), `AFTER INSERT OR UPDATE OF slug ON companies`, reserves the new slug and, on an update, the previous one for the company (`ON CONFLICT (slug) DO NOTHING`), and raises `unique_violation` (23505) when another company holds the new slug, so the statement fails and the app still answers 409 `slug_taken`. It runs inside the `companies` write, after its row lock, so the lock order stays companies then `company_slugs`; the app's own reservations that follow find the same rows and add none.
 - `PATCH /companies/:id`, `PUT` and `DELETE /companies/:id/logo` need `company.edit` with `X-Company-Id` equal to `:id` (else 403 `company_mismatch`), checked by `companyInPath()` (`company/utils/company-in-path.ts`). The logo upload is stored before the handler runs, so that check and the save run inside `discardOnError()`: a refused upload leaves no file.
-- `GET /companies/by-slug/:slug` (`@Can.Anyone()`, no header) resolves a current or earlier slug only for an active member of the active company, or the platform admin; anyone else gets the same 404 as for a missing slug, so nobody learns which slugs exist. The slug is trimmed and lowercased first (`HID-NEW` and ` hid-new ` find `hid-new`). One query (`CompanyRepository.findVisibleBySlug()`) matches the slug and the caller's active membership together, the same whether the slug is missing, hidden or visible, so its timing does not tell them apart either. It answers `redirected: true` for an earlier slug.
+- `GET /companies/by-slug/:slug` (`@Can.Anyone()`, no header) resolves a current or earlier slug only for an active member of the active company, or the platform admin; anyone else gets the same 404 as for a missing slug, so nobody learns which slugs exist. The slug is trimmed and lowercased first (`HID-NEW` and `" hid-new "` find `hid-new`). One query (`CompanyRepository.findVisibleBySlug()`) matches the slug and the caller's active membership together, the same whether the slug is missing, hidden or visible, so its timing does not tell them apart either. It answers `redirected: true` for an earlier slug.
 - The logo is stored as a key in `companies.logo` (like `users.avatar`) on the public disk; every company response answers `logoUrl`, never the key.
 - `GET /companies/mine` lists the caller's active memberships in active companies. The platform admin lists (`GET /companies`, paginated), reads, deactivates and reactivates companies.
 

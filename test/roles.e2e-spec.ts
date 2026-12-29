@@ -153,6 +153,11 @@ describe('Permissions and roles (e2e)', () => {
             { key: 'roles.delete', label: 'Delete roles' },
           ],
         },
+        {
+          module: 'audit',
+          label: 'Audit',
+          permissions: [{ key: 'audit.view', label: 'View the audit log' }],
+        },
       ]);
       // Platform permissions are never listed.
       expect(JSON.stringify(body)).not.toContain('companies.');

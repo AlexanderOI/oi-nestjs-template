@@ -66,7 +66,7 @@ export function PaginationQuery<F extends string>(
     @ApiProperty({
       required: false,
       format: 'uuid',
-      description: 'The `nextCursor` of the previous page, with the same `sort` and `q`; not with `page`',
+      description: 'The `nextCursor` of the previous page, with the same `sort`, search and filters; not with `page`',
     })
     @IsOptional()
     @IsUUID()

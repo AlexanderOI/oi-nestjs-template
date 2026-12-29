@@ -20,7 +20,7 @@ One account per person (one email, one password), member of any number of compan
 
 ### The active company: `X-Company-Id`
 
-Routes that need a company permission (below: every one with a permission in the `users.*`, `roles.*` or `company.*` family) work in the company named by the `X-Company-Id` header, a single UUID. Without it they answer 400 `company_required`; with a value that is not a UUID, 400 `invalid_company_id`. The caller needs an active membership in an active company there: otherwise 403 `not_a_member` (the same answer for an unknown company, so a non-member learns nothing) or `company_inactive` (a member of a deactivated company). `GET /auth/me` with the header returns the caller's roles and permissions in that company; `POST /companies/:id/leave` needs it too, equal to `:id`. `/auth/*`, `GET /companies/mine`, `GET /companies/by-slug/:slug`, `POST /companies`, `POST /invitations/accept` and the platform admin's `companies.*` routes need no header.
+Routes that need a company permission (below: every one with a permission in the `users.*`, `roles.*`, `company.*` or `audit.*` family) work in the company named by the `X-Company-Id` header, a single UUID. Without it they answer 400 `company_required`; with a value that is not a UUID, 400 `invalid_company_id`. The caller needs an active membership in an active company there: otherwise 403 `not_a_member` (the same answer for an unknown company, so a non-member learns nothing) or `company_inactive` (a member of a deactivated company). `GET /auth/me` with the header returns the caller's roles and permissions in that company; `POST /companies/:id/leave` needs it too, equal to `:id`. `/auth/*`, `GET /companies/mine`, `GET /companies/by-slug/:slug`, `POST /companies`, `POST /invitations/accept` and the platform admin's `companies.*` routes need no header.
 
 ### Endpoints
 
@@ -65,6 +65,13 @@ Members (another company's user id is 404):
 | `POST /users/:userId/password-reset`                                                                                                                                                                       | `users.edit`; 3 per hour per caller | emails the member the forgot-password link (1 h); the caller never sees it                                                                                                                                                                                                                                                                                                   |
 
 Company admins change only what belongs to the company (roles and membership status): no route here edits a member's name, username, email or password. Each user does that for themselves with `/auth/me`, `/auth/change-password` and `/auth/change-email`.
+
+Audit log (see [Audit log](#audit-log)):
+
+| Route                                                                                                       | Needs        |                                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /audit-logs` ([paginated](#pagination), `sort`: `createdAt`; filters `action`, `userId`, `from`, `to`) | `audit.view` | the company's records: `id`, `action`, `description`, `user` (`{ id, name }`; a deleted account keeps its name, null only when its row is gone), `entityId`, `before`, `after`, `createdAt`. `from` and `to` are ISO 8601 date-times with `Z` or an offset, `from` included and `to` excluded; `from` later than `to` is 400 |
+| `GET /audit-logs/actions`                                                                                   | `audit.view` | `{ action, description }` of every action a company can see, to build the `action` filter                                                                                                                                                                                                                                    |
 
 ### Your own profile
 
@@ -177,7 +184,7 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 
 ### Pagination
 
-`GET /companies`, `GET /users` and `GET /users/invitations` page, sort and search the same way, newest first by default:
+`GET /companies`, `GET /users`, `GET /users/invitations` and `GET /audit-logs` page and sort the same way, newest first by default; all but the audit log also search with `q`:
 
 - `limit`: 1 to 100, default 20.
 - `sort`: a field the list offers, ascending (`sort=name`), or descending with a leading `-` (`sort=-name`). Default `-createdAt`, newest first; every list sorts by `createdAt`, and names and emails sort ignoring case. Ties go by id, in the same direction. Any other value is 400.
@@ -189,16 +196,16 @@ Send `after` or `page`, not both (400 `pagination_conflict`); with neither, the 
 
 ### Audit log
 
-Each record says who performed an action, which one, on what (`entityId`), when, and the data before and after. `before` is null when something was created, `after` when it was deleted.
+Each record says who performed an action, which one, on what (`entityId`), when, and the data before and after. `before` is null when something was created, `after` when it was deleted. The user's name is the current one, also after they left the company or deleted their account. The `Admin` role holds `audit.view`; other roles need it granted.
 
 Recorded, once the change is saved:
 
-- In a company: creating, updating, deactivating, reactivating and leaving it, and changing or removing its logo; inviting, resending, cancelling and accepting an invitation; changing a member's roles, deactivating, reactivating and resetting the password of a member; creating, updating and deleting a role.
-- On your own account, saved without a company: updating the profile, changing or removing the avatar, changing the password or the email, deleting the account.
+- In a company, visible to it: creating, updating, deactivating, reactivating and leaving it, and changing or removing its logo; inviting, resending, cancelling and accepting an invitation; changing a member's roles, deactivating, reactivating and resetting the password of a member; creating, updating and deleting a role.
+- On your own account, visible to no company (no route reads them): updating the profile, changing or removing the avatar, changing the password or the email, deleting the account.
 
 Not recorded: reads, the effects an account deletion has on its companies (memberships removed, a company deactivated), sign-up, signing in or out, verifying an email, setting a new password through the forgot-password link, refused requests, and actions that change nothing (deactivating an already disabled member). A request that fails after saving its change is recorded: an invitation whose email could not be queued answers 500 but exists, so it has its record. Passwords, hashes and tokens are never stored: a password change or reset has neither `before` nor `after`.
 
-Records are kept forever: no route reads, updates or deletes one, and nothing expires them. They are saved after the response, so that auditing never fails or delays a request: a record that cannot be saved is only logged, and a crash can lose the records in flight (a normal shutdown waits for them, up to 5 seconds).
+Records are kept forever: no route updates or deletes one, and nothing expires them. They are saved after the response, so that auditing never fails or delays a request: a record that cannot be saved is only logged, and a crash can lose the records in flight (a normal shutdown waits for them, up to 5 seconds).
 
 ## Signing in from a frontend
 

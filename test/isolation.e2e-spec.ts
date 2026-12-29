@@ -5,6 +5,7 @@ import type request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { InvitationService } from '#/modules/invitation/invitation.service';
 import {
+  auditLogs,
   companies,
   invitations,
   membershipRoles,
@@ -19,6 +20,7 @@ import {
   type SignedUpUser,
   type TestApp,
 } from './support/e2e-helpers.js';
+import { auditSettled } from './support/audit.js';
 import { createTestApp } from './support/test-app.js';
 
 // Two companies, A and B, each with an Admin, a member with a custom role and a
@@ -886,6 +888,78 @@ describe('Company isolation (e2e)', () => {
         membershipRoles: before.membershipRoles - 1,
       });
       await auth(http().get('/auth/me'), leaver, b.company.id).expect(200);
+    });
+  });
+
+  // The audit log only ever shows the header company's records.
+  describe('audit logs', () => {
+    const UNKNOWN = '00000000-0000-4000-8000-000000000001';
+    let idsA: string[];
+    let idsB: string[];
+
+    const list = (user: SignedUpUser, query: Record<string, string> = {}) =>
+      auth(http().get('/audit-logs').query(query), user, a.company.id);
+
+    const seed = async (companyId: string, userId: string) =>
+      (
+        await db
+          .insert(auditLogs)
+          .values(
+            [1, 2, 3].map((day) => ({
+              companyId,
+              userId,
+              action: 'CREATE_ROLE',
+              description: 'Created a role',
+              createdAt: new Date(Date.UTC(2025, 0, day)),
+            })),
+          )
+          .returning({ id: auditLogs.id })
+      )
+        .map((row) => row.id)
+        .reverse();
+
+    beforeAll(async () => {
+      // Only the rows below, whatever the other blocks recorded.
+      await auditSettled(app);
+      await db.delete(auditLogs);
+      idsA = await seed(a.company.id, a.admin.id);
+      idsB = await seed(b.company.id, b.admin.id);
+    });
+
+    it("never lists, filters, counts or pages into B's records", async () => {
+      const root = await platformAdmin();
+
+      for (const user of [a.admin, root]) {
+        const { body } = await list(user, { limit: '100' }).expect(200);
+        expect(body.items.map((i: { id: string }) => i.id)).toEqual(idsA);
+        expect(body.total).toBe(3);
+
+        const filtered = await list(user, { action: 'CREATE_ROLE' }).expect(200);
+        expect(filtered.body.total).toBe(3);
+        expect((await list(user, { userId: b.admin.id }).expect(200)).body).toEqual({
+          items: [],
+          nextCursor: null,
+          total: 0,
+        });
+
+        const past = await list(user, { after: idsA[2] }).expect(200);
+        expect(past.body).toEqual({ items: [], nextCursor: null, total: 3 });
+        const unknown = await list(user, { after: UNKNOWN }).expect(400);
+        const other = await list(user, { after: idsB[0] }).expect(400);
+        expect(other.text).toBe(unknown.text);
+        expect(other.body.code).toBe('invalid_cursor');
+      }
+    });
+
+    it("answers B's header to A's users like an unknown company", async () => {
+      for (const path of ['/audit-logs', '/audit-logs/actions']) {
+        for (const user of [a.admin, a.member]) {
+          for (const company of [b.company.id, UNKNOWN_COMPANY]) {
+            const res = await auth(http().get(path), user, company).expect(403);
+            expect(res.body).toEqual(NOT_A_MEMBER);
+          }
+        }
+      }
     });
   });
 

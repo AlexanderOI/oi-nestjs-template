@@ -222,6 +222,14 @@ const EXPECTED: Record<string, { statuses: string[]; bearer: boolean }> = {
     statuses: ['202', '400', '401', '403', '404', '429'],
     bearer: true,
   },
+  'get /audit-logs': {
+    statuses: ['200', '400', '401', '403', '429'],
+    bearer: true,
+  },
+  'get /audit-logs/actions': {
+    statuses: ['200', '400', '401', '403', '429'],
+    bearer: true,
+  },
   // Served by the app only with STORAGE_DRIVER=local.
   'get /files': { statuses: ['200', '403', '404', '429'], bearer: false },
   'get /public/{key}': { statuses: ['200', '404', '429'], bearer: false },
@@ -291,6 +299,8 @@ describe('OpenAPI document (e2e)', () => {
                     ? 'users'
                     : / \/(files|public)\b/.test(key)
                       ? 'files'
+                      : key.includes(' /audit-logs')
+                      ? 'audit-logs'
                       : 'health';
       expect({ key, tags }).toEqual({ key, tags: [tag] });
       expect(summary, key).toMatch(/\S/);
@@ -312,7 +322,7 @@ describe('OpenAPI document (e2e)', () => {
     ]);
 
     for (const [path, item] of Object.entries(live.paths)) {
-      if (!/^\/(auth|companies|me|invitations|roles|permissions|users|files|public)\//.test(`${path}/`)) {
+      if (!/^\/(auth|companies|me|invitations|roles|permissions|users|files|public|audit-logs)\//.test(`${path}/`)) {
         continue;
       }
       for (const op of Object.values(item)) {
@@ -395,6 +405,8 @@ describe('OpenAPI document (e2e)', () => {
       ['/users/{userId}/deactivate', 'post'],
       ['/users/{userId}/reactivate', 'post'],
       ['/users/{userId}/password-reset', 'post'],
+      ['/audit-logs', 'get'],
+      ['/audit-logs/actions', 'get'],
     ] as const) {
       const op = live.paths[path][method] as Operation & {
         parameters?: { name: string; in: string; required?: boolean }[];
@@ -438,6 +450,17 @@ describe('OpenAPI document (e2e)', () => {
         });
       }
     }
+  });
+
+  it('documents the filters of the audit log, without q', () => {
+    const op = live.paths['/audit-logs'].get as Operation & {
+      parameters: { name: string; in: string }[];
+    };
+    const query = op.parameters.filter((p) => p.in === 'query');
+
+    expect(query.map((p) => p.name).sort()).toEqual(
+      ['action', 'after', 'from', 'limit', 'page', 'sort', 'to', 'userId'],
+    );
   });
 
   // Fails when docs/openapi.json is stale: run `bun run openapi:export`.

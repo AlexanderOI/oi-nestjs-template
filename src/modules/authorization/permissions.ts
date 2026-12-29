@@ -6,6 +6,7 @@ export const COMPANY_PERMISSIONS = {
   company: ['edit'],
   users: ['view', 'create', 'edit', 'delete'],
   roles: ['view', 'create', 'edit', 'delete'],
+  audit: ['view'],
 } as const;
 
 type Flatten<Catalog extends Record<string, readonly string[]>> = {
@@ -21,6 +22,7 @@ export const COMPANY_MODULE_LABELS: Record<CompanyModule, string> = {
   company: 'Company',
   users: 'Users',
   roles: 'Roles',
+  audit: 'Audit',
 };
 
 export const COMPANY_PERMISSION_LABELS: Record<CompanyPermission, string> = {
@@ -33,6 +35,7 @@ export const COMPANY_PERMISSION_LABELS: Record<CompanyPermission, string> = {
   'roles.create': 'Create roles',
   'roles.edit': 'Edit roles',
   'roles.delete': 'Delete roles',
+  'audit.view': 'View the audit log',
 };
 
 function flatten<P extends string>(

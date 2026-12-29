@@ -87,6 +87,7 @@ describe('permission catalog', () => {
       'roles.create',
       'roles.edit',
       'roles.delete',
+      'audit.view',
     ]);
     expect(ALL_PERMISSIONS).toEqual([
       ...ALL_PLATFORM_PERMISSIONS,
