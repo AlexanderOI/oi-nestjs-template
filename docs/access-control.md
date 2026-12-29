@@ -72,7 +72,7 @@ Roles:
 - A member gets roles through `membership_roles`, whose composite foreign keys keep every role inside the membership's company.
 - A system role (`roles.is_system`, the company's `Admin`) holds every company permission, computed, not stored. It is read-only (403 `system_role_readonly`).
 - A user with `users.is_platform_admin` has every platform permission, and every company permission in any active company, member or not.
-- `/roles` manages roles with `roles.*` permissions and `/users` assigns them to members with `users.*` (`PUT /users/:userId/roles`). `bun run user:role` only explains that roles are per company.
+- `/roles` manages roles with `roles.*` permissions and `/users` assigns them to members with `users.*` (`PUT /users/:userId/roles`).
 
 ## Companies
 
