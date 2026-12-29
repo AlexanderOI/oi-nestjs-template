@@ -95,7 +95,7 @@ export class AuthService {
     this.changeEmailUrl = `${appUrl}/change-email`;
   }
 
-  // The user and their personal company (companies S5) commit together.
+  // The user and their personal company commit together.
   async signUp({ email, name, password, username }: SignUpDto) {
     if (!this.configService.get('SIGNUP_ENABLED', { infer: true })) {
       throw new ForbiddenException({

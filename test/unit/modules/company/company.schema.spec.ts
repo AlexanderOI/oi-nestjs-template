@@ -13,8 +13,8 @@ import {
   users,
 } from '#/schema';
 
-// The multi-company tables (companies S1) against the real migrations: the
-// database itself keeps a role inside its company.
+// The multi-company tables against the real migrations: the database itself
+// keeps a role inside its company.
 describe('company schema', () => {
   let client: PGlite;
   let db: ReturnType<typeof drizzle<typeof relations>>;

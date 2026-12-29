@@ -11,8 +11,8 @@ import type { EnvironmentVariables } from '#/platform/config/env.validation';
 import type { MailQueue } from '#/platform/mail/mail.queue';
 import type { MailTemplates } from '#/platform/mail/mail.templates';
 
-// frontend-readiness T6: the membership is bound to the company only when
-// accepting its invitation creates the account.
+// The membership is bound to the company only when accepting its invitation
+// creates the account.
 describe('InvitationService.accept: bound membership', () => {
   const tx = { tx: true };
   const invitation = {

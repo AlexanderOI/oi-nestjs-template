@@ -14,9 +14,9 @@ import type { RoleRepository } from '#/modules/role/role.repository';
 import type { UserRepository } from '#/modules/user/user.repository';
 import type { EnvironmentVariables } from '#/platform/config/env.validation';
 
-// review-findings T7b V-timing: GET /companies/by-slug/:slug runs the same
-// queries whether the slug is missing, of a company the caller may not see,
-// or visible, so its timing does not tell which slugs exist.
+// GET /companies/by-slug/:slug runs the same queries whether the slug is
+// missing, of a company the caller may not see, or visible, so its timing does
+// not tell which slugs exist.
 describe('CompanyService.findBySlug', { timeout: 30_000 }, () => {
   let client: PGlite;
   let queries: string[];

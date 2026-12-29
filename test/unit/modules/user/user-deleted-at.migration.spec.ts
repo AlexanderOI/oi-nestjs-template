@@ -5,8 +5,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 
-// The last migration before users.deleted_at (frontend-readiness T8): a
-// database deployed before it has run exactly these.
+// The last migration before users.deleted_at: a database deployed before it has
+// run exactly these.
 const LAST_BEFORE_DELETED_AT = '20261217184841_backfill_bound_memberships';
 
 // The column is added while the previous version still serves: existing

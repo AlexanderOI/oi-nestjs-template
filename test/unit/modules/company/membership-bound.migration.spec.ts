@@ -11,8 +11,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 
-// The last migration before memberships.bound (frontend-readiness T6): a
-// database deployed before it has run exactly these.
+// The last migration before memberships.bound: a database deployed before it
+// has run exactly these.
 const LAST_BEFORE_BOUND = '20261217162350_backfill_company_slugs';
 
 const backfillFolder = () => {

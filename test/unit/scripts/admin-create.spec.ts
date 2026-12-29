@@ -86,8 +86,8 @@ describe('runAdminCreate', () => {
     ).length,
   });
 
-  // The platform admin (companies S2) replaced the global admin role.
-  describe('creating the admin (S5)', () => {
+  // The platform admin is a flag on the user, not a role.
+  describe('creating the admin', () => {
     it('creates a verified platform admin and prints the password once', async () => {
       const { code, out, err } = await run({
         ADMIN_EMAIL: '  Ana@Example.COM ',
@@ -147,7 +147,7 @@ describe('runAdminCreate', () => {
     });
   });
 
-  describe('running it again (S6)', () => {
+  describe('running it again', () => {
     it('leaves an existing admin unchanged and prints no password', async () => {
       await run({ ADMIN_EMAIL: 'ana@example.com', ADMIN_NAME: 'Ana' });
       const [before] = await db.select().from(users);
@@ -234,7 +234,7 @@ describe('runAdminCreate', () => {
     });
   });
 
-  describe('errors (S7)', () => {
+  describe('errors', () => {
     it('prints the usage without ADMIN_EMAIL and never opens the database', async () => {
       const { code, out, err, openDb } = await run({ ADMIN_EMAIL: '  ' });
 

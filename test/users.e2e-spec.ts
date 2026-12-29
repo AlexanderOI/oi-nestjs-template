@@ -14,8 +14,7 @@ import {
 import { walkPages } from './support/pagination.js';
 import { createTestApp } from './support/test-app.js';
 
-// users-roles-crud S3 (members part), S4 (members of the company) and S5
-// (last admin, no action on oneself).
+// The company's members: escalation, the last Admin, and no action on oneself.
 describe('Company members (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
@@ -179,7 +178,7 @@ describe('Company members (e2e)', () => {
         roles: [{ id: managersId, name: 'Managers' }],
         isAdmin: false,
       });
-      // email-change-invitations L6: invitations live under /users/invitations.
+      // Invitations live under /users/invitations.
       expect(byId[invited.id]).toBeUndefined();
       // The platform admin is not a member.
       expect(byId[root.id]).toBeUndefined();
@@ -300,8 +299,8 @@ describe('Company members (e2e)', () => {
         .set('X-Company-Id', companyId)
         .expect(200);
       expect(me.body.roles).toEqual([{ id: editorsId, name: 'Editors' }]);
-      // frontend-readiness T6: the invitation created the account, so the
-      // member cannot leave the company.
+      // The invitation created the account, so the member cannot leave the
+      // company.
       expect(await member({ id: me.body.id } as SignedUpUser)).toEqual({
         userId: me.body.id,
         email: 'new.person@example.com',
@@ -687,9 +686,9 @@ describe('Company members (e2e)', () => {
     });
   });
 
-  // frontend-readiness S4 (T5): newest first by default, `sort` by the
-  // membership's createdAt, the name or the email, `q` and `status` as before;
-  // `after` stays the user id of the last member.
+  // Newest first by default, `sort` by the membership's createdAt, the name or
+  // the email, filtered by `q` and `status`; `after` is the user id of the last
+  // member.
   describe('GET /users sort and search', () => {
     const list = (query: Record<string, string | number>, by = editor) =>
       as(http().get('/users').query(query), by);

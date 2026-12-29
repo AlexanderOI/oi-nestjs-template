@@ -13,8 +13,8 @@ import {
 } from './support/e2e-helpers.js';
 import { createTestApp } from './support/test-app.js';
 
-// users-roles-crud S1 (GET /permissions), S2 (roles CRUD) and S3 for roles
-// (nobody grants, changes or deletes permissions they do not hold).
+// The permission catalog and the roles CRUD: nobody grants, changes or deletes
+// permissions they do not hold.
 describe('Permissions and roles (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
@@ -123,7 +123,7 @@ describe('Permissions and roles (e2e)', () => {
 
   afterAll(() => close());
 
-  describe('S1: GET /permissions', () => {
+  describe('GET /permissions', () => {
     it('lists the company catalog grouped by module, with labels', async () => {
       const { body } = await as(http().get('/permissions'), viewer).expect(200);
 
@@ -186,7 +186,7 @@ describe('Permissions and roles (e2e)', () => {
     });
   });
 
-  describe('S2: GET /roles and GET /roles/:id', () => {
+  describe('GET /roles and GET /roles/:id', () => {
     it('lists the Admin role first, with the whole catalog, then the rest by name', async () => {
       const { body } = await as(http().get('/roles'), viewer).expect(200);
 
@@ -235,7 +235,7 @@ describe('Permissions and roles (e2e)', () => {
     });
   });
 
-  describe('S2: POST /roles', () => {
+  describe('POST /roles', () => {
     it('creates a role with trimmed name, description and permissions', async () => {
       const before = await rows();
 
@@ -324,7 +324,7 @@ describe('Permissions and roles (e2e)', () => {
     });
   });
 
-  describe('S2: PATCH /roles/:id', () => {
+  describe('PATCH /roles/:id', () => {
     it('renames, describes and replaces the permissions', async () => {
       const { body: role } = await createRole(owner, {
         name: 'Editors',
@@ -412,7 +412,7 @@ describe('Permissions and roles (e2e)', () => {
     });
   });
 
-  describe('S2: DELETE /roles/:id', () => {
+  describe('DELETE /roles/:id', () => {
     it("deletes the role and takes it from its members", async () => {
       const { body: role } = await createRole(owner, {
         name: 'Temporary',
@@ -450,7 +450,7 @@ describe('Permissions and roles (e2e)', () => {
     });
   });
 
-  describe('S2: unknown roles and the Admin role', () => {
+  describe('unknown roles and the Admin role', () => {
     it('answers 404 with the same body for an unknown id on every route', async () => {
       const before = await rows();
 
@@ -495,7 +495,7 @@ describe('Permissions and roles (e2e)', () => {
     });
   });
 
-  describe('S3: escalation', () => {
+  describe('escalation', () => {
     // The manager holds roles.* and users.view, not users.edit/create/delete
     // nor company.edit.
     let guarded: { id: string };
@@ -590,11 +590,10 @@ describe('Permissions and roles (e2e)', () => {
     });
   });
 
-  // Regression tests from the independent verification of T1.
-  describe('verifier regressions', () => {
+  describe('edge cases', () => {
     const ADMIN_NAMES = ['admin', 'ADMIN', '  Admin  ', 'aDmIn'];
 
-    it('S2: refuses the Admin name in any case or padding, on create and on rename', async () => {
+    it('refuses the Admin name in any case or padding, on create and on rename', async () => {
       const { body: other } = await createRole(owner, {
         name: 'Not the admin',
         permissions: [],
@@ -614,7 +613,7 @@ describe('Permissions and roles (e2e)', () => {
       expect(await storedRole(other.id)).toEqual({ name: 'Not the admin', description: '' });
     });
 
-    it('S2/S3: refuses platform, unknown and malformed permissions on create', async () => {
+    it('refuses platform, unknown and malformed permissions on create', async () => {
       const before = await rows();
 
       for (const permissions of [
@@ -634,7 +633,7 @@ describe('Permissions and roles (e2e)', () => {
       expect(await rows()).toEqual(before);
     });
 
-    it('S2: keeps the Admin role read-only even for an empty PATCH', async () => {
+    it('keeps the Admin role read-only even for an empty PATCH', async () => {
       const root = await platformAdmin();
       const before = await rows();
 
@@ -646,7 +645,7 @@ describe('Permissions and roles (e2e)', () => {
       expect(await rows()).toEqual(before);
     });
 
-    it('S2: rejects isSystem and companyId in the body, storing nothing', async () => {
+    it('rejects isSystem and companyId in the body, storing nothing', async () => {
       const stranger = await signUp('body_stranger');
       const theirs = await http()
         .get('/companies/mine')
@@ -696,7 +695,7 @@ describe('Permissions and roles (e2e)', () => {
       await as(http().delete(`/roles/${body.id}`), owner).expect(204);
     });
 
-    it('S1: answers 404 to every write method on /permissions, changing nothing', async () => {
+    it('answers 404 to every write method on /permissions, changing nothing', async () => {
       const root = await platformAdmin();
       const before = await rows();
 

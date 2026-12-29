@@ -6,8 +6,8 @@ import { relations } from '#/database';
 import { InvitationRepository } from '#/modules/invitation/invitation.repository';
 import { companies, invitations } from '#/schema';
 
-// companies S9: a write on company-owned rows names the company, so a token
-// of company A can never claim an invitation through company B.
+// A write on company-owned rows names the company, so a token of company A can
+// never claim an invitation through company B.
 describe('InvitationRepository.claim', () => {
   let client: PGlite;
   let db: ReturnType<typeof drizzle<typeof relations>>;

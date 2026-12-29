@@ -19,8 +19,7 @@ const previous = vi.hoisted(() => {
   return values;
 });
 
-// frontend-readiness T4 (S3, S11): the REFRESH_COOKIE_* settings reach the
-// Set-Cookie header.
+// The REFRESH_COOKIE_* settings reach the Set-Cookie header.
 describe('REFRESH_COOKIE_* settings (e2e)', () => {
   let app: INestApplication<App>;
   let close: () => Promise<void>;

@@ -16,11 +16,11 @@ const C2 = '20000000-0000-4000-8000-000000000002';
 const C3 = '30000000-0000-4000-8000-000000000003';
 const NAMES: Record<string, string> = { [C1]: 'c1', [C2]: 'c2', [C3]: 'c3' };
 
-// frontend-readiness T8: deleting an account locks every company it is in, in
-// id order, before its user row, the direction inviting takes (the company,
-// then a membership whose foreign key share-locks the user row), so the two
-// cannot deadlock on Postgres. PGlite has one connection, so the order is read
-// from the statements AuthService.deleteAccount() runs.
+// Deleting an account locks every company it is in, in id order, before its
+// user row, the direction inviting takes (the company, then a membership whose
+// foreign key share-locks the user row), so the two cannot deadlock on
+// Postgres. PGlite has one connection, so the order is read from the statements
+// AuthService.deleteAccount() runs.
 describe('AuthService.deleteAccount lock order', { timeout: 30_000 }, () => {
   let client: PGlite;
   let db: ReturnType<typeof drizzle<typeof relations>>;

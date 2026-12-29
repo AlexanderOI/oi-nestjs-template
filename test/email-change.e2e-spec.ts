@@ -5,8 +5,8 @@ import { emailTokens, invitations, refreshTokens, users } from '#/schema';
 import { e2eHelpers, PASSWORD, type TestApp } from './support/e2e-helpers.js';
 import { createTestApp } from './support/test-app.js';
 
-// email-change-invitations S2: the signed-in user changes their own email
-// with their password and a link sent to the new address.
+// The signed-in user changes their own email with their password and a link
+// sent to the new address.
 describe('Email change (e2e)', () => {
   let t: TestApp;
   const { http, signUp, rows } = e2eHelpers(() => t);

@@ -6,8 +6,8 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 
-// The last migration before companies (S1/S2): a database deployed before
-// them has run exactly these.
+// The last migration before companies: a database deployed before them has run
+// exactly these.
 const LAST_BEFORE_COMPANIES = '20261206000918_add_roles';
 
 // Upgrading a database that already ran the old migrations: the global admin

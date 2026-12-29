@@ -16,7 +16,6 @@ const previous = vi.hoisted(() => {
   return value;
 });
 
-// users-roles-crud S5, applied by companies S5.
 describe('SIGNUP_ENABLED=false (e2e)', () => {
   let app: INestApplication<App>;
   let db: Awaited<ReturnType<typeof createTestApp>>['db'];

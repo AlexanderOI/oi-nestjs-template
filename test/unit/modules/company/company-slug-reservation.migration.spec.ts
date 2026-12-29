@@ -2,10 +2,9 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 
-// review-findings T7b V-rollout: the database itself keeps every slug a
-// company has had, so a writer that bypasses CompanyRepository (a script,
-// manual SQL, a previous app version) can neither drop an old slug nor take
-// another company's.
+// The database itself keeps every slug a company has had, so a writer that
+// bypasses CompanyRepository (a script, manual SQL, a previous app version) can
+// neither drop an old slug nor take another company's.
 describe(
   'migrations: company slug reservation trigger',
   { timeout: 30_000 },

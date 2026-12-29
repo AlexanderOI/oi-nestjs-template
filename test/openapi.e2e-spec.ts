@@ -332,7 +332,7 @@ describe('OpenAPI document (e2e)', () => {
     }
   });
 
-  // companies S3: the active company travels in a header.
+  // The active company travels in a header.
   it('documents the optional X-Company-Id header on /auth/me', () => {
     const committed = JSON.parse(
       readFileSync(
@@ -354,8 +354,8 @@ describe('OpenAPI document (e2e)', () => {
     }
   });
 
-  // companies S7: renaming happens in the active company, and so do the logo
-  // routes (frontend-readiness T7b) and leaving it (T6).
+  // Renaming happens in the active company, and so do the logo routes and
+  // leaving it.
   it('documents the required X-Company-Id header on PATCH /companies/{id}, its logo routes and leave', () => {
     for (const [path, method] of [
       ['/companies/{id}', 'patch'],
@@ -376,7 +376,7 @@ describe('OpenAPI document (e2e)', () => {
     }
   });
 
-  // users-roles-crud S1/S2/S4: every roles and users route works in the active company.
+  // Every roles and users route works in the active company.
   it('documents the required X-Company-Id header on the roles, permissions and users routes', () => {
     for (const [path, method] of [
       ['/permissions', 'get'],
@@ -409,7 +409,7 @@ describe('OpenAPI document (e2e)', () => {
     }
   });
 
-  // frontend-readiness S4 (T5): every list documents its sort fields and q.
+  // Every list documents its sort fields and q.
   it('documents sort and q on the paginated lists', () => {
     const committed = JSON.parse(
       readFileSync(

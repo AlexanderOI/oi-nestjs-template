@@ -103,7 +103,7 @@ describe('Auth (e2e)', () => {
   });
 
   describe('POST /auth/sign-in', () => {
-    // frontend-readiness T4 (S3, S11): the refresh token lives in a cookie.
+    // The refresh token lives in a cookie.
     it('returns the access token with 200 and the refresh token only in its cookie', async () => {
       const res = await signIn({
         email: ' ANA@example.com ',
@@ -183,7 +183,7 @@ describe('Auth (e2e)', () => {
     });
   });
 
-  // frontend-readiness T2 (S1): each user edits their own name and username.
+  // Each user edits their own name and username.
   describe('PATCH /auth/me', () => {
     const { signUp: signUpAndIn } = e2eHelpers(() => ({ app, db }));
     const patchMe = (token: string) =>
@@ -295,8 +295,8 @@ describe('Auth (e2e)', () => {
     });
   });
 
-  // frontend-readiness T3 (S2, S12): the avatar is the storage module's first
-  // consumer. The public disk is an InMemoryDisk (createTestApp).
+  // The avatar is the storage module's first consumer. The public disk is an
+  // InMemoryDisk (createTestApp).
   describe('PUT and DELETE /auth/me/avatar', () => {
     const { signUp } = e2eHelpers(() => ({ app, db }));
     let seq = 0;
@@ -554,8 +554,8 @@ describe('Auth (e2e)', () => {
     });
   });
 
-  // frontend-readiness T4 (S3, S11): browsers keep the refresh token in the
-  // refresh_token cookie; Next.js SSR forwards it with no Origin.
+  // Browsers keep the refresh token in the refresh_token cookie; Next.js SSR
+  // forwards it with no Origin.
   describe('the refresh_token cookie', () => {
     const signInWithCookie = async () => {
       const res = await signIn({
@@ -882,8 +882,8 @@ describe('Auth (e2e)', () => {
     });
   });
 
-  // frontend-readiness L19 (T4 advisory R1-001): a cross-site page must not
-  // plant its own refresh token in the victim's cookie (login CSRF).
+  // A cross-site page must not plant its own refresh token in the victim's
+  // cookie (login CSRF).
   describe('issuing the refresh_token cookie from another Origin', () => {
     const { signUp: signUpAndIn } = e2eHelpers(() => ({ app, db }));
     const EVIL = 'http://evil.test';
@@ -1051,8 +1051,8 @@ describe('Auth (e2e)', () => {
     });
   });
 
-  // frontend-readiness L19: the API reads only JSON bodies (and multipart
-  // uploads), so a plain cross-site HTML form cannot post to it.
+  // The API reads only JSON bodies (and multipart uploads), so a plain
+  // cross-site HTML form cannot post to it.
   describe('a urlencoded body', () => {
     // No parser reads the body, so validation sees no fields at all.
     const URLENCODED_SIGN_IN = {

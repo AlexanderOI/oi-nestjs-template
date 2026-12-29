@@ -12,7 +12,6 @@ import { createTestApp } from './support/test-app.js';
 // The default MAX_COMPANIES_PER_USER: the e2e environment does not set it.
 const MAX_COMPANIES = new EnvironmentVariables().MAX_COMPANIES_PER_USER;
 
-// companies S5 (sign-up company), S6 (create companies) and S7 (manage).
 describe('Companies (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
@@ -54,7 +53,7 @@ describe('Companies (e2e)', () => {
     ).map((c) => c.id);
   };
 
-  describe('S5: sign-up creates a personal company', () => {
+  describe('sign-up creates a personal company', () => {
     it('creates the company, its system Admin role and an active Admin membership', async () => {
       const ana = await signUp('ana_co');
 
@@ -193,7 +192,7 @@ describe('Companies (e2e)', () => {
     });
   });
 
-  describe('S6: POST /companies', () => {
+  describe('POST /companies', () => {
     it('creates a company with its Admin role and makes the caller its Admin', async () => {
       const eve = await signUp();
 
@@ -406,7 +405,7 @@ describe('Companies (e2e)', () => {
   });
 
   // GET /companies/mine is declared before /companies/:id, so 'mine' is never
-  // parsed as an id; the old /me/companies route is gone.
+  // parsed as an id.
   describe('GET /companies/mine', () => {
     it('lists the caller\'s companies without X-Company-Id and keeps /companies/:id for ids', async () => {
       const user = await signUp('mine_route');
@@ -434,7 +433,7 @@ describe('Companies (e2e)', () => {
     });
   });
 
-  describe('S7: manage a company', () => {
+  describe('manage a company', () => {
     const patch = (token: string, id: string, companyId: string | null, body: object) => {
       let req = http()
         .patch(`/companies/${id}`)
@@ -731,9 +730,9 @@ describe('Companies (e2e)', () => {
     });
   });
 
-  // frontend-readiness S4 (T5): newest first by default, `sort` by createdAt
-  // or name, `q` by name; `after` stays the id of the last item.
-  describe('S4: GET /companies sort and search', () => {
+  // Newest first by default, `sort` by createdAt or name, `q` by name; `after`
+  // stays the id of the last item.
+  describe('GET /companies sort and search', () => {
     let admin: Awaited<ReturnType<typeof signUp>>;
     const list = (query: Record<string, string | number>) =>
       http()

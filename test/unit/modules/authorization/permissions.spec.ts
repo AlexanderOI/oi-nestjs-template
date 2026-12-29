@@ -6,9 +6,9 @@ import {
   companyPermissionCatalog,
 } from '#/modules/authorization/permissions';
 
-// users-roles-crud S1: every company permission has an English label, kept
-// next to the catalog. The label maps are typed by the catalog, so adding a
-// permission without its label fails the type check; this test also fails.
+// Every company permission has an English label, kept next to the catalog. The
+// label maps are typed by the catalog, so adding a permission without its label
+// fails the type check; this test also fails.
 describe('company permission labels', () => {
   it('label every company module and permission', () => {
     for (const module of Object.keys(COMPANY_PERMISSIONS)) {

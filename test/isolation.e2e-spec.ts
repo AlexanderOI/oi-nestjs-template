@@ -21,12 +21,11 @@ import {
 } from './support/e2e-helpers.js';
 import { createTestApp } from './support/test-app.js';
 
-// companies S9: two companies, A and B, each with an Admin, a member with a
-// custom role and a pending invitation. Every endpoint that exists today is
-// probed across the boundary: none lists, reads or changes the other
-// company's data. The setup invites through InvitationService.invite(), the
-// module's exported entry point; the HTTP route (POST /users) is probed in
-// the users block.
+// Two companies, A and B, each with an Admin, a member with a custom role and a
+// pending invitation. Every endpoint is probed across the
+// boundary: none lists, reads or changes the other company's data. The setup
+// invites through InvitationService.invite(), the module's exported entry
+// point; the HTTP route (POST /users) is probed in the users block.
 describe('Company isolation (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
@@ -133,7 +132,7 @@ describe('Company isolation (e2e)', () => {
     ({ app, db, mailbox, storage, close } = await createTestApp());
     a = await side('a', ['users.view']);
     b = await side('b', ['roles.view']);
-    // B had another slug before its current one (frontend-readiness T7b).
+    // B had another slug before its current one.
     for (const slug of [B_EARLIER_SLUG, b.company.slug]) {
       await auth(http().patch(`/companies/${b.company.id}`), b.admin, b.company.id)
         .send({ slug })
@@ -342,8 +341,7 @@ describe('Company isolation (e2e)', () => {
     });
   });
 
-  // frontend-readiness T7b: a slug, current or earlier, resolves only for the
-  // company's members.
+  // A slug, current or earlier, resolves only for the company's members.
   describe('GET /companies/by-slug/:slug', () => {
     it("answers B's current and earlier slugs to A's users exactly like an unknown slug, whatever the header", async () => {
       for (const user of [a.admin, a.member]) {
@@ -384,7 +382,7 @@ describe('Company isolation (e2e)', () => {
     });
   });
 
-  // frontend-readiness T7b: only the header's company logo changes.
+  // Only the header's company logo changes.
   describe('PUT and DELETE /companies/:id/logo', () => {
     const logo = async (id: string) =>
       (await db.select({ logo: companies.logo }).from(companies).where(eq(companies.id, id)))[0]
@@ -426,7 +424,7 @@ describe('Company isolation (e2e)', () => {
     });
   });
 
-  // users-roles-crud S8: the roles routes only ever see the header's company.
+  // The roles routes only ever see the header's company.
   describe('roles', () => {
     const roleState = async (roleId: string) => ({
       role: (
@@ -500,7 +498,7 @@ describe('Company isolation (e2e)', () => {
     });
   });
 
-  // users-roles-crud S8: the members routes only ever see the header's company.
+  // The members routes only ever see the header's company.
   describe('users', () => {
     const memberState = async (companyId: string, userId: string) => ({
       status: await membership(companyId, userId),
@@ -563,7 +561,7 @@ describe('Company isolation (e2e)', () => {
       expect(memberB).toEqual({ status: 'active', roles: [b.role.id] });
     });
 
-    // email-change-invitations S3/S4: pending invitations stay in their company.
+    // Pending invitations stay in their company.
     it("lists only the header company's pending invitations", async () => {
       const emails = async (companyId: string, user: SignedUpUser) =>
         ((await auth(http().get('/users/invitations?limit=100'), user, companyId).expect(200)).body
@@ -606,8 +604,8 @@ describe('Company isolation (e2e)', () => {
       expect(rowB).toHaveLength(1);
     });
 
-    // frontend-readiness S4 (T5): sort, q and after work inside the header
-    // company only; B's ids are not a cursor in A, exactly like unknown ids.
+    // Sort, q and after work inside the header company only; B's ids are not a
+    // cursor in A, exactly like unknown ids.
     it("keeps sort, q and after of A's lists inside A, for A's Admin and the platform admin", async () => {
       const root = await platformAdmin();
       const before = await rows();
@@ -815,8 +813,7 @@ describe('Company isolation (e2e)', () => {
     });
   });
 
-  // frontend-readiness T6: leaving only ever removes the caller's membership
-  // in the header's company.
+  // Leaving only ever removes the caller's membership in the header's company.
   describe('POST /companies/:id/leave', () => {
     const MISMATCH = {
       statusCode: 403,
@@ -892,8 +889,8 @@ describe('Company isolation (e2e)', () => {
     });
   });
 
-  // frontend-readiness T8: deleting an account removes only its own
-  // memberships and never deactivates a company that keeps active members.
+  // Deleting an account removes only its own memberships and never deactivates
+  // a company that keeps active members.
   describe('DELETE /auth/me', () => {
     const everyMembership = () =>
       db

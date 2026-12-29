@@ -219,7 +219,7 @@ describe('Account (e2e)', () => {
         { currentPassword: 'wrong-password', newPassword: 'new-secret-456' },
         accessToken,
       ).expect(403);
-      // Same answer as POST /auth/change-email (email-change-invitations S2).
+      // Same answer as POST /auth/change-email.
       expect(res.body).toEqual({
         statusCode: 403,
         error: 'Forbidden',

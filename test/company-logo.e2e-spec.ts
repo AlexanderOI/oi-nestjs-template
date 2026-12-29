@@ -11,8 +11,8 @@ import {
 } from './support/e2e-helpers.js';
 import { createTestApp, TEST_API_URL } from './support/test-app.js';
 
-// frontend-readiness T7b (S6, L24): the company logo on the public disk,
-// managed by whoever holds company.edit in that company.
+// The company logo on the public disk, managed by whoever holds company.edit in
+// that company.
 describe('Company logo (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];

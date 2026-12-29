@@ -378,8 +378,8 @@ describe('Authorization (e2e)', () => {
     }
   });
 
-  // A1: the header is compared with path params later (companies T3), so
-  // AuthUser.companyId is always the lowercase form.
+  // The header is compared with path params later, so AuthUser.companyId is
+  // always the lowercase form.
   it('accepts an uppercase X-Company-Id and returns companyId in lowercase', async () => {
     const { id, token } = await newUser();
     const companyId = await newCompany();
@@ -487,7 +487,7 @@ describe('Authorization (e2e)', () => {
     });
   });
 
-  // T2 review R3-001: a route declaring a platform and a company permission.
+  // A route declaring a platform and a company permission.
   it('requires both permissions on a route mixing a platform and a company permission', async () => {
     const { id, token } = await newUser();
     const companyId = await newCompany();
@@ -518,9 +518,8 @@ describe('Authorization (e2e)', () => {
     await get('/probe/companies', token).expect(200);
   });
 
-  // The platform admin is above companies (companies S2/S4): platform
-  // permissions everywhere, and every company permission in any active
-  // company, member or not.
+  // The platform admin is above companies: platform permissions everywhere, and
+  // every company permission in any active company, member or not.
   it('gives the platform admin platform permissions and every company permission in any active company', async () => {
     const { id, token } = await newUser();
     await makePlatformAdmin(id);

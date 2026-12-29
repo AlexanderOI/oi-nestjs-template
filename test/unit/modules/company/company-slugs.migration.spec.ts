@@ -11,8 +11,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 
-// The last migration before the slug history (frontend-readiness T7b): a
-// database deployed before it has run exactly these.
+// The last migration before the slug history: a database deployed before it has
+// run exactly these.
 const LAST_BEFORE_SLUG_HISTORY = '20261217123527_list_sort_indexes';
 
 // Upgrading: every existing company's current slug is reserved for it, and

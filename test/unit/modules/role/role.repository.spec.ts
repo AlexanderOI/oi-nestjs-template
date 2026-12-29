@@ -13,8 +13,8 @@ import {
   users,
 } from '#/schema';
 
-// The company half of the request path (companies S3): one query, run by
-// JwtAuth only for a still-valid token that sends X-Company-Id.
+// The company half of the request path: one query, run by JwtAuth only for a
+// still-valid token that sends X-Company-Id.
 describe('RoleRepository.companyAccess', () => {
   let client: PGlite;
   let db: ReturnType<typeof drizzle<typeof relations>>;

@@ -6,8 +6,8 @@ import {
   toPage,
 } from '#/platform/pagination/pagination';
 
-// frontend-readiness S4 (T5): every list is newest first by default, with an
-// optional `sort` and `q` the service hands to its repository.
+// Every list is newest first by default, with an optional `sort` and `q` the
+// service hands to its repository.
 describe('pageWindow', () => {
   it('orders by createdAt descending when no sort is sent', () => {
     expect(pageWindow({ limit: 20 })).toEqual({

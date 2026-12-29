@@ -4,7 +4,7 @@ Details for using, running and deploying this API. Start with the [README](../RE
 
 ## Contents
 
-- [Companies, roles and members](#companies-roles-and-members): [`X-Company-Id`](#the-active-company-x-company-id), [endpoints](#endpoints), [pagination](#pagination), [your own profile](#your-own-profile), [changing your own email](#changing-your-own-email), [invitations](#invitations), [leaving a company](#leaving-a-company), [rules](#rules), [error codes](#error-codes), [environment](#environment), [pending](#pending)
+- [Companies, roles and members](#companies-roles-and-members): [`X-Company-Id`](#the-active-company-x-company-id), [endpoints](#endpoints), [pagination](#pagination), [your own profile](#your-own-profile), [changing your own email](#changing-your-own-email), [invitations](#invitations), [leaving a company](#leaving-a-company), [rules](#rules), [error codes](#error-codes), [environment](#environment), [not included](#not-included)
 - [Signing in from a frontend](#signing-in-from-a-frontend): [the refresh cookie](#the-refresh-cookie), [Next.js with SSR](#nextjs-with-ssr), [clients without cookies](#clients-without-cookies), [domains](#domains)
 - [Background jobs (BullMQ + Redis)](#background-jobs-bullmq--redis)
 - [API docs (OpenAPI)](#api-docs-openapi)
@@ -187,9 +187,9 @@ A body or query field the route does not declare is a 400 too (`message: ["prope
 
 Send `after` or `page`, not both (400 `pagination_conflict`); with neither, the first page. The response is `{ items, nextCursor, total }`: `nextCursor` is the id of the page's last item (a user id in `GET /users`), null on the last page, and `total` counts every item of the list, `q` and filters applied.
 
-### Pending
+### Not included
 
-- Audit log: not implemented yet (pending). Nothing records who invited, changed roles, deactivated or reset whom.
+- Audit log: nothing records who invited, changed roles, deactivated or reset whom.
 
 ## Signing in from a frontend
 

@@ -19,8 +19,8 @@ describe('scripts/user-role.ts', { timeout: 30_000 }, () => {
     expect(result.stderr).toContain('Usage: bun run user:role <email> <role>');
   });
 
-  // Roles belong to a company now (companies S1): there is no global role to
-  // give, and the old admin role is the platform admin flag (S2).
+  // Roles belong to a company: there is no global role to give, and the platform
+  // admin is a flag on the user.
   it('explains that roles are per company and exits 1 without touching the database', () => {
     const result = spawnScript(['ana@example.com', 'admin']);
 

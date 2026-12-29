@@ -14,8 +14,8 @@ import {
 import { walkPages } from './support/pagination.js';
 import { createTestApp } from './support/test-app.js';
 
-// email-change-invitations S3: pending invitations are listed and cancelled
-// by the company, and invited members show only their email.
+// Pending invitations are listed and cancelled by the company, and invited
+// members show only their email.
 describe('Pending invitations (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
@@ -478,8 +478,8 @@ describe('Pending invitations (e2e)', () => {
     });
   });
 
-  // email-change-invitations L6: invitations are managed only under
-  // /users/invitations, the same way whether or not the email has an account.
+  // Invitations are managed only under /users/invitations, the same way whether
+  // or not the email has an account.
   describe('invitations with and without an account', () => {
     it('cannot be told apart through GET /users, GET /users/invitations, invite, resend or cancel', async () => {
       const account = await signUp('enum_account');
@@ -587,8 +587,7 @@ describe('Pending invitations (e2e)', () => {
     });
   });
 
-  // email-change-invitations L6: regressions found by the T2 verify.
-  describe('L6 regressions', () => {
+  describe('account changes and invitations', () => {
     const membershipIn = async (company: string, userId: string) =>
       (
         await db
@@ -615,9 +614,9 @@ describe('Pending invitations (e2e)', () => {
     };
 
     it('answers an invited account on every /users/:userId route exactly like a non-member, changing nothing', async () => {
-      const invited = await signUp('l6_invited');
+      const invited = await signUp('moved_invited');
       await invite(owner, invited.email, [editorsId]).expect(201);
-      const outsider = await signUp('l6_outsider');
+      const outsider = await signUp('moved_outsider');
       const routes = (id: string) => [
         () => as(http().get(`/users/${id}`), owner),
         () => as(http().put(`/users/${id}/roles`), owner).send({ roleIds: [editorsId] }),
@@ -634,7 +633,7 @@ describe('Pending invitations (e2e)', () => {
         const res = await route().expect(404);
         expect(res.text).toBe((await asOutsider[i]().expect(404)).text);
       }
-      // The old resend route is gone.
+      // Resending goes by invitation id, not by user id.
       await as(http().post(`/users/${invited.id}/invitation`), owner).expect(404);
 
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -644,10 +643,10 @@ describe('Pending invitations (e2e)', () => {
     });
 
     it('an email change drops only invited memberships, in every company, and leaves the invitations to the old address', async () => {
-      const mover = await signUp('l6_mover');
-      const ownerB = await signUp('l6_owner_b');
+      const mover = await signUp('moved_mover');
+      const ownerB = await signUp('moved_owner_b');
       const companyB = await companyOf(ownerB);
-      const ownerC = await signUp('l6_owner_c');
+      const ownerC = await signUp('moved_owner_c');
       const companyC = await companyOf(ownerC);
       await invite(owner, mover.email, [editorsId]).expect(201);
       await invite(ownerB, mover.email, [], companyB).expect(201);
@@ -656,7 +655,7 @@ describe('Pending invitations (e2e)', () => {
       expect(await membershipIn(companyC, mover.id)).toBe('active');
       const oldEmail = mover.email;
 
-      expect((await changeEmail(mover, 'l6_mover.new@example.com')).status).toBe(200);
+      expect((await changeEmail(mover, 'moved_mover.new@example.com')).status).toBe(200);
 
       expect(await membershipIn(companyId, mover.id)).toBeNull();
       expect(await membershipIn(companyB, mover.id)).toBeNull();
@@ -670,7 +669,7 @@ describe('Pending invitations (e2e)', () => {
       expect(mailbox.filter({ to: oldEmail })).toHaveLength(toOld + 1);
       expect(
         mailbox
-          .filter({ to: 'l6_mover.new@example.com' })
+          .filter({ to: 'moved_mover.new@example.com' })
           .filter((m) => m.subject.startsWith('You are invited')),
       ).toHaveLength(0);
       expect(await rows()).toEqual(before);
@@ -678,9 +677,9 @@ describe('Pending invitations (e2e)', () => {
     });
 
     it('a confirm that fails with 409 email_taken keeps the invited membership', async () => {
-      const mover = await signUp('l6_taken');
+      const mover = await signUp('moved_taken');
       await invite(owner, mover.email).expect(201);
-      const target = 'l6_taken.new@example.com';
+      const target = 'moved_taken.new@example.com';
       await http()
         .post('/auth/change-email')
         .set('Authorization', `Bearer ${mover.token}`)
@@ -693,7 +692,7 @@ describe('Pending invitations (e2e)', () => {
       // The address is signed up meanwhile.
       await http()
         .post('/auth/sign-up')
-        .send({ email: target, username: 'l6_taker', name: 'Taker', password: PASSWORD })
+        .send({ email: target, username: 'moved_taker', name: 'Taker', password: PASSWORD })
         .expect(201);
 
       const res = await http()
@@ -708,7 +707,7 @@ describe('Pending invitations (e2e)', () => {
 
     it('resend checks escalation on the roles still in the company and keeps only those', async () => {
       const lacking = await createRole('L6Lacking', ['company.edit']);
-      const email = 'l6_resend_roles@example.com';
+      const email = 'moved_resend_roles@example.com';
       await invite(owner, email, [lacking, editorsId]).expect(201);
       const id = await invitationId(email);
       const roleIds = async () =>
@@ -724,8 +723,8 @@ describe('Pending invitations (e2e)', () => {
     });
   });
 
-  // frontend-readiness S4 (T5): newest first by default, `sort` by createdAt
-  // or email, `q` by email; `after` stays the id of the last invitation.
+  // Newest first by default, `sort` by createdAt or email, `q` by email;
+  // `after` stays the id of the last invitation.
   describe('GET /users/invitations sort and search', () => {
     const sortList = (query: Record<string, string | number>, by = editor) =>
       as(http().get('/users/invitations').query(query), by);

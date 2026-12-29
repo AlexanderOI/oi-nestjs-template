@@ -17,8 +17,8 @@ import {
 } from './support/refresh-cookie.js';
 import { createTestApp } from './support/test-app.js';
 
-// companies S8: invitations, and the first Admin of a company the platform
-// admin creates for someone (S6).
+// Invitations, and the first Admin of a company the platform admin creates for
+// someone.
 describe('Invitations (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
@@ -111,7 +111,7 @@ describe('Invitations (e2e)', () => {
     const res = await accept({ token, password: 'secret-123' }).expect(200);
     const { body } = res;
 
-    // frontend-readiness T4: the refresh token goes to the cookie.
+    // The refresh token goes to the cookie.
     expect(body).toEqual({
       companyId,
       accessToken: expect.any(String),
@@ -141,8 +141,7 @@ describe('Invitations (e2e)', () => {
     expect(mine.body).toEqual([
       expect.objectContaining({ id: companyId, isAdmin: true }),
     ]);
-    // frontend-readiness T6: the invitation created the account, so it
-    // belongs to this company.
+    // The invitation created the account, so it belongs to this company.
     expect(
       await db
         .select({ status: memberships.status, bound: memberships.bound })
@@ -186,7 +185,7 @@ describe('Invitations (e2e)', () => {
       .expect(200);
   });
 
-  // frontend-readiness L19 (T4 advisory R1-001): login CSRF.
+  // Login CSRF.
   describe('from an Origin outside CORS_ORIGINS', () => {
     const pendingInvitation = async (companyId: string) =>
       (
@@ -380,7 +379,7 @@ describe('Invitations (e2e)', () => {
       .set('X-Company-Id', companyId)
       .expect(200);
     expect(me.body.roles).toEqual([expect.objectContaining({ name: 'Admin' })]);
-    // frontend-readiness T6: an existing account is bound to no company.
+    // An existing account is bound to no company.
     expect(
       (
         await db

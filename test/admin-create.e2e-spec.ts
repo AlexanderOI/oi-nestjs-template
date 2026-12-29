@@ -63,7 +63,7 @@ describe('admin:create (e2e)', () => {
       email: 'root@example.com',
       username: 'root',
       verified: true,
-      // A platform admin (companies S2), not a role.
+      // A platform admin, not a role.
       isPlatformAdmin: true,
       companyId: null,
       roles: [],

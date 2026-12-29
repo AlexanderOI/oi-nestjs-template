@@ -2,7 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { ALL_COMPANY_PERMISSIONS } from '#/modules/authorization/permissions';
 import { assertMayAssign } from '#/modules/role/utils/escalation';
 
-// users-roles-crud S3: who may give or take a role.
+// Who may give or take a role.
 describe('assertMayAssign', () => {
   const admin = { id: 'admin', isSystem: true, permissions: ALL_COMPANY_PERMISSIONS };
   const viewers = { id: 'viewers', isSystem: false, permissions: ['users.view' as const] };

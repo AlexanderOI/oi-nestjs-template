@@ -18,8 +18,8 @@ const pathOf = (url: string) => {
   return `${pathname}${search}`;
 };
 
-// frontend-readiness T3 (S12): with the local driver the app serves the disks
-// itself: GET /files (private, signed URLs) and GET /public/* (public).
+// With the local driver the app serves the disks itself: GET /files (private,
+// signed URLs) and GET /public/* (public).
 describe('Files routes, local driver (e2e)', () => {
   let app: INestApplication<App>;
   let storage: TestApp['storage'];

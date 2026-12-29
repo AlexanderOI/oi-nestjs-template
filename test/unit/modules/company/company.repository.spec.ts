@@ -7,10 +7,10 @@ import { SlugTakenError } from '#/modules/company/company.errors';
 import { CompanyRepository } from '#/modules/company/company.repository';
 import { companies, companySlugs } from '#/schema';
 
-// frontend-readiness T7b: create and rename take their locks in the same
-// order, companies first and company_slugs after, so a create and a rename to
-// the same slug cannot deadlock on Postgres. PGlite has one connection, so the
-// order is read from the statements the repository runs.
+// Create and rename take their locks in the same order, companies first and
+// company_slugs after, so a create and a rename to the same slug cannot
+// deadlock on Postgres. PGlite has one connection, so the order is read from
+// the statements the repository runs.
 describe('CompanyRepository slug lock order', { timeout: 30_000 }, () => {
   let client: PGlite;
   let db: ReturnType<typeof drizzle<typeof relations>>;

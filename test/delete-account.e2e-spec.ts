@@ -23,7 +23,6 @@ import {
 import { CLEARED_COOKIE, refreshCookieOf } from './support/refresh-cookie.js';
 import { createTestApp } from './support/test-app.js';
 
-// frontend-readiness S8 (T8, plan L31): DELETE /auth/me { password }.
 describe('Deleting your own account (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
@@ -368,8 +367,8 @@ describe('Deleting your own account (e2e)', () => {
     ).toHaveLength(1);
   });
 
-  // Verifier probe P1: a refused deletion changes no row of any table, keeps
-  // the token version, sets no cookie, and the session keeps refreshing.
+  // A refused deletion changes no row of any table, keeps the token version,
+  // sets no cookie, and the session keeps refreshing.
   describe('a refused deletion changes nothing', () => {
     const expectRefused = async (
       user: { id: string; email: string; token: string },
@@ -428,9 +427,8 @@ describe('Deleting your own account (e2e)', () => {
     });
   });
 
-  // Verifier probe P2: nothing issued before the deletion works afterwards,
-  // the placeholders cannot be registered, and the account is gone from the
-  // companies it was in.
+  // Nothing issued before the deletion works afterwards, the placeholders
+  // cannot be registered, and the account is gone from the companies it was in.
   it('leaves no way back in and no trace in the member lists', async () => {
     const owner = await signUp();
     const companyId = await personalCompany(owner);
@@ -491,8 +489,8 @@ describe('Deleting your own account (e2e)', () => {
     expect((await as(http().get('/auth/me'), again, companyId).expect(403)).body.code).toBe('not_a_member');
   });
 
-  // Verifier probe P3: like sign-out-all, the route reads no cookie and sets
-  // none, so an Origin outside CORS_ORIGINS does not stop it clearing it.
+  // Like sign-out-all, the route reads no cookie and sets none, so an Origin
+  // outside CORS_ORIGINS does not stop it clearing it.
   it('clears the cookie whatever the Origin, like sign-out-all', async () => {
     for (const route of ['sign-out-all', 'delete'] as const) {
       const user = await signUp();
@@ -509,8 +507,8 @@ describe('Deleting your own account (e2e)', () => {
     }
   });
 
-  // Verifier probe P4: a deactivated Admin is not an active one, so it is
-  // never the last active Admin and its company stays as it was.
+  // A deactivated Admin is not an active one, so it is never the last active
+  // Admin and its company stays as it was.
   it('lets a deactivated Admin go, leaving the company as it was', async () => {
     const owner = await signUp();
     const companyId = await personalCompany(owner);
@@ -528,7 +526,7 @@ describe('Deleting your own account (e2e)', () => {
     expect(await membershipsIn(companyId)).toEqual(others);
   });
 
-  // Verifier probe P5: the only active member goes, Admin or not.
+  // The only active member goes, Admin or not.
   it('deactivates a company where it is the only active member without being its Admin', async () => {
     const owner = await signUp();
     const companyId = await personalCompany(owner);

@@ -10,9 +10,8 @@ import {
 } from './support/e2e-helpers.js';
 import { createTestApp } from './support/test-app.js';
 
-// frontend-readiness T7b (S6, L24): a slug used once stays reserved for its
-// company; GET /companies/by-slug/:slug resolves current and earlier slugs for
-// the company's members only.
+// A slug used once stays reserved for its company; GET /companies/by-slug/:slug
+// resolves current and earlier slugs for the company's members only.
 describe('Company slugs (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];

@@ -12,7 +12,6 @@ import {
 } from './support/e2e-helpers.js';
 import { createTestApp } from './support/test-app.js';
 
-// frontend-readiness S5 (T6, plan L27): POST /companies/:id/leave.
 describe('Leaving a company (e2e)', () => {
   let app: INestApplication<App>;
   let db: TestApp['db'];
